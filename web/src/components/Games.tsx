@@ -98,7 +98,7 @@ export function BossBattle({ id }: { id?: string }) {
   const { busy, error, run } = useAction();
 
   const refresh = useCallback(() => {
-    if (id) api.boss(id, me.id).then(setBoss).catch(() => undefined);
+    api.boss(id!, me.id).then(setBoss).catch(() => undefined);
   }, [id, me.id]);
   useEffect(() => {
     if (id) void run(async () => setBoss(await api.boss(id, me.id)));
@@ -181,7 +181,7 @@ export function DuelCard({ id }: { id?: string }) {
   const { busy, error, run } = useAction();
 
   const refresh = useCallback(() => {
-    if (id) api.duel(id, me.id).then(setDuel).catch(() => undefined);
+    api.duel(id!, me.id).then(setDuel).catch(() => undefined);
   }, [id, me.id]);
   useEffect(() => {
     if (id) void run(async () => setDuel(await api.duel(id, me.id)));

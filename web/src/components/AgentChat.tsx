@@ -117,6 +117,8 @@ export function AgentChat({ agent, scope = "main", context, compact = false }: {
 
   const newChat = () => {
     abort.current?.abort();
+    setApproval(null);
+    setError(null);
     const id = crypto.randomUUID();
     try {
       localStorage.setItem(key, id);

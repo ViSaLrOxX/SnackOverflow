@@ -69,7 +69,6 @@ export function SpokenInputForm({
             <button type="button" className="btn rec-btn" onClick={rec.start}>● Start recording (max {rec.maxSeconds}s)</button>
           )}
           {rec.state === "denied" && <p className="note note-error">Microphone access was blocked. Allow it in your browser, or type instead.</p>}
-          {rec.state === "unsupported" && <p className="muted small">This browser can't record audio. Type instead.</p>}
           {!voiceAvailable && rec.blob && (
             <textarea dir="auto" value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="What you said (fallback transcript)" />
           )}

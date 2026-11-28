@@ -21,7 +21,7 @@ export function UserConsent({ onChange }: { onChange?: () => void }) {
   if (!required || !health || !consent) return null;
 
   const providers = [...new Set([
-    ...(health.socratic_voice ? ["elevenlabs"] : []),
+    ...(health.socratic_voice || health.voiced_replay ? ["elevenlabs"] : []),
     ...health.ai_providers,
   ])];
   if (!providers.length) return null;

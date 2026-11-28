@@ -60,7 +60,7 @@ export function DnaGrid({ dna }: { dna: Dna }) {
       <h3>Where each idea first changed</h3>
       <ul className="changes">
         {dna.key_points.map((k) => (
-          <li key={k.key_point_id}>
+          <li key={k.key_point_id} id={`kp-${k.key_point_id}`}>
             <strong>{k.text}</strong>
             {k.first_change ? (
               <div>

@@ -40,6 +40,7 @@ function Facilitator({ session, dna, onDna, onChange }: Props) {
   const latest = useRef({ session, dna });
   latest.current = { session, dna };
   const player = useRef<HTMLAudioElement | null>(null);
+  const proposed = useRef(0);
   const live = convo.status === "connected" || convo.status === "connecting";
 
   useEffect(() => () => {
@@ -49,7 +50,7 @@ function Facilitator({ session, dna, onDna, onChange }: Props) {
   const play = async (step: number) => {
     const s = latest.current.session;
     const turn = step > 0 ? s.turns[step - 1] : null;
-    if (step < 0 || (step > 0 && !turn)) return "There is no recording with that number.";
+    if (!Number.isInteger(step) || step < 0 || (step > 0 && !turn)) return "There is no recording with that number.";
     const src = turn ? turn.audio_url : s.reference_audio_url;
     const text = turn ? turn.transcript : s.reference_text;
     player.current?.pause();
@@ -90,8 +91,9 @@ function Facilitator({ session, dna, onDna, onChange }: Props) {
         const status = String(p.status) as ConceptStatus;
         const reason = String(p.reason ?? "").trim().slice(0, 300);
         if (!point || !turn || !STATUSES.includes(status) || !reason) return "Give a key point, a turn, a status and a reason.";
+        const id = ++proposed.current;
         setProposals((list) => [...list, {
-          id: Date.now(), turnId: turn.id, turn: turn.index + 1, keyPointId: point.key_point_id, text: point.text, status, reason,
+          id, turnId: turn.id, turn: turn.index + 1, keyPointId: point.key_point_id, text: point.text, status, reason,
         }]);
         return "Noted as pending. The group has to confirm it on screen.";
       }),
