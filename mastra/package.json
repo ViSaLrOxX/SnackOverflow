@@ -8,7 +8,8 @@
     "build": "mastra build",
     "start": "mastra start",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test test/parity.test.ts"
+    "test": "node --import ./test/hooks.mjs --experimental-strip-types --test test/*.test.ts",
+    "coverage": "node --import ./test/hooks.mjs --experimental-strip-types --experimental-test-coverage --test-coverage-include=\"src/**/*.ts\" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test test/*.test.ts"
   },
   "engines": {
     "node": ">=22.13.0"
