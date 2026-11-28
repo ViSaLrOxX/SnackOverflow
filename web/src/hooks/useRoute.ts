@@ -6,7 +6,9 @@ export type Route =
   | { name: "arena"; game?: "boss" | "duel"; id?: string }
   | { name: "class" }
   | { name: "interview" }
-  | { name: "coach"; agent?: string };
+  | { name: "coach"; agent?: string }
+  | { name: "confidence" }
+  | { name: "socratic"; lesson?: string };
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -21,6 +23,10 @@ export function parseRoute(hash: string): Route {
       return { name: "class" };
     case "interview":
       return { name: "interview" };
+    case "confidence":
+      return { name: "confidence" };
+    case "socratic":
+      return { name: "socratic", lesson: parts[1] };
     case "coach":
       return { name: "coach", agent: parts[1] };
     default:
