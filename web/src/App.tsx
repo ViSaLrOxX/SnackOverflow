@@ -1,0 +1,71 @@
+import { useIdentity } from "./auth";
+import { PineMark } from "./components/Scenery";
+import { ErrorNote, Spinner } from "./components/ui";
+import { useRoute } from "./hooks/useRoute";
+import { ArenaPage } from "./pages/ArenaPage";
+import { ClassPage } from "./pages/ClassPage";
+import { CoachPage } from "./pages/CoachPage";
+import { HomePage } from "./pages/HomePage";
+import { InterviewPage } from "./pages/InterviewPage";
+import { SessionPage } from "./pages/SessionPage";
+import { SignInPage } from "./pages/SignInPage";
+
+export function App() {
+  const identity = useIdentity();
+  const route = useRoute();
+
+  if (identity.status === "loading") {
+    return <div className="center"><Spinner label="Lighting the campfire" /></div>;
+  }
+  if (identity.status === "error") {
+    return (
+      <div className="center stack narrow">
+        <ErrorNote error={identity.error} />
+        <button className="btn" onClick={identity.logout}>Sign out and try again</button>
+      </div>
+    );
+  }
+  if (identity.status === "signed-out" || !identity.user) return <SignInPage />;
+
+  const user = identity.user;
+  const nav: [string, string, string, boolean][] = [
+    ["#/", "", "Basecamp", route.name === "home" || route.name === "session"],
+    ["#/arena", "", "Arena", route.name === "arena"],
+    ["#/interview", "", "Interview", route.name === "interview"],
+    ["#/class", "", "Class", route.name === "class"],
+    ["#/coach", "", "Guides", route.name === "coach"],
+  ];
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <a href="#/" className="brand">
+          <PineMark /> Whisper Chain
+        </a>
+        <nav>
+          {nav.map(([href, , label, on]) => (
+            <a key={href} href={href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>
+              {label}
+            </a>
+          ))}
+        </nav>
+        <div className="who">
+          <span className="small">
+            {user.name}
+            {identity.provider === "local" && <span className="tag">dev</span>}
+          </span>
+          <button className="link small" onClick={identity.logout}>Sign out</button>
+        </div>
+      </header>
+      <main className="main">
+        {route.name === "home" && <HomePage />}
+        {route.name === "session" && <SessionPage key={route.code} code={route.code} />}
+        {route.name === "arena" && <ArenaPage key={`${route.game ?? ""}/${route.id ?? ""}`} game={route.game} id={route.id} />}
+        {route.name === "class" && <ClassPage />}
+        {route.name === "interview" && <InterviewPage />}
+        {route.name === "coach" && <CoachPage agent={route.agent} />}
+      </main>
+      <footer className="app-footer">Pass it on, trail by trail · Leave no misconception behind</footer>
+    </div>
+  );
+}
