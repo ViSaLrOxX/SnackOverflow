@@ -105,14 +105,14 @@ needs HTTPS.
 6. Also try **Arena** (detective, daily challenge, boss battle, duel), **Interview**, **Class** and **Guides**.
 7. **Confidence:** pick a question under **Check yourself**, rate how sure you are, then answer. A confident miss
    appears under **Targeted revision**.
-8. **Class:** press **Show example class** to see the lecturer dashboard filled with made-up Thermodynamics data.
+8. **Class:** signed in as an **Educator** (choose it on the sign-in screen), press **Show example class** to see the lecturer dashboard filled with made-up Thermodynamics data.
    To try sharing, get a module code there, then join it from **Confidence** as three other users.
 9. **Tutor:** pick the resistor question and answer `Because the resistor consumes current.` The tutor replies
    with questions until you reach the idea yourself.
 
 ## Lecturer intelligence dashboard
 
-Open **Class**. The dashboard adds up your own finished chains, plus the practice that students choose to share
+Sign in as an Educator and open **Class**. The dashboard adds up your own finished chains, plus the practice that students choose to share
 with your modules: how many students took part, how many different misconceptions appeared, the repair rate, the
 most misunderstood concepts, confidence against accuracy, mistakes that several students share, explanations that
 may be confusing, and a recommendation for the next lecture.
@@ -282,6 +282,7 @@ web/       React + Vite web app: sign in with Auth0, run chains, Arena, intervie
     pages/             Home, Session (setup -> turns -> Knowledge DNA, replay, repair), Arena, Interview,
                        Class (lecture-to-chain, dashboard), Coaches (agent chat)
     components/        recorder with consent, DNA grid, findings, games, upload check, tutor, agent chat
+  test/                Vitest tests for the screens, hooks and clients
 mastra/    Mastra (TypeScript): agents you chat with in the app or in Mastra Studio, plus a workflow
   src/mastra/
     index.ts           registers agents, workflow, memory storage
@@ -316,8 +317,8 @@ backend/   Python FastAPI: data, scoring and the rules (agents only see what it 
   sharing_test.py      module sharing, practice figures, AI participants, the recommendation check
   orgs_test.py         organisations, seats, shared modules, Stripe checkout and webhook
 
-standalone/ Whisper Chain v4.6.1 (stdlib Python, plain JS front end), kept whole, with its own tests
-test.sh     runs every test, the web build and the Mastra typecheck
+standalone/ Whisper Chain v4.6.1 (stdlib Python, plain JS front end), with its own tests
+test.sh     runs every test with coverage, the web build and the type checks
 ```
 
 ## What's implemented
@@ -388,7 +389,42 @@ For each topic the page shows how many students took part, how many misconceptio
 
 Both dashboards refuse student accounts (403). The Class dashboard API is `/api/insights`. API: `GET /api/lecturer/insights?user_id=` (403 for non-lecturers). Code: `backend/app/services/insight.py`, `backend/app/routers/insight.py`, `web/src/pages/InsightsPage.tsx`.
 
-## Fixes in this round
+## Fixes from the coverage pass
+
+Found while writing tests, and each now has a test:
+
+**Web app**
+- The voice lesson could start the microphone while the tutor was still talking, or play two replies over each other.
+- Stopping the ElevenLabs voice left the reply waiting for ever and never released its audio.
+- A chat agent's reply could be lost when a line ending was split between two network packets.
+- The live facilitator's "highlight on screen" never found the key point.
+- **New chat** kept the old chat's pending approval and error on screen.
+- Two facilitator challenges raised in the same millisecond shared an ID, and a fractional recording number crashed playback.
+- A failed **Clear my results** on the Quiz page showed nothing.
+- Lessons that can use the ElevenLabs voice now show the cloud consent box.
+
+**Backend**
+- Server sign-in error messages lost their brackets, and `/api/health` listed one key twice.
+- The upload check could fail on a damaged file, and dropped a PDF's details when its text could not be read.
+
+**Standalone build**
+- A second click while the browser was still asking for the microphone started a second recording, and leaving
+  screen-free mode at that moment left the microphone on.
+- Opening another chain during a recording saved the audio to the wrong chain, and a live voice conversation stayed
+  attached to the old one.
+- In the Arena, a refused turn, answer or attack wiped what you had typed. Several other failed actions showed nothing.
+- Interview answers after a timed interview reported the wrong time taken.
+- Screen-free mode erased its own error messages, and starting twice left two **Fill the example transcripts** buttons.
+- The upload check had gaps in its handling of unsafe XML and kept PDF details it should not.
+- A Gemini reply could show a quote that nobody said.
+- The database fallback crashed instead of using the local store.
+- The TypeScript engine disagreed with Python on half-way rounding, unusual spaces and line breaks, emoji and sort order.
+- The agent server answered a stray cookie or badly formed request with a server error.
+
+**Mastra agent server**
+- The offline comparison treated some unusual space characters differently from Python.
+
+## Earlier fixes
 
 - Socratic matching checks the common mistakes before the good answers, works clause by clause, and understands negation and direction ("heat does not flow hot to cold" is no longer praised). Covered for every lesson and step in `backend/calibration_socratic_test.py`.
 - Two replies sent at once no longer lose a turn: turn storage is locked per conversation and the row is read with a database lock.
@@ -612,25 +648,42 @@ Help them find the difference themselves, one short question at a time. Never sh
 
 ## Tests
 
-From `backend/` with the virtual environment active. All run offline on a throwaway database:
+`./test.sh` from the top folder runs everything and fails if any part drops below 100% coverage. At the last run the
+backend had 111 pytest tests plus the 16 scripts, the web app 383 tests, `mastra/` 57, the standalone Python 463
+(8 of them skipped without `psycopg`), its TypeScript 72 and its page scripts 104. The scripts have been run on Linux
+only. On Windows, try them from Git Bash with the virtual environment active.
+
+Set up once (Python 3.11 or newer, Node.js 22.13 or newer):
 ```bash
-python smoke_test.py
-python auth_test.py
-python merge_test.py
-python consent_test.py
-python signin_test.py
-python features_test.py
-python input_rules_test.py
-python repro_oxygen_release_test.py
-python negation_test.py
-python negated_claim_test.py
-python learning_test.py
-python insights_test.py
-python sharing_test.py
-python orgs_test.py
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r backend/requirements-dev.txt -r standalone/requirements-dev.txt
+(cd web && npm ci)
+(cd mastra && npm ci)
+(cd standalone/mastra && npm ci)
+(cd standalone/ui_tests && npm ci)
+./test.sh
 ```
-Or run `./test.sh` from the top folder.
-Type checks: `npm run build` in `web/`, `npm run typecheck` in `mastra/`.
+
+| Part | Command, from its folder | What runs | Coverage, enforced at 100% |
+|---|---|---|---|
+| `backend/` | `bash cov.sh` | the 16 `*_test.py` scripts and the pytest tests in `tests/` | lines and branches of `app/` |
+| `web/` | `npm run coverage` | Vitest and Testing Library in jsdom | statements, branches, functions and lines of `src/` |
+| `mastra/` | `npm run coverage` | Node's test runner | lines, branches and functions of `src/` |
+| `standalone/` | `bash cov.sh` | `unittest` in `tests/` and `tests_extra/` | lines and branches of `whisperchain/` |
+| `standalone/mastra/` | `npm run coverage` | Node's test runner | lines, branches and functions of `src/` and `web/` |
+| `standalone/ui_tests/` | `npm run coverage` | Vitest in jsdom | statements, branches, functions and lines of `app.js` and `arena.js` in `standalone/whisperchain/static/` |
+
+With `google-chrome` on the PATH, `test.sh` also runs the two browser click-throughs (`standalone/tests/run_browser.py`
+and `standalone/mastra/test/browser.ts`). Without it they are skipped and the script says so.
+
+Not part of the coverage figures:
+- `web/src/types.ts` holds type declarations only.
+- `standalone/whisperchain/static/vendor/` is the third-party ElevenLabs browser library.
+- HTML, CSS and shell scripts.
+- Build and helper scripts, such as `build.mjs` and the `make_parity.py` fixture generators.
+
+100% coverage means every line and branch ran in a test. It does not prove every behaviour is right, and the tests
+replace outside services with fakes (see **What is tested and what is not**).
 
 ## Stopping and resetting
 
@@ -767,6 +820,14 @@ with your key. **The dashboard has not been tried with a real class**, and a sim
 sends, webhook signatures, event order and downgrades. Stripe is mocked. **No Stripe account, test mode included,
 has been used.**
 
+**The web app and the standalone page.** Their coverage tests run in jsdom with a stand-in backend. The microphone,
+speech recognition, browser voice and ElevenLabs SDK are replaced with fakes, so layout, styling and real devices are
+not tested by them.
+
+**Known limits left as they are.** Submitting a repair and adding an AI turn do not check that the caller is in the
+room. With Auth0 on, the standalone agent server asks for sign-in on its scoring routes too, so the Python app then
+scores locally. `facilitator.py` and `socratic_agent.py` in `backend/app/` repeat much of the same setup code.
+
 **The rest of the app.**
 
 The ElevenLabs flows, Auth0 sign-in, Gemini, OpenAI, Claude, Tiger Data and Vultr were not exercised against the real services in this merge. The Groq, Mistral, OpenRouter, Cloudflare and Cohere calls, the consent rules and the data log are tested against a local fake server. In an earlier standalone build, Gemini, Groq, Cohere and OpenRouter were called live. ElevenLabs was refused for "unusual activity", Mistral answered HTTP 402 for billing, and the Cloudflare token was rejected. Check the ElevenLabs voice and agent IDs on first use.
@@ -775,7 +836,7 @@ The offline comparison is word matching. It misses paraphrases that keep the mea
 
 ## Standalone build
 
-`standalone/` holds Whisper Chain v4.6.1 (keyless), the stdlib-only build (Python 3.10 standard library, plain JavaScript front end, SQLite) with its own Mastra layer and tests. It is a complete second implementation of the same idea, kept unchanged so nothing is lost. See `standalone/README.md`, `standalone/BUILD.md`, `standalone/DEMO.md` and `standalone/TECHSTACK.md`. Run it with `python3 -m whisperchain serve` from that folder, which serves on port 8470. Its own Tiger Data store is `TIGER_DATABASE_URL` with `requirements-tiger.txt` (psycopg), and `standalone/deploy/` has its Dockerfile and Vultr notes. The Tiger Data support in the main app goes through `DATABASE_URL` and asyncpg instead, with the unreachable-host fallback and the `sslmode` handling ported from that store.
+`standalone/` holds Whisper Chain v4.6.1 (keyless), the stdlib-only build (Python 3.10 standard library, plain JavaScript front end, SQLite) with its own Mastra layer and tests. It is a complete second implementation of the same idea. See `standalone/README.md`, `standalone/BUILD.md`, `standalone/DEMO.md` and `standalone/TECHSTACK.md`. Run it with `python3 -m whisperchain serve` from that folder, which serves on port 8470. Its own Tiger Data store is `TIGER_DATABASE_URL` with `requirements-tiger.txt` (psycopg), and `standalone/deploy/` has its Dockerfile and Vultr notes. The Tiger Data support in the main app goes through `DATABASE_URL` and asyncpg instead, with the unreachable-host fallback and the `sslmode` handling ported from that store.
 
 
 ## Responsible AI notes

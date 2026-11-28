@@ -13,3 +13,12 @@ backend/scan_libraries/
 backend/models/
 backend/facilitator.json
 backend/socratic_agent.json
+.coverage
+.coverage.*
+coverage/
+coverage.json
+.pytest_cache/
+web/node_modules/
+standalone/mastra/node_modules/
+standalone/mastra/dist/
+standalone/ui_tests/node_modules/

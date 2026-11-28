@@ -1,33 +1,39 @@
 #!/usr/bin/env bash
 set -e
-PY=python3
-command -v python3 >/dev/null 2>&1 || PY=python
+if [ -z "${PYTHON:-}" ]; then
+  PYTHON=python3
+  command -v python3 >/dev/null 2>&1 || PYTHON=python
+fi
+export PYTHON
 root="$(cd "$(dirname "$0")" && pwd)"
+
 cd "$root/backend"
-"$PY" smoke_test.py
-"$PY" auth_test.py
-"$PY" merge_test.py
-"$PY" consent_test.py
-"$PY" signin_test.py
-"$PY" features_test.py
-"$PY" input_rules_test.py
-"$PY" repro_oxygen_release_test.py
-"$PY" negation_test.py
-"$PY" negated_claim_test.py
-"$PY" calibration_socratic_test.py
-"$PY" concurrency_insight_test.py
-"$PY" learning_test.py
-"$PY" insights_test.py
-"$PY" sharing_test.py
-"$PY" orgs_test.py
-"$PY" hardening_test.py
-"$PY" language_test.py
+bash ./cov.sh
+
 cd "$root/web"
 npm run build
+npm run coverage
+
 cd "$root/mastra"
 npm run typecheck
-npm test
+npm run coverage
+
 cd "$root/standalone"
-python3 -m unittest discover -s tests -t .
-python3 -m unittest discover -s tests_extra -t .
+bash ./cov.sh
+
+cd "$root/standalone/mastra"
+npm run build
+npm run coverage
+
+cd "$root/standalone/ui_tests"
+npm run coverage
+
+if command -v google-chrome >/dev/null 2>&1; then
+  cd "$root/standalone/mastra"
+  node --experimental-strip-types test/browser.ts
+  cd "$root/standalone"
+  "$PYTHON" tests/run_browser.py
+else
+  echo "Skipped the two browser click-throughs: google-chrome is not on the PATH."
+fi
 echo "ALL PASS"
