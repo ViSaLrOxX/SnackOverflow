@@ -9,6 +9,7 @@ import { ClassPage } from "./pages/ClassPage";
 import { CoachPage } from "./pages/CoachPage";
 import { HomePage } from "./pages/HomePage";
 import { InterviewPage } from "./pages/InterviewPage";
+import { OrgPage } from "./pages/OrgPage";
 import { SessionPage } from "./pages/SessionPage";
 import { QuizPage } from "./pages/QuizPage";
 import { SocraticPage } from "./pages/SocraticPage";
@@ -41,7 +42,7 @@ export function App() {
     ["#/interview", "", "Interview", route.name === "interview"],
     ["#/quiz", "", "Quiz", route.name === "quiz"],
     ["#/socratic", "", "Lessons", route.name === "socratic"],
-    ["#/class", "", "Class", route.name === "class"],
+    ["#/class", "", "Class", route.name === "class" || route.name === "org"],
     ...(user.role === "educator" ? [["#/insights", "", "Practice insights", route.name === "insights"] as [string, string, string, boolean]] : []),
     ["#/coach", "", "Guides", route.name === "coach"],
   ];
@@ -75,6 +76,7 @@ export function App() {
         {route.name === "socratic" && <SocraticPage key={route.lesson ?? ""} lesson={route.lesson} />}
         {route.name === "class" && <ClassPage />}
         {route.name === "insights" && <InsightsPage />}
+        {route.name === "org" && <OrgPage />}
         {route.name === "interview" && <InterviewPage />}
         {route.name === "confidence" && <ConfidencePage />}
         {route.name === "tutor" && <TutorPage key={route.id ?? ""} id={route.id} />}

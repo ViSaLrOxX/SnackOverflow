@@ -159,7 +159,7 @@ details summary { cursor: pointer; margin: .75rem 0 .25rem; color: var(--muted);
 }
 .brand { font-family: var(--font-head); font-size: 1.25rem; font-weight: 700; color: inherit; text-decoration: none; display: flex; gap: .45rem; align-items: center; }
 .brand .pine-mark path { fill: #9fcf9f; }
-.topbar nav { display: flex; gap: .2rem; flex: 1; overflow-x: auto; }
+.topbar nav { display: flex; gap: .2rem; flex: 1 1 auto; flex-wrap: wrap; min-width: 0; overflow: visible; }
 .topbar nav a { display: inline-flex; align-items: center; gap: .35rem; padding: .35rem .8rem; border-radius: 999px; color: #d9d2bd; text-decoration: none; font-weight: 600; white-space: nowrap; }
 .topbar nav a.on, .topbar nav a:hover { color: #fff; background: rgb(255 255 255 / 10%); }
 .topbar nav a.on { box-shadow: inset 0 -2px 0 var(--ember); border-radius: 999px 999px 6px 6px; }
@@ -461,9 +461,9 @@ label.inline select { width: auto; }
 .dialogue { list-style: none; padding: 0; margin: .5rem 0; display: flex; flex-direction: column; gap: .55rem; max-height: 55vh; overflow-y: auto; }
 .gate legend { padding: 0 .3rem; }
 .voice-caption { font-style: italic; }
-@media (max-width: 1360px) {
+@media (max-width: 1520px) {
   .topbar { row-gap: .4rem; }
-  .topbar nav { order: 3; flex-basis: 100%; flex-wrap: wrap; overflow-x: visible; }
+  .topbar nav { order: 3; flex-basis: 100%; }
   .who { margin-left: auto; }
 }
 .insight-stats { display: flex; gap: 1.5rem; flex-wrap: wrap; margin: .4rem 0 .6rem; }
@@ -491,3 +491,6 @@ label.inline select { width: auto; }
 .module-rooms { margin-top: .8rem; }
 .module-rooms li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; align-items: center; }
 .module-rooms form { display: flex; gap: .5rem; align-items: center; }
+.shared { border: 0; padding: 0; margin: 0 0 1rem; display: grid; gap: .5rem; }
+.shared legend { font-weight: 600; margin-bottom: .4rem; padding: 0; }
+.join-code { font-size: 1.05rem; letter-spacing: .12em; padding: .1rem .45rem; border-radius: 6px; background: var(--surface-2); user-select: all; }

@@ -1,6 +1,6 @@
 import { config } from "./config";
 import type {
-  Advice, Insights, Boss, ConceptStatus, ConsentState, FacilitatorTrace, DailyCase, DailyVerdict, Dashboard, DataLogEntry, Duel, Lang, ScanResult,
+  Advice, Insights, Modules, Organisation, OrgInsights, Boss, ConceptStatus, ConsentState, FacilitatorTrace, DailyCase, DailyVerdict, Dashboard, DataLogEntry, Duel, Lang, ScanResult,
   AIStyle, ChainSession, DetectiveCase, DetectiveVerdict, Dna, Handoff, Health, Interview, InterviewFeedback,
   InterviewMode, LeaderRow, Profile, PublicSession, RepairResult, ReplayItem, Role, SpokenInput, Turn,
   TutorPack, User, CalibrationQuestion, CalibrationReport, CalibrationResult, CalibrationTopic, SocraticLesson, SocraticTalk, LecturerInsights,
@@ -160,11 +160,41 @@ export const api = {
   }) =>
     request<ChainSession>("/api/lecture", json("POST", body)),
   dashboard: (userId: string) => request<Dashboard>(`/api/dashboard?user_id=${encodeURIComponent(userId)}`),
-  insights: (userId: string, course: string) =>
-    request<Insights>(`/api/insights?user_id=${encodeURIComponent(userId)}&course=${encodeURIComponent(course)}`),
+  insights: (userId: string, course: string, includeAi: boolean) =>
+    request<Insights>(`/api/insights?user_id=${encodeURIComponent(userId)}&course=${encodeURIComponent(course)}&include_ai=${includeAi}`),
   insightsExample: () => request<Insights>("/api/insights/example"),
-  insightsAdvice: (userId: string, course: string, example: boolean) =>
-    request<Advice>("/api/insights/advice", json("POST", { user_id: userId, course, example })),
+  insightsAdvice: (userId: string, course: string, example: boolean, includeAi: boolean) =>
+    request<Advice>("/api/insights/advice", json("POST", { user_id: userId, course, example, include_ai: includeAi })),
+  modules: (userId: string) => request<Modules>(`/api/modules?user_id=${encodeURIComponent(userId)}`),
+  openModule: (userId: string, name: string) =>
+    request<Modules>("/api/modules", json("POST", { user_id: userId, name })),
+  closeModule: (id: string, userId: string) =>
+    request<Modules>(`/api/modules/${id}?user_id=${encodeURIComponent(userId)}`, { method: "DELETE" }),
+  joinModule: (userId: string, code: string) =>
+    request<Modules>("/api/modules/join", json("POST", { user_id: userId, code, agree: true })),
+  currentModule: (userId: string, moduleId: string | null) =>
+    request<Modules>("/api/modules/current", json("PUT", { user_id: userId, module_id: moduleId })),
+  leaveModule: (id: string, userId: string) =>
+    request<Modules>(`/api/modules/${id}/membership?user_id=${encodeURIComponent(userId)}`, { method: "DELETE" }),
+  organisation: (userId: string) => request<Organisation>(`/api/orgs?user_id=${encodeURIComponent(userId)}`),
+  createOrganisation: (userId: string, name: string) =>
+    request<Organisation>("/api/orgs", json("POST", { user_id: userId, name })),
+  joinOrganisation: (userId: string, code: string) =>
+    request<Organisation>("/api/orgs/join", json("POST", { user_id: userId, code })),
+  newInviteCode: (orgId: string, userId: string) =>
+    request<Organisation>(`/api/orgs/${orgId}/invite-code`, json("POST", { user_id: userId })),
+  setOrgRole: (orgId: string, memberId: string, userId: string, role: "admin" | "lecturer") =>
+    request<Organisation>(`/api/orgs/${orgId}/members/${memberId}`, json("PUT", { user_id: userId, role })),
+  removeOrgMember: (orgId: string, memberId: string, userId: string) =>
+    request<Organisation>(`/api/orgs/${orgId}/members/${memberId}?user_id=${encodeURIComponent(userId)}`, { method: "DELETE" }),
+  shareWithOrg: (orgId: string, moduleId: string, userId: string, shared: boolean) =>
+    request<Organisation>(`/api/orgs/${orgId}/modules/${moduleId}`, json("PUT", { user_id: userId, shared })),
+  orgInsights: (orgId: string, userId: string) =>
+    request<OrgInsights>(`/api/orgs/${orgId}/insights?user_id=${encodeURIComponent(userId)}`),
+  checkout: (orgId: string, userId: string) =>
+    request<{ url: string }>(`/api/orgs/${orgId}/billing/checkout`, json("POST", { user_id: userId })),
+  billingPortal: (orgId: string, userId: string) =>
+    request<{ url: string }>(`/api/orgs/${orgId}/billing/portal`, json("POST", { user_id: userId })),
   setCourse: (code: string, userId: string, course: string) =>
     request<ChainSession>(`/api/sessions/${code}/course`, json("PUT", { user_id: userId, course })),
   scanUpload: (userId: string, file: File, webConsent: boolean) => {

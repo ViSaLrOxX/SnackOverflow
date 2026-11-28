@@ -490,7 +490,51 @@ export interface Advice {
   note?: string | null;
 }
 
+export interface Modules {
+  min_students: number;
+  teaching: { id: string; name: string; join_code: string; members: number }[];
+  joined: { id: string; name: string; lecturer: string; current: boolean }[];
+}
+
+export interface Organisation {
+  billing_available: boolean;
+  free_seats: number;
+  paid_seats: number;
+  modules: { id: string; name: string; shared: boolean }[];
+  org: {
+    id: string;
+    name: string;
+    role: "admin" | "lecturer";
+    seats: number;
+    plan: "free" | "institution";
+    subscription_status: string | null;
+    invite_code: string | null;
+    can_upgrade: boolean;
+    can_manage_billing: boolean;
+    members: { id: string; name: string; role: "admin" | "lecturer"; you: boolean }[];
+  } | null;
+}
+
+export interface OrgInsights {
+  min_students: number;
+  totals: {
+    modules: number; students: number; rooms: number; misconceptions: number; repair_rate: number | null;
+  } | null;
+  modules: {
+    id: string; module: string; lecturer: string; enough: boolean; students: number | null; rooms: number | null;
+    repair_rate: number | null; misconceptions: number | null;
+    concepts: { concept: string; misunderstood: number; students: number }[];
+    confidently_wrong: { topic: string; percent: number; students: number } | null;
+  }[];
+}
+
 export interface Insights {
+  includes_ai: boolean;
+  practice_students: number | null;
+  topics: {
+    topic: string; students: number; accuracy: number; rated_students: number | null; confidence: number | null;
+    rated_accuracy: number | null; confidently_wrong: number | null; sources: string[];
+  }[];
   enough: boolean;
   example: boolean;
   min_students: number;
@@ -503,7 +547,7 @@ export interface Insights {
   repair: { broken: number; repaired: number; rate: number | null; unrepaired_rooms: number } | null;
   concepts: {
     concept: string; students: number; rooms: number; misunderstood: number; incomplete: number;
-    common_mistake: string | null;
+    common_mistake: string | null; sources?: string[];
   }[];
   hidden_concepts: number;
   recurring: { concept: string; claim: string; students: number }[];
