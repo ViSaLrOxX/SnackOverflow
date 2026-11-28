@@ -9,9 +9,11 @@
   "scripts": {
     "build": "tsc --noEmit && node build.mjs",
     "prestart": "node build.mjs",
-    "start": "node --experimental-strip-types src/server.ts",
+    "start": "node --experimental-strip-types src/main.ts",
     "test": "node --experimental-strip-types --test test/*.test.ts && node --experimental-strip-types test/browser.ts",
-    "pretest": "node build.mjs"
+    "pretest": "node build.mjs",
+    "precoverage": "node build.mjs",
+    "coverage": "node --experimental-strip-types --experimental-test-coverage --test-coverage-include=\"src/**/*.ts\" --test-coverage-include=\"web/**/*.ts\" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test test/*.test.ts"
   },
   "dependencies": {
     "@mastra/core": "^1.86.0",
