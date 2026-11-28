@@ -715,3 +715,8 @@ None of these were run against real Auth0 or ElevenLabs. The tests use test keys
 ## Merged build notes
 
 This build merges two independent implementations of the same two features. The Confidence page, the AI tutor (**Tutor**), confidence ratings inside the Arena games and interviews, the Targeted revision list, per-user cloud consent and the ElevenLabs tutor agent (`python -m app.socratic_agent`) come from one side. The multiple-choice **Quiz**, the scripted **Lessons** with the negation-aware matcher, the Lecturer practice insights page and the concurrency fixes come from the other. The chain-based Lecturer intelligence dashboard on the Class page (module filter, recurring mistakes, materials, advice with consent) is from the first side, and the practice insights page adds duels, boss fights and confidence data. Both sets of routes are live (`/api/confidence`, `/api/practice` and `/api/calibration`, `/api/socratic`) and the lecturer dashboard reads from all of them.
+
+## Round notes
+
+- The scripted Socratic lessons now recognise "Heat flows from hot to cold" and an explicit denial such as "It is false that resistors use up current", while wrong ideas such as "Cold flows into the drink" or "False, resistors use up current" are still challenged. Traps can carry an `except` list of phrases that mean the heat-flow idea is being stated correctly.
+- The top bar wraps onto a second row below 1360px wide, so every link, including the lecturer ones, stays visible.
