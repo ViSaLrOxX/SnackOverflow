@@ -4,7 +4,7 @@ import re
 
 from ..config import settings
 from ..wc import judge
-from ..wc.textutil import NEG, stems
+from ..wc.textutil import NEG, stem, stems
 
 STOPWORDS = set(
     """a an the and or but of to in on at by for with from as is are was were be been being it its this that
@@ -22,8 +22,12 @@ _GROUPS = {
     "warm": "warm warmer hot hotter heat-up",
     "energy": "energy work power electricity electrical",
     "region": "region regions place places area areas side sides space",
-    "increase": "increase increases increased rise rises raise raises grow grows",
-    "decrease": "decrease decreases decreased fall falls drop drops lower lowers shrink shrinks",
+    "increase": "increase increases increased increasing rise rises raise raises grow grows speed speeds speeding",
+    "decrease": "decrease decreases decreased decreasing fall falls drop drops lower lowers shrink shrinks slow slows slowed slowing",
+    "virus": "virus viruses viral",
+    "price": "price prices priced pricing",
+    "supply": "supply supplies supplied supplier suppliers",
+    "demand": "demand demands demanded",
     "consume": "consume consumes consumed use-up uses-up",
     "conserve": "conserve conserves conserved conservation",
     "closed": "closed",
@@ -37,8 +41,14 @@ FLIPS = [
     ("absorb", "release"), ("attract", "repel"), ("positive", "negative"), ("exothermic", "endothermic"),
     ("some", "all"), ("sometimes", "always"), ("often", "always"), ("may", "must"),
     ("pull", "push"), ("open", "closed"), ("recognise", "ignore"), ("recognize", "ignore"),
-    ("oxygen", "carbondioxide"),
+    ("oxygen", "carbondioxide"), ("create", "consume"), ("medium", "vacuum"), ("pull", "repel"),
+    ("single", "multi"), ("oxygen", "nitrogen"), ("supply", "demand"),
 ]
+
+_PARTNERS = {}
+for _x, _y in FLIPS:
+    _PARTNERS.setdefault(_x, set()).add(_y)
+    _PARTNERS.setdefault(_y, set()).add(_x)
 
 _NUM_WORDS = {"two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"}
 
@@ -60,6 +70,9 @@ _PHRASES = [
     (re.compile(r"\bheat[-\s]?pumps?\b"), "heat"),
     (re.compile(r"\bcarbon\s+dioxide\b"), "carbondioxide"),
     (re.compile(r"\bco2\b"), "carbondioxide"),
+    (re.compile(r"\bmulticellular\b"), "multi celled"),
+    (re.compile(r"\beffective\s+against\b"), "work against"),
+    (re.compile(r"\bcures?\b"), "work"),
 ]
 
 _DENIABLE = {"create": {"transfer"}, "convert": {"transfer"}, "consume": {"conserve"}}
@@ -85,7 +98,8 @@ def _split_denied(text: str) -> tuple[set[str], set[str]]:
         c = _canon_of(w)
         if c is None:
             continue
-        if c in _DENIABLE and any(t in NEG for t in words[max(0, i - 2):i]):
+        if c in _DENIABLE and (any(t in NEG for t in words[max(0, i - 2):i])
+                               or (i + 1 < len(words) and words[i + 1] == "none")):
             denied.add(c)
         else:
             kept.add(c)
@@ -126,20 +140,28 @@ def flips(before: str, after: str) -> list[tuple[str, str]]:
     return found
 
 
-_FLIP_WORDS = {w for pair in FLIPS for w in pair} | set(_GROUPS)
-_CLAUSE_BREAK = re.compile(r"[.!?;:,]|\b(?:and|but|while|whereas|which|then)\b", re.IGNORECASE)
+_CLAUSE_BREAK = re.compile(r"[.!?;:,]|\b(?:and|but|while|whereas|which|then|when)\b", re.IGNORECASE)
 
 
 def local_flips(key_point: str, text: str) -> list[tuple[str, str]]:
     found = flips(key_point, text)
     if not found:
         return found
-    anchor = {t for t in tokens(key_point) if t not in _FLIP_WORDS}
+    point = tokens(key_point)
+    neg_heads = set()
+    for clause in _CLAUSE_BREAK.split(text):
+        words = _words(clause)
+        for i, w in enumerate(words):
+            if w in NEG:
+                head = next((x for x in words[i + 1:i + 4] if _canon_of(x) is not None), None)
+                if head is not None:
+                    neg_heads.add(_canon_of(head))
+    if neg_heads & point:
+        return []
     clauses = [tokens(c) for c in _CLAUSE_BREAK.split(text)]
-    if not anchor:
-        return found
     return [(old, new) for old, new in found
-            if any(new in c and old not in c and c & anchor for c in clauses)]
+            if not (point - {old, new})
+            or any(new in c and old not in c and (point - {old, new}) & c for c in clauses)]
 
 
 def judge_key_point(key_point: str, text: str, wrong: list[str] | None = None,
@@ -149,6 +171,7 @@ def judge_key_point(key_point: str, text: str, wrong: list[str] | None = None,
     partners = {c for d in denied for c in _DENIABLE[d]}
     if denied and not partners & kept:
         t = t - (denied - _split_denied(key_point)[1])
+    t = t | {p for p in kp if _PARTNERS.get(p, set()) & kept}
     recall = len(kp & t) / max(1, len(kp))
     quote = judge.closest_sentence(text, kp, tokens)
 
@@ -157,10 +180,9 @@ def judge_key_point(key_point: str, text: str, wrong: list[str] | None = None,
         wrong_quote = next((s for s in judge.sentence_list(text) if judge.wrong_present(s, said)), quote)
         return "distorted", wrong_quote, f'It states the known mistake "{said}".'
 
-    kp_denied = _split_denied(key_point)[1]
-    ruled_out = sorted(kp_denied & kept)
-    if ruled_out:
-        return "distorted", quote, f'It states "{ruled_out[0]}", which the point itself rules out.'
+    ruled = _ruled_out(key_point, text, kept)
+    if ruled:
+        return "distorted", quote, f'It states "{ruled}", which the point itself rules out.'
 
     swapped = local_flips(key_point, text)
     if swapped:
@@ -189,11 +211,21 @@ def _new_negations(key_point: str, text: str, reference: str) -> list[str]:
     expected |= {w for w, _ in judge.negated_keywords(reference, keywords)}
     point = tokens(key_point)
     kp_denied = _split_denied(key_point)[1]
+    opposites = {y for x, y in FLIPS if x in point} | {x for x, y in FLIPS if y in point}
     found = []
     kept, denied = _split_denied(text)
+    if (opposites - point) & kept:
+        return found
+    neg_clause_stems = set()
+    for clause in _CLAUSE_BREAK.split(key_point):
+        words = _words(clause)
+        if any(w in NEG for w in words):
+            neg_clause_stems.update(stem(x) for x in words if _canon_of(x) is not None)
     for word, window in judge.negated_keywords(text, keywords):
         c = _canon_of(word)
         if c in kp_denied:
+            continue
+        if stem(word) in neg_clause_stems:
             continue
         if c in denied and _DENIABLE[c] & kept and _DENIABLE[c] & point:
             continue
@@ -201,6 +233,31 @@ def _new_negations(key_point: str, text: str, reference: str) -> list[str]:
             continue
         found.append(word)
     return found
+
+
+def _ruled_out(key_point: str, text: str, kept: set[str]) -> str | None:
+    denied = _split_denied(key_point)[1]
+    ruled = sorted(denied & kept)
+    if ruled:
+        return ruled[0]
+    for clause in _CLAUSE_BREAK.split(key_point):
+        words = _words(clause)
+        content_words = [x for x in words if _canon_of(x) is not None]
+        concepts = {_canon_of(x) for x in content_words}
+        flagged = {stem(w) for w, _ in judge.negated_keywords(text, {stem(x) for x in content_words})}
+        for i, w in enumerate(words):
+            if w not in NEG:
+                continue
+            head = next((x for x in words[i + 1:i + 4] if _canon_of(x) is not None), None)
+            if head is None:
+                continue
+            c = _canon_of(head)
+            if c not in kept or stem(head) in flagged:
+                continue
+            for other in content_words:
+                if _canon_of(other) != c and _canon_of(other) in kept and stem(other) not in flagged:
+                    return head
+    return None
 
 
 def _denied_claim(key_point: str, text: str, reference: str) -> str | None:
@@ -212,10 +269,15 @@ def _denied_claim(key_point: str, text: str, reference: str) -> str | None:
     expected = {w for w, _ in judge.negated_keywords(key_point, keywords)}
     expected |= {w for w, _ in judge.negated_keywords(reference, keywords)}
     opposites = {y for x, y in FLIPS if x in point} | {x for x, y in FLIPS if y in point}
+    text_kept = _split_denied(text)[0]
+    if (opposites - point) & text_kept:
+        return None
     for clause in _CLAUSE_BREAK.split(text):
         words = _words(clause)
         for i, w in enumerate(words):
             if w not in NEG:
+                continue
+            if w == "nor" and "neither" in words[:i]:
                 continue
             head = next((x for x in words[i + 1:i + 4] if _canon_of(x) is not None), None)
             if head is None:
@@ -223,7 +285,7 @@ def _denied_claim(key_point: str, text: str, reference: str) -> str | None:
             c = _canon_of(head)
             if c in kp_denied or c in opposites - point or head in expected:
                 continue
-            if len(tokens(clause) & point) * 2 >= len(point):
+            if len(tokens(clause) & point) * 5 >= len(point) * 2:
                 return head
     return None
 
