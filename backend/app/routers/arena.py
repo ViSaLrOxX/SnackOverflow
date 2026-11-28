@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import datalog
 from ..db import Challenge, get_db
-from ..services import detective, xp
+from ..services import confidence as calibration, detective, xp
 from .common import actor, get_user
 
 router = APIRouter(prefix="/api", tags=["arena"])
@@ -23,6 +23,7 @@ class NewDetective(BaseModel):
 class DetectiveAnswer(BaseModel):
     user_id: str
     answer: str
+    confidence: int | None = Field(None, ge=0, le=100, strict=True)
 
 
 @router.get("/leaderboard")
@@ -65,10 +66,16 @@ async def answer_detective_case(challenge_id: str, body: DetectiveAnswer, db: As
     with datalog.scope(f"user:{body.user_id}", offline=case.offline):
         verdict = await detective.judge(case.topic, case.source_fact, case.planted_statement,
                                         case.error_explanation, body.answer)
+        marked_by = verdict.pop("marked_by", "rules")
     case.answer, case.result = body.answer, verdict
+    accuracy = 50.0 * (bool(verdict["found_error"]) + bool(verdict["explained_correctly"]))
+    outcome = await calibration.record(
+        db, body.user_id, topic=case.topic, source="detective", confidence=body.confidence, accuracy=accuracy,
+        question=f"Someone claims \u201c{case.planted_statement}\u201d What is wrong with that, and what really happens?",
+        points=[{"text": case.source_fact}], marked_by=marked_by, ref_id=case.id, offline=case.offline)
     awarded = []
     if verdict["found_error"] and verdict["explained_correctly"]:
         awarded = await xp.award(db, body.user_id, "daily_challenge", ref_id=case.id)
     await db.commit()
     return {**verdict, "error_explanation": case.error_explanation, "correct_fact": case.source_fact,
-            "xp_awarded": [{"kind": e.kind, "points": e.points} for e in awarded]}
+            "calibration": outcome, "xp_awarded": [{"kind": e.kind, "points": e.points} for e in awarded]}

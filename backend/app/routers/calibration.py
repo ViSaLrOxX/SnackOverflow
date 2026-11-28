@@ -18,8 +18,8 @@ router = APIRouter(prefix="/api/calibration", tags=["calibration"])
 class Answer(BaseModel):
     user_id: str
     question_id: str
-    choice: int = Field(ge=0, le=3)
-    confidence: int = Field(ge=0, le=100)
+    choice: int = Field(ge=0, le=3, strict=True)
+    confidence: int = Field(ge=0, le=100, strict=True)
 
 
 @router.get("/topics")

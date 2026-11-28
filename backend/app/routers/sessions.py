@@ -13,7 +13,8 @@ from .. import datalog, facilitator
 from ..ai.llm import structured
 from ..ai.schemas import GuideReply
 from ..db import (
-    ChainSession, ConceptChange, User, EgressLog, GameDoc, KeyPoint, RepairAttempt, SessionLocal, Turn, get_db, new_id,
+    ChainSession, ConceptChange, ConfidenceRecord, EgressLog, GameDoc, KeyPoint, Practice, RepairAttempt, SessionLocal,
+    Turn, User, get_db, new_id,
 )
 from ..services import knowledge_dna, participants, storage, voice, xp
 from ..wc.judge import parse_key_point
@@ -31,6 +32,16 @@ class CreateSession(BaseModel):
     visibility: Literal["private", "public"] = "private"
     max_turns: int = Field(4, ge=1, le=12)
     offline: bool = False
+    course: str | None = Field(None, max_length=80)
+
+
+class SetCourse(BaseModel):
+    user_id: str
+    course: str | None = Field(None, max_length=80)
+
+
+def clean_course(value: str | None) -> str | None:
+    return " ".join((value or "").split()) or None
 
 
 class ApproveKeyPoints(BaseModel):
@@ -93,6 +104,7 @@ def session_view(session: ChainSession, user_id: str | None) -> dict:
         "id": session.id, "code": session.code, "topic": session.topic, "mode": session.mode,
         "visibility": session.visibility, "status": session.status, "max_turns": session.max_turns,
         "owner_id": session.owner_id, "is_owner": is_owner, "offline": session.offline,
+        "course": session.course if is_owner else None,
         "seats": [{"name": s["name"], "mine": s["user_id"] == user_id} if s else None for s in session.seats]
         if session.seats is not None else None,
         "reference_text": session.reference_text if show_all else None,
@@ -157,7 +169,8 @@ async def create_session(body: CreateSession, db: AsyncSession = Depends(get_db)
     await get_user(db, body.owner_id)
     session = ChainSession(id=new_id(), owner_id=body.owner_id, topic=body.topic.strip() or "Untitled",
                            mode=body.mode, visibility=body.visibility, max_turns=body.max_turns,
-                           offline=body.offline, seats=[None] * body.max_turns if body.mode == "seats" else None)
+                           offline=body.offline, seats=[None] * body.max_turns if body.mode == "seats" else None,
+                           course=clean_course(body.course))
     session.key_points, session.turns, session.repairs = [], [], []
     db.add(session)
     await db.commit()
@@ -218,6 +231,16 @@ async def approve_key_points(code: str, body: ApproveKeyPoints, db: AsyncSession
     session.status = "active"
     await db.commit()
     await push(session)
+    return session_view(session, body.user_id)
+
+
+@router.put("/{code}/course")
+async def set_course(code: str, body: SetCourse, db: AsyncSession = Depends(get_db)) -> dict:
+    body.user_id = await actor(db, body.user_id)
+    session = await load(db, code)
+    require_owner(session, body.user_id)
+    session.course = clean_course(body.course)
+    await db.commit()
     return session_view(session, body.user_id)
 
 
@@ -600,6 +623,8 @@ async def delete_session(code: str, user_id: str | None = Query(None), db: Async
     for doc in await db.scalars(select(GameDoc).where(GameDoc.kind == "boss")):
         if doc.data.get("session") == session.id:
             await db.delete(doc)
+    for model in (ConfidenceRecord, Practice):
+        await db.execute(sql_delete(model).where(model.session_id == session.id))
     await db.delete(session)
     await db.commit()
     await hub.broadcast(code.upper(), "session_updated", {"code": code.upper(), "status": "deleted"})
