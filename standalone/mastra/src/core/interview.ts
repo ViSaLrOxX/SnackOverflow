@@ -1,21 +1,9 @@
-import { tokens, stem, stems } from "./text.ts";
+import { tokens, stem, stems, pyRound, sentences } from "./text.ts";
 
 export type Question = { q: string; kw: string[]; follow: string };
 
 const CONNECT = new Set(["because", "therefore", "so", "since", "however", "which", "means", "thus", "hence", "while"]);
 const FILLER = new Set(["um", "uh", "erm", "like", "basically", "actually", "literally"]);
-
-export function pyRound(x: number): number {
-  const f = Math.floor(x);
-  const d = x - f;
-  if (d < 0.5) return f;
-  if (d > 0.5) return f + 1;
-  return f % 2 === 0 ? f : f + 1;
-}
-
-export function sentences(text: string): string[] {
-  return text.trim().split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
-}
 
 export function clarity(text: string) {
   const ss = sentences(text);
@@ -23,7 +11,7 @@ export function clarity(text: string) {
   const words = tokens(text);
   const avg = words.length / count;
   const filler = words.filter((w) => FILLER.has(w)).length;
-  return { words: words.length, average_sentence_words: Math.round(avg * 10) / 10, filler_words: filler };
+  return { words: words.length, average_sentence_words: pyRound(avg, 1), filler_words: filler };
 }
 
 export function interviewFeedback(q: Question, text: string) {

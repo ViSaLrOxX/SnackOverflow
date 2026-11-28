@@ -1,11 +1,11 @@
 import { judge, type Point } from "./analysis.ts";
-import { pyRound } from "./interview.ts";
+import { pyRound } from "./text.ts";
 
 export function duelScore(points: Point[], text: string) {
   const rows = points.map((p) => ({ ...judge(p, text), id: p.id, text: p.text }));
   const weight: Record<string, number> = { survived: 1.0, weakened: 0.5 };
   const sum = rows.reduce((a, r) => a + (weight[r.status] ?? 0.0), 0);
-  return { rows, score: Math.round((sum / rows.length) * 100) / 100 };
+  return { rows, score: pyRound(sum / rows.length, 2) };
 }
 
 export type Boss = { points: Point[]; cleared: string[]; hp: number; max_hp: number };

@@ -1,23 +1,22 @@
-import { NEG, STOP, stem, stems, surfaceMap, tokens } from "./text.ts";
+import { NEG, STOP, byCodePoint, length, lines, pyRound, stem, stems, strip, surfaceMap, tokens } from "./text.ts";
 
 export type Point = { id: string; text: string; keywords: string[]; wrong: string[] };
 export type Judge = { status: string; coverage: number; matched: string[]; missing: string[]; wrong_found: string[]; negated: string[] };
 
 export function parseKeyPoints(text: string): Point[] {
   const points: Point[] = [];
-  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
-  lines.forEach((line, i) => {
+  lines(text).forEach((line, i) => {
     let wrong: string[] = [];
     let body = line;
     const bar = line.indexOf("|");
     if (bar >= 0) {
       body = line.slice(0, bar);
-      let rest = line.slice(bar + 1).trim();
+      let rest = strip(line.slice(bar + 1));
       if (rest.toLowerCase().startsWith("wrong:")) rest = rest.slice(6);
-      wrong = rest.split(",").map((w) => w.trim()).filter(Boolean);
+      wrong = rest.split(",").map(strip).filter(Boolean);
     }
-    body = body.trim();
-    points.push({ id: `p${i + 1}`, text: body, keywords: [...new Set(stems(body))].sort(), wrong });
+    body = strip(body);
+    points.push({ id: `p${i + 1}`, text: body, keywords: [...new Set(stems(body))].sort(byCodePoint), wrong });
   });
   return points;
 }
@@ -66,7 +65,7 @@ export function judge(point: Point, text: string, reference = ""): Judge {
   else status = "lost";
   const shown = surfaceMap(point.text);
   missing = missing.map((k) => shown.get(k) ?? k);
-  return { status, coverage: Math.round(cover * 100 + 1e-9) / 100, matched, missing, wrong_found: wrongFound, negated };
+  return { status, coverage: pyRound(cover, 2), matched, missing, wrong_found: wrongFound, negated };
 }
 
 export const RANK: Record<string, number> = { survived: 0, weakened: 1, lost: 2, distorted: 3 };
@@ -88,7 +87,7 @@ export function wordDelta(prev: string, cur: string, point: Point): [string[], s
 
 export function locate(text: string, needle: string): [string | null, number | null] {
   const low = text.toLowerCase();
-  let n = needle.toLowerCase().trim();
+  let n = strip(needle.toLowerCase());
   if (n.startsWith("not ")) n = n.slice(4);
   const idx = n ? low.indexOf(n) : -1;
   if (idx < 0) return [null, null];
@@ -96,7 +95,7 @@ export function locate(text: string, needle: string): [string | null, number | n
   const start = r >= 0 ? Math.max(r + 2, 0) : 0;
   let end = low.indexOf(". ", idx);
   end = end < 0 ? text.length : end + 1;
-  return [text.slice(start, end).trim(), Math.round((idx / Math.max(text.length, 1)) * 1000) / 1000];
+  return [strip(text.slice(start, end)), pyRound(length(low.slice(0, idx)) / length(text), 3)];
 }
 
 export type Change = {
