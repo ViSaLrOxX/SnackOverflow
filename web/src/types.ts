@@ -220,6 +220,50 @@ export interface InterviewFeedback {
   follow_up_question: string;
 }
 
+export interface Calibration {
+  confidence: number;
+  accuracy: number;
+  gap: number;
+  calibration: "overconfident" | "underconfident" | "calibrated";
+  revise: boolean;
+}
+
+export interface ConfidenceReport {
+  topics: (Calibration & { topic: string; answers: number; counted: number })[];
+  revision: (Calibration & {
+    record_id: string; topic: string; question: string; source: string; at: string; can_tutor: boolean;
+  })[];
+  overall: (Calibration & { answers: number }) | null;
+  rules: { gap: number; high_confidence: number; low_accuracy: number; recent: number };
+}
+
+export interface PracticeQuestion {
+  id: string;
+  topic: string;
+  question: string;
+}
+
+export interface Practice {
+  id: string;
+  mode: "check" | "tutor";
+  topic: string;
+  question: string;
+  status: "active" | "answered" | "resolved" | "revealed";
+  confidence: number | null;
+  offline: boolean;
+  ideas: number;
+  reached: string[];
+  history: { role: "tutor" | "student"; text: string; via?: "text" | "voice"; by?: string }[];
+  attempts: number;
+  can_reveal: boolean;
+  answer: string[] | null;
+  result: (Calibration & {
+    record_id: string; marked_by: string; rows?: { point: string; status: ConceptStatus }[];
+  }) | null;
+  consent_scope: "you" | "room";
+  voice: { configured: boolean; consented: boolean };
+}
+
 export interface Interview {
   id: string;
   mode: InterviewMode;
@@ -245,6 +289,7 @@ export interface DetectiveVerdict {
   feedback: string;
   error_explanation: string;
   correct_fact: string;
+  calibration: Calibration | null;
   xp_awarded: XPAward[];
 }
 
@@ -279,6 +324,7 @@ export interface DailyCase {
 export interface DailyVerdict {
   correct: boolean;
   rows: { point: string; status: ConceptStatus }[];
+  calibration: Calibration | null;
   xp_awarded: XPAward[];
 }
 
@@ -294,6 +340,7 @@ export interface Boss {
   coop: boolean;
   remaining: number;
   turns: { player: string; damage: number; hit: string[]; wrong: number; hint: string | null; follow_up: string | null }[];
+  calibration?: Calibration | null;
   xp_awarded?: XPAward[];
 }
 
@@ -302,7 +349,9 @@ export interface Duel {
   topic: string;
   done: boolean;
   players: string[];
-  you?: { score: number; improved: boolean | null; rows: { point: string; status: ConceptStatus }[] };
+  you?: {
+    score: number; improved: boolean | null; confidence: number | null; rows: { point: string; status: ConceptStatus }[];
+  };
   feedback?: {
     strengths: string[];
     to_work_on: string[];
@@ -395,4 +444,72 @@ export interface SocraticTalk {
   topic: string;
   status: "active" | "complete";
   messages: { role: "tutor" | "student"; text: string }[];
+}
+
+export interface InsightConcept {
+  concept: string;
+  pct: number;
+  students: number;
+  topic?: string;
+}
+
+export interface InsightTopic {
+  topic: string;
+  students: number;
+  misconceptions: number;
+  repaired: number;
+  repair_rate: number | null;
+  concepts: InsightConcept[];
+  calibration?: { confidence: number; accuracy: number; verdict: CalibrationVerdict; gap: number; message: string };
+}
+
+export interface InsightRecommendation {
+  text: string;
+  source: "ai" | "rules" | "example";
+  topic?: string;
+  concept?: string;
+}
+
+export interface LecturerInsights {
+  live: {
+    topics: InsightTopic[];
+    misunderstood: InsightConcept[];
+    recommendation: InsightRecommendation | null;
+    students: number;
+    sources: { chains: number; duels: number; boss: number; answers: number };
+    min_cohort: number;
+  };
+  example: { topics: InsightTopic[]; recommendation: InsightRecommendation };
+}
+
+export interface Advice {
+  text: string;
+  why: string;
+  concept: string | null;
+  by: string;
+  note?: string | null;
+}
+
+export interface Insights {
+  enough: boolean;
+  example: boolean;
+  min_students: number;
+  module: string | null;
+  modules: string[];
+  students: number;
+  rooms: number;
+  running: number;
+  misconceptions: number | null;
+  repair: { broken: number; repaired: number; rate: number | null; unrepaired_rooms: number } | null;
+  concepts: {
+    concept: string; students: number; rooms: number; misunderstood: number; incomplete: number;
+    common_mistake: string | null;
+  }[];
+  hidden_concepts: number;
+  recurring: { concept: string; claim: string; students: number }[];
+  materials: {
+    title: string; excerpt: string; rooms: number; students: number; changed: number; first_listen: number | null;
+  }[];
+  recommendation: Advice | null;
+  room_list: { code: string; topic: string; module: string | null; status: string }[];
 }

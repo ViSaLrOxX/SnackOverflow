@@ -9,6 +9,7 @@
   --stitch: #cdbf9f;
   --pine: #2f5d46;
   --pine-deep: #213f31;
+  --chart: #c05a28;
   --accent: #2f5d46;
   --accent-ink: #fbf7ee;
   --accent-soft: #dde7d6;
@@ -46,6 +47,7 @@
     --stitch: #33494d;
     --pine: #7fb88f;
     --pine-deep: #0b1418;
+    --chart: #e0703a;
     --accent: #f08a4b;
     --accent-ink: #1b0f06;
     --accent-soft: #3a2a1d;
@@ -437,3 +439,55 @@ label.inline select { width: auto; }
 .choice:hover:not(:disabled) { border-color: var(--pine); }
 .choice.right { border-color: var(--retained); background: color-mix(in srgb, var(--retained) 18%, var(--surface)); }
 .choice.wrong { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, var(--surface)); }
+
+.insight-bars { list-style: none; padding: 0; margin: .5rem 0 0; display: grid; gap: .6rem; }
+.insight-topic { border: 1px solid var(--line); border-radius: 12px; padding: .9rem 1rem; }
+.insight-topic h3 { margin-top: 0; }
+.gate { border: 1.5px dashed var(--stitch); border-radius: 12px; padding: .8rem .95rem; display: grid; gap: .6rem; background: var(--surface-2); }
+.gate input[type="range"] { padding: 0; border: 0; background: transparent; accent-color: var(--ember); }
+.gate output { font-family: var(--font-head); font-size: 1.5rem; font-weight: 700; min-width: 3.6rem; }
+.compare { display: grid; gap: .3rem; }
+.compare > div { display: grid; grid-template-columns: 6.2rem minmax(0, 1fr) 3rem; gap: .6rem; align-items: center; font-size: .85rem; }
+.compare strong { text-align: right; }
+.compare .confidence .bar span { background: var(--ember); }
+.compare .accuracy .bar span { background: var(--pine); }
+.cal { --c: var(--retained); }
+.cal-overconfident { --c: var(--distorted); }
+.cal-underconfident { --c: var(--partial); }
+.tag.cal { background: color-mix(in srgb, var(--c) 17%, var(--surface)); color: var(--c); }
+.topics { list-style: none; padding: 0; margin: 0; display: grid; gap: .9rem; }
+.topics > li { border-left: 4px solid var(--c); padding: .2rem 0 .2rem .8rem; }
+.topics h3 { margin: 0 0 .35rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.dialogue { list-style: none; padding: 0; margin: .5rem 0; display: flex; flex-direction: column; gap: .55rem; max-height: 55vh; overflow-y: auto; }
+.gate legend { padding: 0 .3rem; }
+.voice-caption { font-style: italic; }
+@media (max-width: 760px) {
+  .topbar { row-gap: .4rem; }
+  .topbar nav { order: 3; flex-basis: 100%; }
+  .who { margin-left: auto; }
+}
+.insight-stats { display: flex; gap: 1.5rem; flex-wrap: wrap; margin: .4rem 0 .6rem; }
+.insight-stats div { display: grid; }
+.insight-stats strong { font-size: 1.6rem; line-height: 1.1; }
+.insight-stats span { font-size: .8rem; color: var(--muted, #6b6a5c); }
+.insight-title { margin: .9rem 0 .4rem; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .8rem; margin: 0; }
+.tiles > div { border: 1px solid var(--line); border-radius: 14px; padding: .8rem 1rem; }
+.tiles dt { color: var(--muted); font-size: .85rem; font-weight: 600; }
+.tiles dd { margin: 0; font-size: 2.2rem; font-weight: 700; line-height: 1.2; }
+.tiles dd.tile-note { font-size: .8rem; font-weight: 400; color: var(--muted); line-height: 1.35; }
+.concept-bars { list-style: none; padding: 0; margin: 0; display: grid; gap: .9rem; }
+.concept-head { display: flex; justify-content: space-between; gap: .8rem; align-items: baseline; }
+.concept-head span { font-weight: 700; }
+.concept-track { height: 14px; background: var(--surface-2); border-radius: 0 4px 4px 0; margin: .3rem 0 .2rem; }
+.concept-track span { display: block; height: 100%; background: var(--chart); border-radius: 0 4px 4px 0; }
+.concept-bars p { margin: 0; }
+.advice { font-size: 1.15rem; font-weight: 600; }
+.recurring, .module-rooms { list-style: none; padding: 0; margin: 0; display: grid; gap: .6rem; }
+.recurring li { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--line); padding-bottom: .5rem; }
+.recurring li div { display: grid; }
+.recurring li > span { white-space: nowrap; }
+.excerpt { display: block; font-weight: 400; }
+.module-rooms { margin-top: .8rem; }
+.module-rooms li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; align-items: center; }
+.module-rooms form { display: flex; gap: .5rem; align-items: center; }
