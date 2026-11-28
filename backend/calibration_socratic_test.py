@@ -111,6 +111,16 @@ ROLE_CASES = [
     ("inertia", "s2", "The net force is zero.", True),
     ("inertia", "s2", "The net force is not zero.", False),
     ("inertia", "s2", "There is a small forward force.", False),
+    ("thermo", "s0", "Heat flows from hot to cold.", True),
+    ("thermo", "s0", "Energy moves from the warmer drink to the colder ice.", True),
+    ("thermo", "s0", "Heat flows from the drink into the ice.", True),
+    ("thermo", "s0", "Cold flows from the ice into the drink.", False),
+    ("thermo", "s0", "Cold flows into the drink.", False),
+    ("thermo", "s0", "Heat flows from cold to hot.", False),
+    ("resistor", "s0", "It is false that resistors use up current.", True),
+    ("resistor", "s0", "It is untrue that the resistor consumes current.", True),
+    ("resistor", "s0", "False, resistors use up current.", False),
+    ("resistor", "s0", "Resistors use up current, that is not a myth.", False),
 ]
 for lesson_id, step_key, text, expected in ROLE_CASES:
     out = socratic.respond(lesson_id, step_key, 0, text)
