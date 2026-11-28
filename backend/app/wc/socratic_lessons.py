@@ -67,6 +67,10 @@ LESSONS: dict[str, dict] = {
                 "traps": [{
                     "match": [("cold", "flow"), ("cold", "moves"), ("cold", "passes"), ("cold", "goes"), ("cold", "travel"),
                               ("cold", "into the drink"), ("cold", "from the ice"), "coolness", ("chill", "flow")],
+                    "except": ["hot to cold", "warm to cold", "warmer to", "from hot", "from warm", "heat flow", "heat move",
+                               "heat transfer", "heat goes", "energy flow", "energy move", "energy transfer",
+                               "from the drink", "from drink", "from the glass", "into the ice", "into ice",
+                               "to the ice", "to ice"],
                     "reply": "If cold were something that flows, what would be the thing that is missing when something is cold? Think about the energy of the molecules in each. Which one has less?",
                     "goto": "s1"},
                     {"match": [("heat", "from the ice"), ("heat", "from ice"), ("heat", "into the drink"),
