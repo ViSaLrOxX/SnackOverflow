@@ -61,7 +61,7 @@ async function readSse(res: Response, onChunk: (c: Chunk) => void): Promise<void
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
-    buffer += value.replace(/\r\n/g, "\n");
+    buffer = (buffer + value).replace(/\r\n/g, "\n");
     let end: number;
     while ((end = buffer.indexOf("\n\n")) !== -1) {
       flush(buffer.slice(0, end));
