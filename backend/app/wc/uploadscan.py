@@ -160,7 +160,7 @@ def pdf_parts(data):
         p = subprocess.run(["pdftotext", "-q", "-", "-"], input=data, capture_output=True, timeout=30)
         if p.returncode == 0:
             text = p.stdout.decode("utf-8", "replace")
-    except (OSError, Exception):
+    except Exception:
         pass
     if not text:
         try:
@@ -172,7 +172,8 @@ def pdf_parts(data):
         try:
             text = "\n".join((pg.extract_text() or "") for pg in PdfReader(io.BytesIO(data)).pages)
         except Exception:
-            raise ValueError("this PDF is damaged or could not be read") from None
+            if not meta:
+                raise ValueError("this PDF is damaged or could not be read") from None
     return text, meta
 
 
