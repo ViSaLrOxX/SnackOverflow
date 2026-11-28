@@ -3,6 +3,7 @@ import { api } from "../api";
 import { useIdentity } from "../auth";
 import { useHealth } from "../hooks/useHealth";
 import type { Advice, Insights } from "../types";
+import { ModuleSharing } from "./ShareModule";
 import { Card, ErrorNote, Spinner, statusLabel, useAction } from "./ui";
 import { UserConsent } from "./UserConsent";
 
@@ -12,6 +13,7 @@ export function LecturerInsights() {
   const health = useHealth();
   const [module, setModule] = useState("");
   const [example, setExample] = useState(false);
+  const [includeAi, setIncludeAi] = useState(false);
   const [data, setData] = useState<Insights | null>(null);
   const [advice, setAdvice] = useState<Advice | null>(null);
   const load = useAction();
@@ -19,14 +21,18 @@ export function LecturerInsights() {
   const { run } = load;
 
   const refresh = useCallback(() => run(async () => {
-    setData(await (example ? api.insightsExample() : api.insights(me.id, module)));
-  }), [example, module, me.id, run]);
+    setData(await (example ? api.insightsExample() : api.insights(me.id, module, includeAi)));
+  }), [example, module, includeAi, me.id, run]);
 
   useEffect(() => {
     setData(null);
     setAdvice(null);
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (!example && module && data && !data.modules.some((m) => m.toLowerCase() === module.toLowerCase())) setModule("");
+  }, [data, example, module]);
 
   const canAsk = !!health?.ai_providers.length && !health.offline_only;
   const shown = advice ?? data?.recommendation ?? null;
@@ -37,25 +43,34 @@ export function LecturerInsights() {
         aside={<button type="button" className="btn ghost" aria-pressed={example} onClick={() => setExample(!example)}>
           {example ? "Back to my classes" : "Show example class"}
         </button>}>
-        <p className="muted">What your class misunderstands, added up across your finished chains. Totals only: no names, quotes or per-student results.</p>
+        <p className="muted">What your class misunderstands, added up across your finished chains and the practice students choose to share with your module. Totals only: no names, quotes or per-student results.</p>
         {example && <p className="note" role="status">Example data: a made-up Thermodynamics class, not real students.</p>}
         {!example && data && data.modules.length > 0 && (
           <label>Module
             <select value={module} onChange={(e) => setModule(e.target.value)}>
-              <option value="">All my rooms</option>
+              <option value="">All my modules and rooms</option>
               {data.modules.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
           </label>
         )}
+        {!example && (
+          <label className="check">
+            <input type="checkbox" checked={includeAi} onChange={(e) => setIncludeAi(e.target.checked)} />
+            Include AI participants (they are not real students)
+          </label>
+        )}
+        {!example && data?.includes_ai && (
+          <p className="note" role="status">These figures include AI participants, so they don't describe a real class.</p>
+        )}
         <ErrorNote error={load.error} />
         {!data ? (!load.error && <Spinner />) : !data.enough ? (
           <p>
-            {data.students === 0 ? "No student results yet." : `${data.students} student(s) so far.`} Results appear once at least {data.min_students} students have taken part in finished chains. AI participants and your own turns aren't counted.
+            {data.students === 0 ? "No results yet." : `${data.students} ${data.includes_ai ? "participant" : "student"}(s) so far.`} Results appear once at least {data.min_students} {data.includes_ai ? "participants" : "students"} have results from finished chains or shared practice. Your own turns aren't counted{includeAi ? "." : ", and AI participants only when you include them."}
             {data.running > 0 && ` ${data.running} chain(s) still running will count when they finish.`}
           </p>
         ) : (
           <>
-            <h3 className="insight-title">{data.module ?? "All my rooms"}</h3>
+            <h3 className="insight-title">{data.module ?? "All my modules and rooms"}</h3>
             <Tiles data={data} />
             {data.running > 0 && <p className="muted small">{data.running} chain(s) still running aren't counted yet.</p>}
           </>
@@ -68,6 +83,8 @@ export function LecturerInsights() {
             <Concepts data={data} />
           </Card>
 
+          {data.topics.length > 0 && <PracticeTopics data={data} />}
+
           {shown && (
             <Card title="Teaching recommendation"
               aside={<span className="tag">{shown.by === "rules" ? "Built-in rules" : `AI: ${shown.by}`}</span>}>
@@ -76,7 +93,7 @@ export function LecturerInsights() {
               {advice?.note && <p className="muted small">{advice.note}</p>}
               {canAsk ? (
                 <button type="button" className="btn primary" disabled={ask.busy}
-                  onClick={() => ask.run(async () => setAdvice(await api.insightsAdvice(me.id, module, example)))}>
+                  onClick={() => ask.run(async () => setAdvice(await api.insightsAdvice(me.id, module, example, includeAi)))}>
                   {ask.busy ? "Asking…" : "Ask AI for a recommendation"}
                 </button>
               ) : <p className="muted small">Add an AI provider key to get a recommendation written by a model.</p>}
@@ -125,26 +142,75 @@ export function LecturerInsights() {
         </>
       )}
 
-      {!example && data && data.room_list.length > 0 && <Modules data={data} onSaved={refresh} />}
+      {!example && <ModuleSharing names={data?.modules ?? []} onChanged={refresh} />}
+
+      {!example && data && data.room_list.length > 0 && <RoomModules data={data} onSaved={refresh} />}
     </>
   );
 }
 
 function Tiles({ data }: { data: Insights }) {
-  const repair = data.repair!;
+  const repair = data.repair;
   return (
     <dl className="tiles">
-      <div><dt>Students</dt><dd>{data.students}</dd><dd className="tile-note">in {data.rooms} finished chain(s)</dd></div>
+      <div>
+        <dt>{data.includes_ai ? "Participants" : "Students"}</dt>
+        <dd>{data.students}</dd>
+        <dd className="tile-note">
+          {data.rooms} finished chain(s)
+          {data.practice_students !== null && `; ${data.practice_students} shared practice results`}
+        </dd>
+      </div>
       <div><dt>Misconceptions</dt><dd>{data.misconceptions}</dd><dd className="tile-note">different ways ideas were changed</dd></div>
       <div>
         <dt>Repair rate</dt>
-        <dd>{repair.rate === null ? "–" : `${repair.rate}%`}</dd>
+        <dd>{repair?.rate == null ? "–" : `${repair.rate}%`}</dd>
         <dd className="tile-note">
-          {repair.rate === null ? "no repairs to measure yet" : `${repair.repaired} of ${repair.broken} lost ideas recovered`}
-          {repair.unrepaired_rooms > 0 && `; ${repair.unrepaired_rooms} chain(s) haven't tried`}
+          {!repair ? `needs ${data.min_students} ${data.includes_ai ? "participants" : "students"} in finished chains`
+            : repair.rate === null ? "no repairs to measure yet" : `${repair.repaired} of ${repair.broken} lost ideas recovered`}
+          {!!repair?.unrepaired_rooms && `; ${repair.unrepaired_rooms} chain(s) haven't tried`}
         </dd>
       </div>
     </dl>
+  );
+}
+
+const PRACTICE: Record<string, string> = {
+  check: "checks", socratic: "tutor", daily: "daily challenge", boss: "boss battles", duel: "duels",
+  detective: "detective", interview: "interviews", chain: "chains",
+};
+
+const named = (sources: string[]) => sources.map((s) => PRACTICE[s] ?? s).join(", ");
+
+function PracticeTopics({ data }: { data: Insights }) {
+  const percent = (value: number | null) => (value === null ? "–" : `${value}%`);
+  return (
+    <Card title="Practice: confidence vs accuracy">
+      <div className="dna dna-scroll">
+        <table>
+          <thead>
+            <tr><th scope="col">Topic</th><th scope="col">Students</th><th scope="col">Accuracy</th><th scope="col">Rated it</th><th scope="col">Confidence</th><th scope="col">Raters' accuracy</th><th scope="col">Sure but wrong</th></tr>
+          </thead>
+          <tbody>
+            {data.topics.map((t) => (
+              <tr key={t.topic}>
+                <th scope="row">{t.topic}<span className="muted small excerpt">From {named(t.sources)}</span></th>
+                <td>{t.students}</td>
+                <td>{t.accuracy}%</td>
+                <td>{t.rated_students ?? "–"}</td>
+                <td>{percent(t.confidence)}</td>
+                <td>{percent(t.rated_accuracy)}</td>
+                <td>{percent(t.confidently_wrong)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">
+        Averages per student. Confidence columns appear once {data.min_students} or more students rated it. Sure but wrong
+        is the share of them with at least one answer rated confident that mostly missed.
+      </p>
+    </Card>
   );
 }
 
@@ -158,7 +224,8 @@ function Concepts({ data }: { data: Insights }) {
             <div className="concept-head"><strong>{c.concept}</strong><span>{c.misunderstood}%</span></div>
             <div className="concept-track" aria-hidden><span style={{ width: `${c.misunderstood}%` }} /></div>
             <p className="muted small">
-              {c.students} students
+              {c.students} {data.includes_ai ? "participants" : "students"}
+              {c.sources && c.sources.some((s) => s !== "chain") && ` · from ${named(c.sources)}`}
               {c.incomplete > 0 && ` · ${c.incomplete}% left it out or only part-explained it`}
               {c.common_mistake && ` · common mix-up: “${c.common_mistake}”`}
             </p>
@@ -166,14 +233,14 @@ function Concepts({ data }: { data: Insights }) {
         ))}
       </ol>
       <p className="muted small">
-        Share of students who heard the idea correctly and then changed its meaning.
+        Share of students assessed on the idea who changed its meaning. In chains, only those who first heard it correctly are assessed.
         {data.hidden_concepts > 0 && ` ${data.hidden_concepts} concept(s) with fewer than ${data.min_students} students are hidden.`}
       </p>
     </>
   );
 }
 
-function Modules({ data, onSaved }: { data: Insights; onSaved: () => void }) {
+function RoomModules({ data, onSaved }: { data: Insights; onSaved: () => void }) {
   return (
     <Card title="Group rooms into modules">
       <details>
