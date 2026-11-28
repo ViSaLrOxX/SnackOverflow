@@ -11,3 +11,5 @@ web/.env.local
 web/dist/
 backend/scan_libraries/
 backend/models/
+backend/facilitator.json
+backend/socratic_agent.json
