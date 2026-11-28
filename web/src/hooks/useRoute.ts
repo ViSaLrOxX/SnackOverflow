@@ -5,6 +5,7 @@ export type Route =
   | { name: "session"; code: string }
   | { name: "arena"; game?: "boss" | "duel"; id?: string }
   | { name: "class" }
+  | { name: "org" }
   | { name: "interview" }
   | { name: "coach"; agent?: string }
   | { name: "confidence" }
@@ -24,6 +25,8 @@ export function parseRoute(hash: string): Route {
         : { name: "arena" };
     case "class":
       return { name: "class" };
+    case "org":
+      return { name: "org" };
     case "interview":
       return { name: "interview" };
     case "insights":
