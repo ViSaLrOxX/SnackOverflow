@@ -13,7 +13,7 @@ from .ai.llm import available_providers
 from .auth import AuthMiddleware
 from .config import settings
 from .db import backend_name, init_db
-from .routers import arena, consent, extras, games, interviews, sessions, users
+from .routers import arena, calibration, consent, extras, games, interviews, sessions, socratic, users
 from .services import storage, voice
 from .wc import uploadscan
 
@@ -42,6 +42,8 @@ app.include_router(interviews.router)
 app.include_router(arena.router)
 app.include_router(extras.router)
 app.include_router(games.router)
+app.include_router(calibration.router)
+app.include_router(socratic.router)
 app.include_router(consent.router)
 app.include_router(websession.router)
 
@@ -57,6 +59,7 @@ async def health() -> dict:
         "speech_to_text": settings.stt_enabled,
         "voiced_replay": settings.tts_enabled,
         "voice_tutor": settings.voice_agent_enabled,
+        "socratic_voice": settings.tts_enabled,
         "youtube": bool(settings.youtube_api_key) and not settings.offline_only,
         "paraphrase_check": settings.paraphrase_enabled,
         "nsfw_check": uploadscan.nsfw_available()[0],
