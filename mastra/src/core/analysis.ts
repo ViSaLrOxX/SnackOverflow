@@ -27,8 +27,12 @@ const GROUPS: Record<string, string> = {
   warm: "warm warmer hot hotter heat-up",
   energy: "energy work power electricity electrical",
   region: "region regions place places area areas side sides space",
-  increase: "increase increases increased rise rises raise raises grow grows",
-  decrease: "decrease decreases decreased fall falls drop drops lower lowers shrink shrinks",
+  increase: "increase increases increased increasing rise rises raise raises grow grows speed speeds speeding",
+  decrease: "decrease decreases decreased decreasing fall falls drop drops lower lowers shrink shrinks slow slows slowed slowing",
+  virus: "virus viruses viral",
+  price: "price prices priced pricing",
+  supply: "supply supplies supplied supplier suppliers",
+  demand: "demand demands demanded",
   consume: "consume consumes consumed use-up uses-up",
   conserve: "conserve conserves conserved conservation",
   closed: "closed",
@@ -42,10 +46,19 @@ const FLIPS: [string, string][] = [
   ["absorb", "release"], ["attract", "repel"], ["positive", "negative"], ["exothermic", "endothermic"],
   ["some", "all"], ["sometimes", "always"], ["often", "always"], ["may", "must"],
   ["pull", "push"], ["open", "closed"], ["recognise", "ignore"], ["recognize", "ignore"],
-  ["oxygen", "carbondioxide"],
+  ["oxygen", "carbondioxide"], ["create", "consume"], ["medium", "vacuum"], ["pull", "repel"],
+  ["single", "multi"], ["oxygen", "nitrogen"], ["supply", "demand"],
 ];
 
 const NUM_WORDS = new Set(["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]);
+
+const PARTNERS = new Map<string, Set<string>>();
+for (const [x, y] of FLIPS) {
+  if (!PARTNERS.has(x)) PARTNERS.set(x, new Set());
+  if (!PARTNERS.has(y)) PARTNERS.set(y, new Set());
+  PARTNERS.get(x)!.add(y);
+  PARTNERS.get(y)!.add(x);
+}
 
 function roughStem(word: string): string {
   const suffix = ["ation", "ing", "ed", "es", "s", "ly"].find((s) => word.endsWith(s) && word.length > s.length + 3);
@@ -63,7 +76,10 @@ function denialWords(text: string): string[] {
     .replace(/\bby-?\s?products?\b/g, " ")
     .replace(/\bheat[-\s]?pumps?\b/g, "heat")
     .replace(/\bcarbon\s+dioxide\b/g, "carbondioxide")
-    .replace(/\bco2\b/g, "carbondioxide");
+    .replace(/\bco2\b/g, "carbondioxide")
+    .replace(/\bmulticellular\b/g, "multi celled")
+    .replace(/\beffective\s+against\b/g, "work against")
+    .replace(/\bcures?\b/g, "work");
   return tokens(lowered);
 }
 
@@ -74,7 +90,7 @@ function splitDenied(text: string): { kept: Set<string>; denied: Set<string> } {
   words.forEach((w, i) => {
     if (STOPWORDS.has(w) || length(w) < 3) return;
     const c = canon(w);
-    if (c in DENIABLE && words.slice(Math.max(0, i - 2), i).some((t) => NEG.has(t))) denied.add(c);
+    if (c in DENIABLE && (words.slice(Math.max(0, i - 2), i).some((t) => NEG.has(t)) || words[i + 1] === "none")) denied.add(c);
     else kept.add(c);
   });
   return { kept, denied };
@@ -86,7 +102,10 @@ export function meaningTokens(text: string): Set<string> {
     .replace(/\bby-?\s?products?\b/g, " ")
     .replace(/\bheat[-\s]?pumps?\b/g, "heat")
     .replace(/\bcarbon\s+dioxide\b/g, "carbondioxide")
-    .replace(/\bco2\b/g, "carbondioxide");
+    .replace(/\bco2\b/g, "carbondioxide")
+    .replace(/\bmulticellular\b/g, "multi celled")
+    .replace(/\beffective\s+against\b/g, "work against")
+    .replace(/\bcures?\b/g, "work");
   const words = lowered.match(/[a-z]+/g) ?? [];
   return new Set(words.filter((w) => !STOPWORDS.has(w) && length(w) >= 3).map(canon));
 }
@@ -113,16 +132,18 @@ export function wrongPresent(text: string, phrase: string): boolean {
 }
 
 function negatedKeywords(text: string, keywords: Set<string>): { word: string; window: string[] }[] {
-  const words = tokens(text);
   const flagged: { word: string; key: string; window: string[] }[] = [];
   const plain = new Set<string>();
-  words.forEach((word, i) => {
-    const key = stem(word);
-    if (!keywords.has(key)) return;
-    const window = words.slice(Math.max(0, i - 2), i);
-    if (window.some((t) => NEG.has(t))) flagged.push({ word, key, window });
-    else plain.add(key);
-  });
+  for (const sentence of text.split(/[.!?;\n]+/)) {
+    const words = tokens(sentence);
+    words.forEach((word, i) => {
+      const key = stem(word);
+      if (!keywords.has(key)) return;
+      const window = words.slice(Math.max(0, i - 2), i);
+      if (window.some((t) => NEG.has(t))) flagged.push({ word, key, window });
+      else plain.add(key);
+    });
+  }
   return flagged.filter((f) => !plain.has(f.key));
 }
 
@@ -159,16 +180,28 @@ function flips(before: string, after: string): [string, string][] {
   return found;
 }
 
-const FLIP_WORDS = new Set([...FLIPS.flat(), ...Object.keys(GROUPS)]);
-const CLAUSE_BREAK = /[.!?;:,]|\b(?:and|but|while|whereas|which|then)\b/i;
+const CLAUSE_BREAK = /[.!?;:,]|\b(?:and|but|while|whereas|which|then|when)\b/i;
 
 function localFlips(keyPoint: string, text: string): [string, string][] {
   const found = flips(keyPoint, text);
   if (!found.length) return found;
-  const anchor = [...meaningTokens(keyPoint)].filter((t) => !FLIP_WORDS.has(t));
-  if (!anchor.length) return found;
+  const point = meaningTokens(keyPoint);
+  const negHeads = new Set<string>();
+  for (const clause of text.split(new RegExp(CLAUSE_BREAK.source, "gi"))) {
+    const words = denialWords(clause);
+    for (let i = 0; i < words.length; i++) {
+      if (!NEG.has(words[i])) continue;
+      const head = words.slice(i + 1, i + 4).find((x) => canonOf(x) !== null);
+      if (head) negHeads.add(canon(head));
+    }
+  }
+  if ([...negHeads].some((h) => point.has(h))) return [];
   const clauses = text.split(new RegExp(CLAUSE_BREAK.source, "gi")).map(meaningTokens);
-  return found.filter(([old, next]) => clauses.some((c) => c.has(next) && !c.has(old) && anchor.some((t) => c.has(t))));
+  return found.filter(([old, next]) => {
+    const anchor = [...point].filter((t) => t !== old && t !== next);
+    if (!anchor.length) return true;
+    return clauses.some((c) => c.has(next) && !c.has(old) && anchor.some((t) => c.has(t)));
+  });
 }
 
 function newNegations(keyPoint: string, text: string, reference: string): string[] {
@@ -176,11 +209,22 @@ function newNegations(keyPoint: string, text: string, reference: string): string
   const expected = new Set([...negatedKeywords(keyPoint, keywords), ...negatedKeywords(reference, keywords)].map((f) => f.word));
   const point = meaningTokens(keyPoint);
   const kpDenied = splitDenied(keyPoint).denied;
+  const opposites = new Set([
+    ...FLIPS.filter(([x]) => point.has(x)).map(([, y]) => y),
+    ...FLIPS.filter(([, y]) => point.has(y)).map(([x]) => x),
+  ]);
   const { kept, denied } = splitDenied(text);
+  if ([...opposites].filter((o) => !point.has(o)).some((o) => kept.has(o))) return [];
+  const negClauseStems = new Set<string>();
+  for (const clause of keyPoint.split(new RegExp(CLAUSE_BREAK.source, "gi"))) {
+    const words = denialWords(clause);
+    if (words.some((w) => NEG.has(w))) for (const x of words) if (canonOf(x) !== null) negClauseStems.add(stem(x));
+  }
   return negatedKeywords(text, keywords)
     .filter(({ word }) => {
       const c = canon(word);
       if (kpDenied.has(c)) return false;
+      if (negClauseStems.has(stem(word))) return false;
       if (denied.has(c) && DENIABLE[c].some((p) => kept.has(p) && point.has(p))) return false;
       return !expected.has(word);
     })
@@ -197,17 +241,42 @@ function deniedClaim(keyPoint: string, text: string, reference: string): string 
     ...FLIPS.filter(([x]) => point.has(x)).map(([, y]) => y),
     ...FLIPS.filter(([, y]) => point.has(y)).map(([x]) => x),
   ]);
+  const textKept = splitDenied(text).kept;
+  if ([...opposites].filter((o) => !point.has(o)).some((o) => textKept.has(o))) return null;
   for (const clause of text.split(new RegExp(CLAUSE_BREAK.source, "gi"))) {
     const words = denialWords(clause);
     for (let i = 0; i < words.length; i++) {
       if (!NEG.has(words[i])) continue;
+      if (words[i] === "nor" && words.slice(0, i).includes("neither")) continue;
       const head = words.slice(i + 1, i + 4).find((x) => !STOPWORDS.has(x) && length(x) >= 3);
       if (!head) continue;
       const c = canon(head);
       if (kpDenied.has(c) || (opposites.has(c) && !point.has(c)) || expected.has(head)) continue;
       const clauseTokens = meaningTokens(clause);
       const overlap = [...point].filter((w) => clauseTokens.has(w)).length;
-      if (overlap * 2 >= point.size) return head;
+      if (overlap * 5 >= point.size * 2) return head;
+    }
+  }
+  return null;
+}
+
+const canonOf = (word: string): string | null => (STOPWORDS.has(word) || length(word) < 3 ? null : canon(word));
+
+function ruledOut(keyPoint: string, text: string, kept: Set<string>): string | null {
+  const denied = splitDenied(keyPoint).denied;
+  const ruled = [...denied].filter((d) => kept.has(d)).sort();
+  if (ruled.length) return ruled[0];
+  for (const clause of keyPoint.split(new RegExp(CLAUSE_BREAK.source, "gi"))) {
+    const words = denialWords(clause);
+    const contentWords = words.filter((x) => canonOf(x) !== null);
+    const flagged = new Set(negatedKeywords(text, new Set(contentWords.map(stem))).map((f) => stem(f.word)));
+    for (let i = 0; i < words.length; i++) {
+      if (!NEG.has(words[i])) continue;
+      const head = words.slice(i + 1, i + 4).find((x) => canonOf(x) !== null);
+      if (!head) continue;
+      const c = canon(head);
+      if (!kept.has(c) || flagged.has(stem(head))) continue;
+      if (contentWords.some((other) => canon(other) !== c && kept.has(canon(other)) && !flagged.has(stem(other)))) return head;
     }
   }
   return null;
@@ -222,6 +291,7 @@ export function judge(keyPoint: string, text: string, wrong: string[] = [], refe
     const own = splitDenied(keyPoint).denied;
     for (const d of denied) if (!own.has(d)) said.delete(d);
   }
+  for (const p of point) if ([...(PARTNERS.get(p) ?? [])].some((x) => kept.has(x))) said.add(p);
   const recall = [...point].filter((w) => said.has(w)).length / Math.max(1, point.size);
   const quote = closestSentence(text, point);
 
@@ -231,9 +301,9 @@ export function judge(keyPoint: string, text: string, wrong: string[] = [], refe
     return { status: "distorted", evidence, note: `It states the known mistake "${mistake}".` };
   }
   const kpDenied = splitDenied(keyPoint).denied;
-  const ruledOut = [...kpDenied].filter((d) => kept.has(d)).sort()[0];
-  if (ruledOut) {
-    return { status: "distorted", evidence: quote, note: `It states "${ruledOut}", which the point itself rules out.` };
+  const ruled = ruledOut(keyPoint, text, kept);
+  if (ruled) {
+    return { status: "distorted", evidence: quote, note: `It states "${ruled}", which the point itself rules out.` };
   }
   const swapped = localFlips(keyPoint, text)[0];
   if (swapped) {
