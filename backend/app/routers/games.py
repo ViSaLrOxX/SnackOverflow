@@ -99,7 +99,8 @@ async def answer_daily(body: Answer, db: AsyncSession = Depends(get_db)) -> dict
         db, user.id, topic=case["topic"], source="daily", confidence=body.confidence,
         accuracy=calibration.score([r.status for r in results]),
         question=f"Someone claims \u201c{case['statement']}\u201d What is wrong with that, and what really happens?",
-        points=_ideas(points), marked_by=marked_by, ref_id=f"daily-{day}", once=True)
+        points=_ideas(points), marked_by=marked_by, ref_id=f"daily-{day}", once=True,
+        statuses=[r.status for r in results], answer=body.text)
     awarded = await xp.award(db, user.id, "daily_challenge", ref_id=f"daily-{day}") if correct else []
     await db.commit()
     return {"correct": correct, "calibration": outcome, "xp_awarded": _awards(awarded),
@@ -213,7 +214,8 @@ async def attack_boss(boss_id: str, body: Answer, db: AsyncSession = Depends(get
         outcome = await calibration.record(
             db, user.id, topic=d.get("topic") or d["boss"], source="boss", confidence=body.confidence,
             accuracy=calibration.score([r.status for r in results]), question=d["question"], points=_ideas(left),
-            marked_by=marked_by, ref_id=doc.id, session_id=d.get("session"), offline=d["offline"])
+            marked_by=marked_by, ref_id=doc.id, session_id=d.get("session"), offline=d["offline"],
+            statuses=[r.status for r in results], answer=body.text)
         awarded = []
         if d["won"]:
             kind = "group_challenge" if len(d["players"]) > 1 else "boss_defeated"
@@ -319,7 +321,8 @@ async def submit_duel(duel_id: str, body: Answer, db: AsyncSession = Depends(get
                     db, uid, topic=d["topic"], source="duel", confidence=player.get("confidence"),
                     accuracy=round(player["score"] * 100, 1),
                     question=f"Explain this clearly and correctly: {d['topic']}", points=_ideas(d["points"]),
-                    marked_by=player.get("marked_by", "rules"), ref_id=doc.id, offline=d["offline"])
+                    marked_by=player.get("marked_by", "rules"), ref_id=doc.id, offline=d["offline"],
+                    statuses=[r["status"] for r in player["rows"]], answer=player["text"])
         doc.data = d
         await db.commit()
     return {**duel_view(doc, user.id), "xp_awarded": _awards(a for a in awarded if a.user_id == user.id)}

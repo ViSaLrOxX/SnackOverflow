@@ -212,7 +212,8 @@ async def answer_check(practice_id: str, body: Said, db: AsyncSession = Depends(
         outcome = await calibration.record(
             db, item.user_id, topic=item.topic, source="check", confidence=item.confidence,
             accuracy=calibration.score(statuses), question=item.question, points=item.points, bank_id=item.bank_id,
-            marked_by=marked_by, ref_id=item.id, session_id=item.session_id, offline=item.offline)
+            marked_by=marked_by, ref_id=item.id, session_id=item.session_id, offline=item.offline,
+            statuses=statuses, answer=body.text)
         item.history = [{"role": "student", "text": body.text, "via": body.via}]
         item.state = {"covered": [i for i, s in enumerate(statuses) if s == "retained"]}
         item.status = "answered"
@@ -239,7 +240,7 @@ async def reply(practice_id: str, body: Said, db: AsyncSession = Depends(get_db)
                     db, item.user_id, topic=item.topic, source="socratic", confidence=item.confidence,
                     accuracy=calibration.score(statuses), question=item.question, points=item.points,
                     bank_id=item.bank_id, marked_by=marked_by, ref_id=item.id, session_id=item.session_id,
-                    offline=item.offline, once=True)
+                    offline=item.offline, once=True, statuses=statuses, answer=body.text)
                 if outcome:
                     item.result = {**outcome, "marked_by": marked_by}
             text, state, tutor = await socratic.next_turn(

@@ -72,7 +72,8 @@ async def answer_detective_case(challenge_id: str, body: DetectiveAnswer, db: As
     outcome = await calibration.record(
         db, body.user_id, topic=case.topic, source="detective", confidence=body.confidence, accuracy=accuracy,
         question=f"Someone claims \u201c{case.planted_statement}\u201d What is wrong with that, and what really happens?",
-        points=[{"text": case.source_fact}], marked_by=marked_by, ref_id=case.id, offline=case.offline)
+        points=[{"text": case.source_fact}], marked_by=marked_by, ref_id=case.id, offline=case.offline,
+        statuses=["retained" if accuracy == 100 else "partial" if accuracy else "omitted"], answer=body.answer)
     awarded = []
     if verdict["found_error"] and verdict["explained_correctly"]:
         awarded = await xp.award(db, body.user_id, "daily_challenge", ref_id=case.id)
