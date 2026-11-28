@@ -22,16 +22,17 @@ def wrong_present(text: str, phrase: str) -> bool:
 
 
 def negated_keywords(text: str, keywords: set[str]) -> list[tuple[str, list[str]]]:
-    toks = tokens(text)
     flagged, plain = [], set()
-    for i, word in enumerate(toks):
-        k = stem(word)
-        if k in keywords:
-            window = toks[max(0, i - 2):i]
-            if any(t in NEG for t in window):
-                flagged.append((word, k, window))
-            else:
-                plain.add(k)
+    for sentence in re.split(r"[.!?;\n]+", text):
+        toks = tokens(sentence)
+        for i, word in enumerate(toks):
+            k = stem(word)
+            if k in keywords:
+                window = toks[max(0, i - 2):i]
+                if any(t in NEG for t in window):
+                    flagged.append((word, k, window))
+                else:
+                    plain.add(k)
     return [(word, window) for word, k, window in flagged if k not in plain]
 
 

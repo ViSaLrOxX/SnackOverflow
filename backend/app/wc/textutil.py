@@ -4,7 +4,7 @@ STOP = set("""a an the and or but of to in on at for from with by as is are was 
 these those i you he she we they them his her their our your my me do does did done so if then than too very can could
 would should will just also into onto about over under up down out off some any each more most such""".split())
 
-NEG = {"not", "no", "never", "cannot", "dont", "doesnt", "isnt", "arent", "wont", "without", "nothing"}
+NEG = {"not", "no", "never", "cannot", "dont", "doesnt", "isnt", "arent", "wont", "without", "nothing", "neither", "nor", "none"}
 
 SUFFIXES = ("ing", "ed", "es", "s", "e", "ly")
 
