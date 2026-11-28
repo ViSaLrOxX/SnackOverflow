@@ -1,0 +1,25 @@
+{
+  "name": "whisper-chain-agents",
+  "version": "4.6.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && node build.mjs",
+    "prestart": "node build.mjs",
+    "start": "node --experimental-strip-types src/server.ts",
+    "test": "node --experimental-strip-types --test test/*.test.ts && node --experimental-strip-types test/browser.ts",
+    "pretest": "node build.mjs"
+  },
+  "dependencies": {
+    "@mastra/core": "^1.86.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
