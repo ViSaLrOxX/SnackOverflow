@@ -8,12 +8,14 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
-from . import datalog, facilitator, websession
+from . import datalog, facilitator, socratic_agent, websession
 from .ai.llm import available_providers
 from .auth import AuthMiddleware
 from .config import settings
-from .db import backend_name, init_db
-from .routers import arena, calibration, consent, extras, games, interviews, sessions, socratic, users
+from .db import SessionLocal, backend_name, init_db
+from .routers import (arena, calibration, consent, extras, games, insight, insights, interviews, learning, sessions,
+                      socratic, users)
+from .routers.common import actor
 from .services import storage, voice
 from .wc import uploadscan
 
@@ -42,9 +44,12 @@ app.include_router(interviews.router)
 app.include_router(arena.router)
 app.include_router(extras.router)
 app.include_router(games.router)
+app.include_router(insight.router)
 app.include_router(calibration.router)
 app.include_router(socratic.router)
 app.include_router(consent.router)
+app.include_router(learning.router)
+app.include_router(insights.router)
 app.include_router(websession.router)
 
 
@@ -67,6 +72,7 @@ async def health() -> dict:
         "database": backend_name(),
         "server_sign_in": settings.server_sign_in,
         "facilitator": facilitator.available(),
+        "socratic_voice": socratic_agent.available(),
         "cloud_consent_required": settings.require_cloud_consent,
     }
 
@@ -80,14 +86,29 @@ async def media(rel_path: str) -> FileResponse:
 
 
 @app.get("/api/tutor/signed-url", tags=["tutor"])
-async def tutor_signed_url() -> dict:
+async def tutor_signed_url(code: str | None = None, user_id: str | None = None) -> dict:
     if settings.offline_only:
         raise HTTPException(503, "Offline only mode is on")
-    if not datalog.cloud_allowed("elevenlabs"):
-        raise HTTPException(403, "Cloud consent is required before the voice tutor can connect")
-    try:
-        return {"signed_url": await voice.agent_signed_url()}
-    except voice.VoiceUnavailable as e:
-        raise HTTPException(503, str(e)) from e
-    except httpx.HTTPError as e:
-        raise HTTPException(502, f"ElevenLabs error: {e}") from e
+    scope, offline = "general", False
+    async with SessionLocal() as db:
+        user_id = await actor(db, user_id)
+        if code:
+            session = await sessions.load(db, code)
+            if not user_id:
+                raise HTTPException(400, "user_id is required")
+            if session.owner_id != user_id and all(t.user_id != user_id for t in session.turns):
+                raise HTTPException(403, "Only the guide and the people in this chain can do this")
+            scope, offline = session.id, session.offline
+        elif user_id:
+            scope = user_id
+    if offline:
+        raise HTTPException(409, "This room is offline only, so the voice tutor stays off")
+    with datalog.scope(scope):
+        if not datalog.cloud_allowed("elevenlabs"):
+            raise HTTPException(403, "Cloud consent is required before the voice tutor can connect")
+        try:
+            return {"signed_url": await voice.agent_signed_url()}
+        except voice.VoiceUnavailable as e:
+            raise HTTPException(503, str(e)) from e
+        except httpx.HTTPError as e:
+            raise HTTPException(502, f"ElevenLabs error: {e}") from e

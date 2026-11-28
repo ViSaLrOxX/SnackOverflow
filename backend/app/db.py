@@ -79,6 +79,7 @@ class ChainSession(Base):
     reference_audio: Mapped[str | None] = mapped_column(String(300), nullable=True)
     offline: Mapped[bool] = mapped_column(Boolean, default=False)
     seats: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    course: Mapped[str | None] = mapped_column(String(80), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
 
     key_points: Mapped[list[KeyPoint]] = relationship(
@@ -229,6 +230,43 @@ class SocraticTalk(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
 
 
+class ConfidenceRecord(Base):
+    __tablename__ = "confidence_records"
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    topic: Mapped[str] = mapped_column(String(200))
+    source: Mapped[str] = mapped_column(String(24))
+    question: Mapped[str] = mapped_column(Text, default="")
+    points: Mapped[list] = mapped_column(JSON, default=list)
+    bank_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    confidence: Mapped[int] = mapped_column(Integer)
+    accuracy: Mapped[float] = mapped_column(Float)
+    marked_by: Mapped[str] = mapped_column(String(32), default="rules")
+    ref_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    session_id: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
+    offline: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now, index=True)
+
+
+class Practice(Base):
+    __tablename__ = "practice_items"
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    mode: Mapped[str] = mapped_column(String(8))
+    topic: Mapped[str] = mapped_column(String(200))
+    question: Mapped[str] = mapped_column(Text)
+    points: Mapped[list] = mapped_column(JSON, default=list)
+    bank_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    confidence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(12), default="active")
+    history: Mapped[list] = mapped_column(JSON, default=list)
+    state: Mapped[dict] = mapped_column(JSON, default=dict)
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    session_id: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
+    offline: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
+
+
 class ConsentRecord(Base):
     __tablename__ = "consent_records"
     scope: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -257,7 +295,7 @@ class EgressLog(Base):
 
 ADDED_COLUMNS = {
     "users": {"auth_sub": "VARCHAR(128)", "email": "VARCHAR(254)"},
-    "chain_sessions": {"offline": "BOOLEAN NOT NULL DEFAULT FALSE", "seats": "JSON"},
+    "chain_sessions": {"offline": "BOOLEAN NOT NULL DEFAULT FALSE", "seats": "JSON", "course": "VARCHAR(80)"},
     "key_points": {"wrong": "JSON"},
     "turns": {"lang": "VARCHAR(8)", "translation": "TEXT"},
     "concept_changes": {"auto_status": "VARCHAR(16)", "verdict_reason": "TEXT"},
