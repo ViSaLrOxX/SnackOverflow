@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="live-token" content="__LIVE_TOKEN__">
+<title>Whisper Chain</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap bar">
+    <h1 class="site">Whisper Chain</h1>
+    <div class="bar-right"><span class="muted">Snack Overflow / Hack Sheffield</span><span id="mode" class="badge ok">Local mode</span></div>
+  </div>
+</header>
+<div class="wrap">
+  <div class="intro">
+    <p>A lecturer records about 30 seconds. Four students pass it on, each hearing only the recording before theirs. Whisper Chain then shows where the meaning first changed.</p>
+    <p id="caps" class="muted"></p>
+    <div class="row">
+      <button id="hero-start" type="button">Start a chain</button>
+      <button id="sample" type="button" class="secondary">Try the demo</button>
+      <button id="live-check" type="button" class="secondary">Check the Gemini key</button>
+    </div>
+    <p id="live-msg" class="msg" role="status"></p>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button id="tab-record" type="button" role="tab" aria-selected="true" aria-controls="panel-record">Record</button>
+    <button id="tab-reveal" type="button" role="tab" aria-selected="false" aria-controls="panel-reveal">Reveal</button>
+    <button id="tab-repair" type="button" role="tab" aria-selected="false" aria-controls="panel-repair">Repair</button>
+    <button id="tab-arena" type="button" role="tab" aria-selected="false" aria-controls="panel-arena">Arena</button>
+    <button id="tab-class" type="button" role="tab" aria-selected="false" aria-controls="panel-class">Class</button>
+  </div>
+
+  <main>
+  <div id="panel-record" role="tabpanel">
+    <section id="setup">
+      <p class="eyebrow">Set up the round</p>
+      <h2>The idea</h2>
+      <label for="title">Concept</label>
+      <input id="title" type="text" maxlength="120" placeholder="How heat pumps work">
+      <label for="keypoints">Checked key points, one per line, up to 5 and 200 characters each</label>
+      <textarea id="keypoints" rows="5"></textarea>
+      <p class="hint">Add known mistakes after a bar: <code>moves heat | wrong: creates heat</code></p>
+      <label for="students">Students after the lecturer</label>
+      <select id="students"><option value="3">3 students</option><option value="4" selected>4 students</option><option value="5">5 students</option></select>
+      <label for="instructions">Recording instructions for the room</label>
+      <textarea id="instructions" rows="2">One laptop. Everyone else steps out of the room or wears headphones. Each person hears only the recording before theirs.</textarea>
+      <div class="row">
+        <button id="demo" type="button" class="secondary">Load the heat pump example</button>
+        <button id="start" type="button">Start a chain</button>
+      </div>
+      <p id="setup-msg" class="msg" role="status"></p>
+    </section>
+    <section id="lecture-box">
+      <p class="eyebrow">Or start from your notes</p>
+      <h2>Lecture to chain</h2>
+      <label for="lecture-notes">Paste lecture notes, at least a few full sentences</label>
+      <textarea id="lecture-notes" rows="6"></textarea>
+      <label for="upload-file">Or upload slides or a document (pptx, docx, pdf, txt, md, html, or an image)</label>
+      <input id="upload-file" type="file" accept=".pptx,.docx,.pdf,.txt,.md,.html,.htm,.png,.jpg,.jpeg,.webp,.gif,.bmp">
+      <label class="check"><input id="upload-web" type="checkbox"> Search the web for the source of this file. This sends a few sentences from it to Wikipedia and DuckDuckGo and the pages are fetched from this laptop. Leave it empty to check only on this laptop.</label>
+      <div class="row">
+        <button id="upload-go" type="button" class="secondary">Scan the upload</button>
+        <button id="lecture-go" type="button" class="secondary">Build a practice chain</button>
+      </div>
+      <div id="scan-result" hidden>
+        <h3 id="scan-head"></h3>
+        <p id="scan-text"></p>
+        <ul id="scan-list"></ul>
+        <p class="hint" id="scan-stages"></p>
+        <p class="hint" id="scan-caveat"></p>
+      </div>
+      <p class="hint">Key points are the sentences that carry the most repeated ideas. The student texts are generated with the drift patterns from the Arena, so this is practice material, not a recording.</p>
+      <p id="lecture-msg" class="msg" role="status"></p>
+    </section>
+    <section id="consent" hidden>
+      <h2>Consent for cloud use</h2>
+      <p>Recording stays on this laptop. Nothing leaves it unless the people in the chain agree below and you press an analysis or voice button. Leave both boxes empty to stay fully offline.</p>
+      <label for="names">Who agreed (names, comma separated)</label>
+      <input id="names" type="text">
+      <label class="check"><input id="c-gemini" type="checkbox"> Send transcripts, and recordings if I ask for transcription, to Gemini for analysis</label>
+      <label class="check"><input id="c-groq" type="checkbox"> Send transcripts and key points to Groq (text comparison only, no audio)</label>
+      <label class="check"><input id="c-mistral" type="checkbox"> Send transcripts and key points to Mistral (text comparison only, no audio)</label>
+      <label class="check"><input id="c-cloudflare" type="checkbox"> Send transcripts and key points to Cloudflare Workers AI (text comparison only, no audio)</label>
+      <label class="check"><input id="c-crawl" type="checkbox"> Let uploads in this session search the web for their source (sends a few sentences from the file to Wikipedia and DuckDuckGo)</label>
+      <label class="check"><input id="c-cohere" type="checkbox"> Send key points and transcript sentences to Cohere to catch paraphrases the word matching misses</label>
+      <label class="check"><input id="c-openrouter" type="checkbox"> Send transcripts and key points to OpenRouter (text comparison only, no audio)</label>
+      <label class="check"><input id="c-eleven" type="checkbox"> Send recordings to ElevenLabs to be transcribed, send debrief text to be spoken aloud, and for the live facilitator send the trace, the transcripts and the group's voices while it is switched on</label>
+      <div class="row"><button id="save-consent" type="button">Record consent</button><span id="consent-state" class="muted"></span></div>
+      <p id="consent-msg" class="msg" role="status"></p>
+    </section>
+    <section id="chain" hidden>
+      <h2>The chain</h2>
+      <p id="instr-show"></p>
+      <p>The lecturer records about 30 seconds. Each student hears only the recording before theirs, then explains it in their own words.</p>
+      <div class="row"><button id="focus" type="button" class="secondary">Screen-free mode</button></div>
+      <div id="cards"></div>
+      <div class="row"><button id="go-reveal" type="button">Compare the chain</button></div>
+    </section>
+  </div>
+
+  <div id="panel-reveal" role="tabpanel" hidden>
+    <section id="reveal-empty">
+      <p class="eyebrow">The replay</p>
+      <h2>Nothing to reveal yet</h2>
+      <p>Open the demo to hear a recorded chain, or record your own on the Record tab.</p>
+    </section>
+    <div id="reveal-body" class="grid" hidden>
+      <div class="col-main">
+        <section id="results">
+          <p class="eyebrow">The replay <span id="sample-tag" class="tag" hidden>Sample chain</span></p>
+          <h2 id="reveal-title"></h2>
+          <div class="row">
+            <label for="engine" class="inline">Analysis</label>
+            <select id="engine"><option value="auto">Gemini if allowed, otherwise offline</option><option value="offline">Offline only</option><option value="gemini">Gemini only</option></select>
+            <button id="analyze" type="button">Compare the chain</button>
+          </div>
+          <p id="analyze-msg" class="msg" role="status"></p>
+          <div id="banner"></div>
+          <div id="summary"></div>
+          <h3>Overview</h3>
+          <p id="timeline-hint" class="muted" hidden>Swipe sideways, more students are off the edge of the screen.</p>
+          <div id="timeline" class="timeline" role="table" aria-label="Meaning timeline"></div>
+          <div class="row spread">
+            <h3>Voice timeline</h3>
+            <span><label for="filter" class="inline">Findings</label>
+            <select id="filter"><option value="all">All findings</option><option value="survived">Survived</option><option value="changed">Changed</option><option value="dropped">Dropped</option><option value="unclear">Unclear</option></select></span>
+          </div>
+          <div id="findings" class="findings"></div>
+          <div id="voice-cards"></div>
+          <div id="pending"></div>
+          <div id="detail"></div>
+        </section>
+        <section id="data">
+          <h2>Data</h2>
+          <div id="egress"></div>
+          <div class="row"><button id="report" type="button" class="secondary">Download report</button></div>
+        </section>
+      </div>
+      <aside class="col-side">
+        <section>
+          <h3>Checked key points</h3>
+          <ul id="kp-list" class="kp"></ul>
+        </section>
+        <section class="dark">
+          <h3>Voice debrief</h3>
+          <p>Hear the shift, question the interpretation, then repair it.</p>
+          <div class="row">
+            <button id="sample-debrief" type="button" class="light" hidden>Play sample debrief</button>
+            <button id="debrief" type="button" class="light">Play voiced debrief</button>
+          </div>
+          <div class="row">
+            <button id="agent" type="button" class="light" hidden>Talk with the facilitator</button>
+            <button id="agent-mute" type="button" class="light" hidden>Mute</button>
+            <button id="agent-end" type="button" class="light" hidden>End conversation</button>
+            <span id="voice-state" class="muted"></span>
+          </div>
+          <p id="voice-msg" class="msg" role="status"></p>
+          <ol id="voice-log" class="voice-log" aria-live="polite"></ol>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <div id="panel-repair" role="tabpanel" hidden>
+    <section id="repair-empty">
+      <p class="eyebrow">Group repair</p>
+      <h2>Compare a chain first</h2>
+      <p>The repair step opens once a chain has been compared.</p>
+    </section>
+    <div id="repair-body" class="grid" hidden>
+      <div class="col-main">
+        <section id="repair">
+          <p class="eyebrow">Group repair</p>
+          <h2>Repair the explanation</h2>
+          <p>Replay the evidence, challenge a finding, or put the idea back together in your own words.</p>
+          <div id="repair-finding" class="finding"></div>
+          <div class="finding"><strong>Debrief transcript</strong><p id="repair-debrief"></p>
+            <button id="repair-play" type="button" class="secondary">Play debrief</button></div>
+          <label for="repair-text">Group explanation</label>
+          <textarea id="repair-text" rows="4" placeholder="Write the version you would pass on next."></textarea>
+          <div class="row">
+            <button id="repair-go" type="button">Save group explanation</button>
+            <button id="to-reveal" type="button" class="secondary">Back to timeline</button>
+            <button id="wipe" type="button" class="danger">Clear this chain</button>
+          </div>
+          <div id="repair-out"></div>
+        </section>
+      </div>
+      <aside class="col-side">
+        <section>
+          <h3>Ask the voice guide</h3>
+          <p>Ask a question, then hear the reply. Type it or say it.</p>
+          <label for="ask-text">Type a question</label>
+          <input id="ask-text" type="text" value="What evidence supports this finding?">
+          <div class="row"><button id="ask-go" type="button" class="secondary">Send question</button><button id="ask-mic" type="button">Ask with microphone</button></div>
+          <div id="ask-out" class="reply" hidden></div>
+        </section>
+        <section>
+          <h3>Checked key points</h3>
+          <ul id="kp-list2" class="kp"></ul>
+        </section>
+      </aside>
+    </div>
+  </div>
+  <div id="panel-arena" role="tabpanel" hidden></div>
+  <div id="panel-class" role="tabpanel" hidden>
+    <section>
+      <p class="eyebrow">Across the saved chains</p>
+      <h2>Where understanding broke</h2>
+      <p id="class-summary" class="muted"></p>
+      <table id="class-table" class="dna"><thead><tr><th>Key point</th><th>Chains</th><th>Drifted</th><th>Usually at</th><th>Usually</th></tr></thead><tbody></tbody></table>
+      <p id="class-empty" class="muted" hidden>Nothing to show yet. Run a comparison first.</p>
+    </section>
+  </div>
+  </main>
+  <footer class="foot"><span>Whisper Chain / Snack Overflow</span><span id="foot-state">Offline recording ready</span></footer>
+</div>
+<div id="overlay" hidden>
+  <div class="overlay-inner">
+    <p id="ov-step"></p>
+    <button id="ov-btn" type="button"></button>
+    <p id="ov-time"></p>
+    <button id="ov-exit" type="button" class="secondary">Leave screen-free mode</button>
+  </div>
+</div>
+<script src="/app.js"></script>
+<script src="/arena.js"></script>
+</body>
+</html>
