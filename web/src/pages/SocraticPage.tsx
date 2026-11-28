@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { api } from "../api";
 import { useIdentity } from "../auth";
 import { Card, ErrorNote, Spinner, useAction } from "../components/ui";
+import { UserConsent } from "../components/UserConsent";
+import { useHealth } from "../hooks/useHealth";
 import { go } from "../hooks/useRoute";
 import { useSpeech } from "../hooks/useSpeech";
 import type { SocraticLesson, SocraticTalk } from "../types";
@@ -16,12 +18,9 @@ function savedTalks(userId: string): Record<string, string> {
   }
 }
 
-function saveTalk(userId: string, lesson: string, talkId: string | null) {
+function saveTalk(userId: string, lesson: string, talkId: string) {
   try {
-    const all = savedTalks(userId);
-    if (talkId) all[lesson] = talkId;
-    else delete all[lesson];
-    localStorage.setItem(storeKey(userId), JSON.stringify(all));
+    localStorage.setItem(storeKey(userId), JSON.stringify({ ...savedTalks(userId), [lesson]: talkId }));
   } catch {
   }
 }
@@ -29,6 +28,7 @@ function saveTalk(userId: string, lesson: string, talkId: string | null) {
 export function SocraticPage({ lesson }: { lesson?: string }) {
   const { user } = useIdentity();
   const me = user!;
+  const health = useHealth();
   const [lessons, setLessons] = useState<SocraticLesson[]>([]);
   const [talk, setTalk] = useState<SocraticTalk | null>(null);
   const [text, setText] = useState("");
@@ -60,8 +60,8 @@ export function SocraticPage({ lesson }: { lesson?: string }) {
     if (!voiceRef.current) return;
     const last = t.messages.at(-1);
     if (!last || last.role !== "tutor") return;
-    await speech.speak(last.text);
-    if (voiceRef.current && t.status === "active" && speech.canListen) speech.listen();
+    const finished = await speech.speak(last.text);
+    if (finished && voiceRef.current && t.status === "active" && speech.canListen) speech.listen();
   }, [speech]);
 
   const handleHeard = async (heard: string) => {
@@ -116,10 +116,7 @@ export function SocraticPage({ lesson }: { lesson?: string }) {
     }
     setVoiceMode(true);
     voiceRef.current = true;
-    const last = talk?.messages.at(-1);
-    if (talk && last?.role === "tutor" && talk.status === "active") void speech.speak(last.text).then(() => {
-      if (voiceRef.current && speech.canListen) speech.listen();
-    });
+    if (talk?.status === "active") void afterTutor(talk);
   };
 
   if (!talk) {
@@ -166,11 +163,13 @@ export function SocraticPage({ lesson }: { lesson?: string }) {
         </div>
       </header>
 
+      {health?.voiced_replay && <UserConsent />}
+
       <Card>
         {voiceMode && (
           <p className="muted small" role="status">
             {speech.speaking ? "Tutor is speaking" : speech.listening ? "Listening, go ahead and answer" : "Voice conversation is on"}
-            {speech.engine === "browser" && " · using your browser voice because ElevenLabs is not configured"}
+            {speech.engine === "browser" && " · using your browser voice"}
             {speech.engine === "elevenlabs" && " · voice by ElevenLabs"}
             {!speech.canListen && " · this browser cannot hear you, so type your answers"}
           </p>

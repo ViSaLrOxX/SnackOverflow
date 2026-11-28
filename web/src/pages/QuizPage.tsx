@@ -50,6 +50,7 @@ export function QuizPage() {
   const load = useAction();
   const start = useAction();
   const answer = useAction();
+  const clear = useAction();
 
   useEffect(() => {
     void load.run(async () => {
@@ -69,12 +70,10 @@ export function QuizPage() {
     setConfidence(50);
   });
 
-  const choose = (index: number) => {
-    const q = queue[0];
-    if (!q || result) return;
+  const choose = (questionId: string, index: number) => {
     setPicked(index);
     void answer.run(async () => {
-      const r = await api.calibrationAnswer({ user_id: me.id, question_id: q.id, choice: index, confidence });
+      const r = await api.calibrationAnswer({ user_id: me.id, question_id: questionId, choice: index, confidence });
       setResult(r);
       setReport(r.report);
     });
@@ -113,7 +112,7 @@ export function QuizPage() {
                 ? i === result.correct_choice ? "right" : i === picked ? "wrong" : ""
                 : "";
               return (
-                <button key={c} className={`choice ${state}`} disabled={!!result || answer.busy} onClick={() => choose(i)}>{c}</button>
+                <button key={c} className={`choice ${state}`} disabled={!!result || answer.busy} onClick={() => choose(current.id, i)}>{c}</button>
               );
             })}
           </div>
@@ -149,10 +148,14 @@ export function QuizPage() {
           <p className="muted">Answer a few questions and your confidence and accuracy appear here, topic by topic.</p>
         )}
         {report && report.answered > 0 && (
-          <button className="link small" onClick={() => void api.calibrationReset(me.id).then(async () => setReport(await api.calibrationReport(me.id)))}>
+          <button className="link small" disabled={clear.busy} onClick={() => clear.run(async () => {
+            await api.calibrationReset(me.id);
+            setReport(await api.calibrationReport(me.id));
+          })}>
             Clear my results
           </button>
         )}
+        <ErrorNote error={clear.error} />
       </Card>
 
       {example.length > 0 && (

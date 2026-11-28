@@ -37,10 +37,6 @@ export function ClassPage() {
         <>
           <MyProgress />
           <LectureToChain />
-          <details className="service">
-            <summary className="muted small">Chains you have guided</summary>
-            <ClassDashboard />
-          </details>
         </>
       )}
     </div>

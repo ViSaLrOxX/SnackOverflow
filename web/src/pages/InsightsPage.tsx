@@ -101,7 +101,7 @@ export function InsightsPage() {
           )}
           {!hasLive && (
             <Card title="Your class">
-              <p className="muted">Not enough class results yet. Once at least {live?.min_cohort ?? 3} students have taken part in your chains, duels or confidence checks, their pooled results appear here.</p>
+              <p className="muted">Not enough class results yet. Once at least {data.live.min_cohort} students have taken part in your chains, duels or confidence checks, their pooled results appear here.</p>
             </Card>
           )}
           {hasLive && (
