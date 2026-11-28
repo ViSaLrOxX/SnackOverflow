@@ -18,6 +18,8 @@ cd "$root/backend"
 "$PY" concurrency_insight_test.py
 "$PY" learning_test.py
 "$PY" insights_test.py
+"$PY" sharing_test.py
+"$PY" orgs_test.py
 cd "$root/web"
 npm run build
 cd "$root/mastra"
