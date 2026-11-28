@@ -14,6 +14,7 @@ cd "$root/backend"
 "$PY" repro_oxygen_release_test.py
 "$PY" negation_test.py
 "$PY" negated_claim_test.py
+"$PY" calibration_socratic_test.py
 cd "$root/web"
 npm run build
 cd "$root/mastra"

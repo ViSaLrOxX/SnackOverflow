@@ -163,6 +163,55 @@ Not done yet: membership checks on `/api/media` (it does require sign-in when Au
 limits, and restricting Mastra memory threads to their owner (thread ids are random, but any signed-in user
 who knew one could read it).
 
+## Confidence vs competence
+
+Open **Confidence** in the top bar. Pick Thermodynamics, Electronics or Mechanics (five multiple-choice questions each).
+Before each answer the student sets a confidence slider from 0 to 100. The backend grades the answer and keeps the
+confidence and the result together, then compares average confidence with accuracy for each topic once three
+answers are in.
+
+| Reading | Rule |
+|---|---|
+| Possible misconception | Confidence 70% or more with accuracy 50% or less. The topic gets a button into the Socratic tutor for targeted revision |
+| Overconfident | Confidence at least 20 points above accuracy |
+| Underconfident | Confidence at least 20 points below accuracy |
+| Well calibrated | Anything closer than that |
+
+Example readings, shown on the page as examples: Thermodynamics 95% confidence and 40% accuracy (possible
+misconception), Electronics 50% and 90% (underconfident), Mechanics 85% and 85% (well calibrated). Questions answered
+with 70% confidence or more and wrong are listed as "sure but wrong". Nothing is inferred from the student's voice or
+emotion, only from the numbers they enter and the answers they give.
+
+API: `GET /api/calibration/topics`, `GET /api/calibration/questions?topic=`, `POST /api/calibration/answer`,
+`GET /api/calibration/report`, `DELETE /api/calibration/answers`. Questions live in `backend/app/wc/calibration_bank.py`,
+the rules in `backend/app/services/calibration.py`. Students only ever see their own results, and they can clear them.
+
+## Socratic tutor
+
+Open **Socratic tutor** in the top bar and pick a conversation (current through a resistor, heat and cold, force and
+constant speed). The tutor asks a question, listens to the answer, and replies with another question that tests the
+reasoning instead of handing over the answer. A wrong idea is challenged until the student sees the problem, and a
+stuck student gets a hint and, after three tries on one step, a short worked step so the conversation always finishes.
+
+The resistor conversation runs like this: "Why do you think current decreases after passing through a resistor?",
+"Because the resistor consumes current.", "If less charge leaves the resistor than enters it, where would the remaining
+charge accumulate?", "Inside the resistor.", "That doesn't make sense in a steady-state circuit... So what does the
+resistor actually dissipate?"
+
+The lessons are written scripts with keyword matching, so they work with no AI key and nothing leaves the machine
+except the voice call below. Lessons live in `backend/app/wc/socratic_lessons.py`, the dialogue logic in
+`backend/app/services/socratic.py`.
+
+Voice: press **Start voice conversation**. The tutor speaks each question, then the page listens for the answer and
+sends it, and the loop repeats. Speaking uses ElevenLabs when `ELEVENLABS_API_KEY` is set in `backend/.env` (voice from
+`ELEVENLABS_VOICE_ID`, model from `ELEVENLABS_TTS_MODEL`, and cloud consent when it is required). With no key, in offline
+mode or without consent, `POST /api/socratic/speak` answers 204 and the page speaks with the browser's own voice.
+Listening uses the browser's speech recognition (Chrome and Edge); where it is missing, type the answers. No key is
+included in this zip.
+
+API: `GET /api/socratic/lessons`, `POST /api/socratic`, `POST /api/socratic/{id}/reply`, `GET /api/socratic/{id}`,
+`POST /api/socratic/speak`.
+
 ## Auth0 sign-in (optional)
 
 With Auth0 configured, one access token secures all three parts: the web app signs the user in (Universal
@@ -221,7 +270,7 @@ good for demos but weak on subtle paraphrases.
 | Either, as an alternative | Claude, Groq, Mistral, OpenRouter, Cloudflare | `ANTHROPIC_*`, `GROQ_*`, `MISTRAL_*`, `OPENROUTER_*`, `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` |
 | Paraphrase check for the offline comparison | off | `COHERE_API_KEY`, `COHERE_THRESHOLD` |
 | Speech-to-text | ElevenLabs, then Gemini | `ELEVENLABS_API_KEY` |
-| Voiced replay, voice tutor | ElevenLabs | `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_VOICE_ID` |
+| Voiced replay, voice tutor, Socratic tutor voice | ElevenLabs | `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_VOICE_ID` |
 
 If the preferred provider has no key or fails, the next configured one is tried, then the offline rules.
 Set the model variables to models your keys can use, and check a key with one tiny call:
