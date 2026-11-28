@@ -72,6 +72,9 @@ async def translate(text: str, lang: str) -> tuple[str, str]:
         why = f" The model was unsure: {result.reason}" if result.uncertain and result.reason else ""
         return result.translation.strip(), f"Needs review: machine translation from {lang} by {provider}.{why}"
     out, unknown, total = translate_offline(text, lang)
+    if total and len(unknown) * 2 > total:
+        return text, (f"Needs review: the small offline glossary only knew {total - len(unknown)} of {total} words, "
+                      f"so the original {lang} wording is kept.")
     missing = f" {len(unknown)} of {total} words weren't in the glossary: {', '.join(unknown[:8])}." if unknown else ""
     return out or text, f"Needs review: translated from {lang} with the small offline glossary.{missing}"
 
@@ -85,16 +88,21 @@ async def analyse_text(
 
     if result is not None:
         by_index = {r.key_point_index: r for r in result.results}
-        results = []
+        results, downgraded = [], False
         for i, kp in enumerate(key_points):
             r = by_index.get(i)
             if r is None:
                 results.append(PointResult(kp.id, "omitted", "", "Not assessed."))
             elif r.status in ("retained", "partial") and not r.evidence.strip():
+                downgraded = True
                 results.append(PointResult(kp.id, "omitted", "", "No words in this turn state the point."))
             else:
                 results.append(PointResult(kp.id, r.status, r.evidence, r.note))
-        return results, result.transcription_concerns, result.summary, provider or "llm"
+        summary = result.summary
+        if downgraded:
+            kept = sum(r.status == "retained" for r in results)
+            summary = f"{kept} of {len(results)} key points came through intact."
+        return results, result.transcription_concerns, summary, provider or "llm"
 
     results = [PointResult(kp.id, *heuristics.judge_key_point(kp.text, text, kp.wrong, reference))
                for kp in key_points]
@@ -113,8 +121,6 @@ async def _paraphrase_assist(key_points: list[KeyPoint], results: list[PointResu
     if vectors is None:
         return False
     for n, i in enumerate(doubtful):
-        # Embeddings rate same-shaped sentences about different things as close ("Giraffes are tall" vs
-        # "Elephants are big"), so a sentence must also share at least one content word with the point.
         point = heuristics.tokens(key_points[i].text)
         candidates = [(judge.cosine(vectors[n], v), s) for v, s in zip(vectors[len(doubtful):], sentences)
                       if point & heuristics.tokens(s)]
