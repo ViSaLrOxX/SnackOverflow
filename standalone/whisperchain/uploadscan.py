@@ -1,0 +1,546 @@
+import hashlib
+import html as htmlmod
+import io
+import json
+import os
+import re
+import ipaddress
+import socket
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+import zipfile
+
+from . import cloud
+
+MAX_UPLOAD = 25 * 1024 * 1024
+SHINGLE = 5
+LOCAL_FLAG = 0.5
+SOURCE_FLAG = 0.35
+NSFW_FLAG = 0.7
+
+LICENCE_PATTERNS = [
+    ("copyright notice", re.compile(r"(?:\(c\)|\u00a9|copyright)\s*(?:\(c\)|\u00a9)?\s*(?:19|20)\d\d[^\n]{0,80}", re.I)),
+    ("all rights reserved", re.compile(r"all\s+rights\s+reserved", re.I)),
+    ("do not copy or distribute", re.compile(r"(?:do\s+not|may\s+not|must\s+not|not\s+to\s+be)\s+(?:be\s+)?(?:copied|reproduced|redistributed|distributed|shared)", re.I)),
+    ("publisher or exam-board material", re.compile(r"(?:reproduced|used)\s+(?:with|by)\s+permission|permission\s+to\s+reproduce", re.I)),
+    ("licence terms", re.compile(r"(?:creative\s+commons|cc[\s-]by(?:[\s-](?:sa|nc|nd))*|open\s+government\s+licence|licen[cs]ed\s+under)[^\n]{0,60}", re.I)),
+    ("confidential marking", re.compile(r"\b(?:confidential|proprietary)\b[^\n]{0,40}\b(?:do\s+not|not\s+for)\b", re.I)),
+]
+OPEN_LICENCE = re.compile(r"creative\s+commons|cc[\s-]by|open\s+government\s+licence|public\s+domain|mit\s+licen[cs]e|apache", re.I)
+META_KEYS = ("rights", "copyright", "creator", "author", "publisher", "title", "license", "licence", "usageterms", "credit", "source")
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+
+
+def words(text):
+    return re.findall(r"[^\W_]+", text.lower())
+
+
+def shingles(text, n=SHINGLE):
+    w = words(text)
+    if len(w) < n:
+        return set()
+    return {hashlib.sha1(" ".join(w[i:i + n]).encode()).hexdigest()[:12] for i in range(len(w) - n + 1)}
+
+
+def containment(mine, theirs):
+    if not mine:
+        return 0.0
+    return len(mine & theirs) / len(mine)
+
+
+MAX_PART_BYTES = 8 * 1024 * 1024
+MAX_TOTAL_BYTES = 40 * 1024 * 1024
+MAX_ENTRIES = 3000
+MAX_NODES = 300000
+MAX_SECONDS = 5.0
+MAX_RATIO = 200
+
+
+class UploadTooHeavy(ValueError):
+    pass
+
+
+def check_xml_bytes(data):
+    head = data[:4096].lower()
+    if b"<!doctype" in head or b"<!entity" in data[:65536].lower():
+        raise UploadTooHeavy("this file uses XML features that are not allowed")
+
+
+def xml_text(data, deadline=None):
+    check_xml_bytes(data)
+    out = []
+    nodes = 0
+    try:
+        for _event, el in ET.iterparse(io.BytesIO(data), events=("end",)):
+            nodes += 1
+            if nodes > MAX_NODES:
+                raise UploadTooHeavy("this file has too many elements to read safely")
+            if deadline is not None and nodes % 2000 == 0 and time.monotonic() > deadline:
+                raise UploadTooHeavy("reading this file took too long, so it was stopped")
+            tag = el.tag.rsplit("}", 1)[-1]
+            if tag == "t" and el.text:
+                out.append(el.text)
+            elif tag in ("p", "br") and out and out[-1] != "\n":
+                out.append("\n")
+            el.clear()
+    except ET.ParseError:
+        return ""
+    return " ".join(out)
+
+
+def read_part(z, name, deadline):
+    info = z.getinfo(name)
+    if info.file_size > MAX_PART_BYTES:
+        raise UploadTooHeavy("a part of this file expands to an unreasonable size")
+    if info.compress_size and info.file_size / info.compress_size > MAX_RATIO and info.file_size > 1024 * 1024:
+        raise UploadTooHeavy("a part of this file is compressed in a suspicious way")
+    if time.monotonic() > deadline:
+        raise UploadTooHeavy("reading this file took too long, so it was stopped")
+    with z.open(info) as f:
+        data = f.read(MAX_PART_BYTES + 1)
+    if len(data) > MAX_PART_BYTES:
+        raise UploadTooHeavy("a part of this file expands to an unreasonable size")
+    return data
+
+
+def office_parts(data):
+    text, meta, notes = [], {}, []
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ValueError("this file looks damaged or is not a real slide or document file")
+    infos = z.infolist()
+    if len(infos) > MAX_ENTRIES:
+        raise UploadTooHeavy("this file has too many parts")
+    if sum(i.file_size for i in infos) > MAX_TOTAL_BYTES * 5:
+        raise UploadTooHeavy("the file expands to an unreasonable size")
+    names = [i.filename for i in infos]
+    deadline = time.monotonic() + MAX_SECONDS
+    budget = [0]
+    order = [n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml|word/document\.xml|word/(?:header|footer)\d*\.xml|ppt/notesSlides/notesSlide\d+\.xml", n)]
+    order.sort(key=lambda n: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", n)])
+    for n in order:
+        raw = read_part(z, n, deadline)
+        budget[0] += len(raw)
+        if budget[0] > MAX_TOTAL_BYTES:
+            raise UploadTooHeavy("the file expands to an unreasonable size")
+        text.append(xml_text(raw, deadline))
+    for n in ("docProps/core.xml", "docProps/app.xml", "docProps/custom.xml"):
+        if n in names:
+            raw = read_part(z, n, deadline)
+            check_xml_bytes(raw)
+            try:
+                root = ET.fromstring(raw)
+            except ET.ParseError:
+                continue
+            for el in root.iter():
+                tag = el.tag.rsplit("}", 1)[-1].lower()
+                if el.text and el.text.strip() and len(list(el)) == 0:
+                    meta[tag] = el.text.strip()[:200]
+    media = [n for n in names if n.startswith(("ppt/media/", "word/media/"))]
+    images = []
+    for n in media[:40]:
+        if n.lower().endswith(IMAGE_EXT):
+            images.append((n.rsplit("/", 1)[-1], read_part(z, n, deadline)))
+    return "\n".join(text), meta, images
+
+
+def pdf_parts(data):
+    meta = {}
+    for key in ("Title", "Author", "Creator", "Producer", "Copyright", "Rights", "Subject"):
+        m = re.search(rb"/" + key.encode() + rb"\s*\(([^)]{1,200})\)", data)
+        if m:
+            meta[key.lower()] = m.group(1).decode("latin-1", "replace")
+    text = ""
+    try:
+        import subprocess
+        p = subprocess.run(["pdftotext", "-q", "-", "-"], input=data, capture_output=True, timeout=30)
+        if p.returncode == 0:
+            text = p.stdout.decode("utf-8", "replace")
+    except (OSError, Exception):
+        pass
+    if not text:
+        try:
+            from pypdf import PdfReader
+            text = "\n".join((pg.extract_text() or "") for pg in PdfReader(io.BytesIO(data)).pages)
+        except Exception:
+            text = ""
+    return text, meta
+
+
+def image_meta(data):
+    meta = {}
+    try:
+        from PIL import Image
+    except ImportError:
+        for m in re.finditer(rb"(?:Copyright|Artist|Credit|Rights)[\x00 ]{0,3}([ -~]{4,120})", data[:200000]):
+            meta["embedded"] = m.group(1).decode("latin-1")[:120]
+            break
+        return meta
+    try:
+        im = Image.open(io.BytesIO(data))
+        for k, v in (im.info or {}).items():
+            if isinstance(v, (str, bytes)) and str(k).lower() in META_KEYS + ("comment", "description", "xml:com.adobe.xmp"):
+                s = v.decode("latin-1", "replace") if isinstance(v, bytes) else v
+                meta[str(k).lower()] = s[:300]
+        try:
+            ex = im.getexif()
+            for tag, name in ((0x8298, "copyright"), (0x013B, "artist"), (0x010E, "description")):
+                if ex.get(tag):
+                    meta[name] = str(ex.get(tag))[:200]
+        except Exception:
+            pass
+    except Exception:
+        pass
+    return meta
+
+
+def read_upload(filename, data):
+    name = (filename or "upload").lower()
+    if len(data) > MAX_UPLOAD:
+        raise OverflowError("file too large")
+    if name.endswith((".pptx", ".docx")):
+        text, meta, images = office_parts(data)
+        return {"kind": "office", "text": text, "meta": meta, "images": images}
+    if name.endswith(".pdf") or data[:5] == b"%PDF-":
+        text, meta = pdf_parts(data)
+        return {"kind": "pdf", "text": text, "meta": meta, "images": []}
+    if name.endswith(IMAGE_EXT):
+        return {"kind": "image", "text": "", "meta": image_meta(data), "images": [(os.path.basename(name), data)]}
+    if name.endswith((".txt", ".md", ".html", ".htm", ".rtf", ".csv", ".srt", ".vtt")) or not os.path.splitext(name)[1]:
+        text = data.decode("utf-8", "replace")
+        if name.endswith((".html", ".htm")):
+            text = htmlmod.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style).*?</\1>", " ", text)))
+        return {"kind": "text", "text": text, "meta": {}, "images": []}
+    raise ValueError("this file type is not supported; use pptx, docx, pdf, txt, md, html or an image")
+
+
+def marker_scan(text, meta):
+    found = []
+    for label, pat in LICENCE_PATTERNS:
+        m = pat.search(text)
+        if m:
+            found.append({"where": "text", "kind": label, "excerpt": re.sub(r"\s+", " ", m.group(0)).strip()[:140]})
+    for k, v in meta.items():
+        if any(w in k for w in ("rights", "copyright", "licen")):
+            found.append({"where": "metadata", "kind": "metadata field " + k, "excerpt": v[:140]})
+        elif OPEN_LICENCE.search(v) or re.search(r"all\s+rights\s+reserved|\u00a9|\(c\)", v, re.I):
+            found.append({"where": "metadata", "kind": "metadata field " + k, "excerpt": v[:140]})
+    return found
+
+
+def open_licence(found):
+    return bool(found) and all(OPEN_LICENCE.search(f["excerpt"]) or f["kind"] == "licence terms" for f in found)
+
+
+def local_matches(text, library):
+    mine = shingles(text)
+    out = []
+    for item in library:
+        theirs = set(item.get("shingles", []))
+        c = containment(mine, theirs)
+        back = containment(theirs, mine)
+        score = max(c, back) if min(len(mine), len(theirs)) >= 8 else 0.0
+        if score >= LOCAL_FLAG:
+            out.append({"name": item["name"], "score": round(score, 2)})
+    out.sort(key=lambda m: -m["score"])
+    return out[:5]
+
+
+def nsfw_model_path():
+    p = os.environ.get("WHISPER_NSFW_MODEL", "")
+    if p:
+        return p
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(os.path.dirname(here), "models", "nsfw_int8.onnx")
+
+
+_session = {}
+
+
+def nsfw_available():
+    path = nsfw_model_path()
+    if not os.path.exists(path):
+        return False, "The NSFW model file is not installed. Run: python3 -m whisperchain fetch-nsfw"
+    try:
+        import numpy
+        import onnxruntime
+        from PIL import Image
+    except ImportError:
+        return False, "The NSFW check needs onnxruntime, numpy and Pillow. Run: python3 -m pip install onnxruntime numpy pillow"
+    return True, ""
+
+
+def nsfw_score(data):
+    ok, why = nsfw_available()
+    if not ok:
+        return None, why
+    import numpy as np
+    import onnxruntime as ort
+    from PIL import Image
+    path = nsfw_model_path()
+    if path not in _session:
+        _session[path] = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+    sess = _session[path]
+    try:
+        im = Image.open(io.BytesIO(data)).convert("RGB").resize((224, 224), Image.BILINEAR)
+    except Exception:
+        return None, "image could not be decoded"
+    arr = (np.asarray(im, dtype=np.float32) / 255.0 - 0.5) / 0.5
+    arr = arr.transpose(2, 0, 1)[None, ...]
+    out = sess.run(None, {sess.get_inputs()[0].name: arr})[0][0]
+    e = np.exp(out - out.max())
+    p = e / e.sum()
+    return float(p[1]), ""
+
+
+def fetch_nsfw_model(dest=None):
+    dest = dest or nsfw_model_path()
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    url = "https://huggingface.co/onnx-community/nsfw_image_detection-ONNX/resolve/main/onnx/model_quantized.onnx"
+    status, _, body = cloud.http(url, timeout=300)
+    if status != 200 or len(body) < 10 * 1024 * 1024:
+        raise RuntimeError("download failed")
+    with open(dest, "wb") as f:
+        f.write(body)
+    return dest, hashlib.sha256(body).hexdigest()
+
+
+def sentences_for_search(text, limit=3):
+    sents = [re.sub(r"\s+", " ", s).strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text)]
+    sents = [s for s in sents if 8 <= len(s.split()) <= 30]
+    freq = {}
+    for w in words(text):
+        freq[w] = freq.get(w, 0) + 1
+    def rarity(s):
+        ws = set(words(s))
+        return sum(1.0 / freq[w] for w in ws if len(w) > 4) / (len(ws) ** 0.5 or 1)
+    sents.sort(key=lambda s: -rarity(s))
+    chosen = []
+    for s in sents:
+        if len(chosen) >= limit:
+            break
+        chosen.append(s)
+    return chosen
+
+
+def crawl_endpoints():
+    wiki = os.environ.get("WHISPER_WIKI_API", "https://en.wikipedia.org/w/api.php")
+    ddg = os.environ.get("WHISPER_WEB_SEARCH", "https://html.duckduckgo.com/html/")
+    return wiki, ddg
+
+
+def search_urls(query, log):
+    wiki, ddg = crawl_endpoints()
+    urls = []
+    q = urllib.parse.urlencode({"action": "query", "list": "search", "srsearch": query, "srlimit": 3, "format": "json"})
+    try:
+        log("web-search", "search Wikipedia for a quoted sentence from the upload", len(query.encode()))
+        _, _, body = cloud.http(wiki + "?" + q, timeout=15)
+        for hit in json.loads(body).get("query", {}).get("search", []):
+            urls.append(wiki.rsplit("/w/", 1)[0] + "/wiki/" + urllib.parse.quote(hit["title"].replace(" ", "_")))
+    except Exception:
+        pass
+    try:
+        log("web-search", "search the web for a quoted sentence from the upload", len(query.encode()))
+        _, _, body = cloud.http(ddg + "?" + urllib.parse.urlencode({"q": '"' + query + '"'}), timeout=15)
+        for m in re.finditer(r'class="result__a"[^>]*href="([^"]+)"', body.decode("utf-8", "replace")):
+            u = htmlmod.unescape(m.group(1))
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)
+            if "uddg" in qs:
+                u = qs["uddg"][0]
+            if u.startswith("//"):
+                u = "https:" + u
+            urls.append(u)
+            if len(urls) >= 6:
+                break
+    except Exception:
+        pass
+    seen, out = set(), []
+    for u in urls:
+        if u.startswith(("http://", "https://")) and u not in seen:
+            seen.add(u)
+            out.append(u)
+    return out[:6]
+
+
+MAX_PAGE_BYTES = 2500000
+MAX_REDIRECTS = 3
+
+
+def trusted_hosts():
+    wiki, ddg = crawl_endpoints()
+    return {urllib.parse.urlparse(u).netloc.lower() for u in (wiki, ddg)}
+
+
+def public_url_problem(url):
+    try:
+        u = urllib.parse.urlparse(url)
+    except ValueError:
+        return "not a valid address"
+    if u.scheme not in ("http", "https"):
+        return "not an http or https address"
+    if u.username or u.password:
+        return "address contains a login"
+    host = u.hostname or ""
+    if not host:
+        return "no host"
+    if u.netloc.lower() in trusted_hosts():
+        return ""
+    try:
+        port = u.port
+    except ValueError:
+        return "bad port"
+    if port not in (None, 80, 443):
+        return "unusual port"
+    try:
+        infos = socket.getaddrinfo(host, port or (443 if u.scheme == "https" else 80), type=socket.SOCK_STREAM)
+    except OSError:
+        return "host does not resolve"
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        if not ip.is_global:
+            return "points at a private or local address"
+    return ""
+
+
+class CheckedRedirect(urllib.request.HTTPRedirectHandler):
+    max_redirections = MAX_REDIRECTS
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        why = public_url_problem(urllib.parse.urljoin(req.full_url, newurl))
+        if why:
+            raise urllib.error.URLError("redirect refused: " + why)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def safe_get(url, timeout=15):
+    why = public_url_problem(url)
+    if why:
+        raise cloud.CloudError("address refused: " + why)
+    opener = urllib.request.build_opener(CheckedRedirect)
+    req = urllib.request.Request(url, headers={"User-Agent": "WhisperChain/4.5"})
+    try:
+        with opener.open(req, timeout=timeout) as r:
+            return dict(r.headers), r.read(MAX_PAGE_BYTES)
+    except cloud.CloudError:
+        raise
+    except Exception as e:
+        raise cloud.CloudError("request failed: %s" % type(e).__name__)
+
+
+def page_text(url, log):
+    why = public_url_problem(url)
+    if why:
+        raise cloud.CloudError("address refused: " + why)
+    log("web-fetch", "read " + urllib.parse.urlparse(url).netloc + " to compare with the upload", 0)
+    headers, body = safe_get(url)
+    ctype = {k.lower(): v for k, v in headers.items()}.get("content-type", "text/html").lower()
+    if "html" not in ctype and "text" not in ctype:
+        return ""
+    t = body.decode("utf-8", "replace")
+    t = re.sub(r"(?is)<(script|style|nav|header|footer).*?</\1>", " ", t)
+    return htmlmod.unescape(re.sub(r"<[^>]+>", " ", t))
+
+
+def crawl(text, log, max_queries=3):
+    mine = shingles(text)
+    if len(mine) < 8:
+        return [], "The text is too short to search for a source."
+    best = {}
+    queries = sentences_for_search(text, max_queries)
+    checked = 0
+    for q in queries:
+        for u in search_urls(q, log):
+            if u in best or checked >= 8:
+                continue
+            checked += 1
+            try:
+                theirs = shingles(page_text(u, log))
+            except Exception:
+                continue
+            score = containment(mine, theirs)
+            best[u] = round(score, 2)
+    found = [{"url": u, "overlap": s} for u, s in sorted(best.items(), key=lambda t: -t[1]) if s >= SOURCE_FLAG]
+    note = "Searched with %d sentence(s) and read %d page(s)." % (len(queries), checked)
+    return found[:5], note
+
+
+def scan(filename, data, library=(), crawl_allowed=False, log=None, crawl_blocked_reason=""):
+    log = log or (lambda *a: None)
+    doc = read_upload(filename, data)
+    text = doc["text"]
+    stages = []
+    flags = []
+
+    found = marker_scan(text, doc["meta"])
+    open_only = open_licence(found)
+    for f in found:
+        if not open_only:
+            flags.append({"type": "copyright_marker", "detail": f["kind"] + ": " + f["excerpt"], "where": f["where"]})
+    stages.append({"stage": "local scan", "done": True, "markers": found, "metadata": doc["meta"],
+                   "words": len(words(text))})
+
+    near = local_matches(text, library) if text else []
+    for m in near:
+        flags.append({"type": "near_duplicate", "detail": "%d%% of the wording overlaps with %s" % (round(m["score"] * 100), m["name"]), "where": "text"})
+    stages[0]["near_duplicates"] = near
+
+    images = []
+    ok, why = nsfw_available() if doc["images"] else (True, "")
+    for name, img in doc["images"][:40]:
+        score, err = nsfw_score(img) if ok else (None, why)
+        item = {"name": name, "nsfw_score": None if score is None else round(score, 3), "note": err}
+        images.append(item)
+        if score is not None and score >= NSFW_FLAG:
+            flags.append({"type": "nsfw", "detail": "%s scored %d%% on the NSFW classifier" % (name, round(score * 100)), "where": "image"})
+    stages[0]["images"] = images
+    stages[0]["nsfw_checked"] = bool(doc["images"]) and ok
+    stages[0]["nsfw_note"] = "" if ok else why
+
+    sources = []
+    crawl_note = ""
+    if len(words(text)) < 40:
+        crawl_note = "Too little text for a web search."
+    elif not crawl_allowed:
+        crawl_note = crawl_blocked_reason or "Web search skipped."
+    else:
+        sources, crawl_note = crawl(text, log)
+        for s in sources:
+            flags.append({"type": "source_found", "detail": "%d%% of the wording appears at %s" % (round(s["overlap"] * 100), s["url"]), "where": "web"})
+    stages.append({"stage": "web search", "done": crawl_allowed and len(words(text)) >= 40, "sources": sources, "note": crawl_note})
+
+    final_near = [m for m in near if m["score"] >= 0.8]
+    final = "nothing flagged"
+    if flags:
+        final = "flagged for review"
+    stages.append({"stage": "final scan", "done": True, "flags": len(flags), "result": final})
+
+    can_handle = not flags
+    return {"filename": filename, "kind": doc["kind"], "bytes": len(data), "flagged": bool(flags), "flags": flags,
+            "stages": stages, "sources": sources, "can_use": can_handle,
+            "message": message(flags, sources, crawl_allowed),
+            "caveat": "This is a flag with the source found, not a verdict. It cannot tell fair use, a licence you hold, or your own work."}
+
+
+def message(flags, sources, crawled):
+    if not flags:
+        return "Nothing flagged. That does not prove the material is free to use."
+    kinds = {f["type"] for f in flags}
+    parts = []
+    if kinds & {"copyright_marker", "near_duplicate", "source_found"}:
+        parts.append("This upload may be copyrighted material and Whisper Chain cannot handle it.")
+    if "nsfw" in kinds:
+        parts.append("An image in this upload was flagged as not safe for work.")
+    if sources:
+        parts.append("Closest source found: " + sources[0]["url"])
+    elif not crawled and kinds & {"copyright_marker", "near_duplicate"}:
+        parts.append("No web search was run, so no source was looked up.")
+    return " ".join(parts)
+
+
+def fingerprint(name, text):
+    return {"name": name, "shingles": sorted(shingles(text))}
