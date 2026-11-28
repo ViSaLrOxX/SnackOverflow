@@ -73,6 +73,50 @@ for lesson_id in LESSONS:
             break
     check(f"{lesson_id} cannot loop forever", out["done"])
 
+PRAISE = ("Good", "Right", "Exactly", "Yes")
+ROLE_CASES = [
+    ("resistor", "s0", "The current is the same before and after.", True),
+    ("resistor", "s0", "The current does not decrease, the voltage drops.", True),
+    ("resistor", "s0", "Resistors do not use up current.", True),
+    ("resistor", "s0", "Current is not conserved, it gets used up.", False),
+    ("resistor", "s0", "It is not true that the current is equal.", False),
+    ("resistor", "s0", "It is almost the same, no, it drops a lot.", False),
+    ("resistor", "s0", "The resistor consumes current.", False),
+    ("resistor", "s1", "It cannot accumulate anywhere.", True),
+    ("resistor", "s1", "It would not build up, so nothing is lost.", True),
+    ("resistor", "s1", "It would accumulate inside the resistor.", False),
+    ("resistor", "s2", "It dissipates energy as heat.", True),
+    ("resistor", "s2", "It does not dissipate energy.", False),
+    ("resistor", "s2", "It dissipates the current.", False),
+    ("thermo", "s0", "Heat flows from the drink into the ice.", True),
+    ("thermo", "s0", "Heat flows from the ice into the drink.", False),
+    ("thermo", "s0", "Cold flows from the ice into the drink.", False),
+    ("thermo", "s0", "Heat does not flow, cold does.", False),
+    ("thermo", "s0", "Energy is not what flows, cold is.", False),
+    ("thermo", "s0", "Cold does not flow, heat does.", True),
+    ("thermo", "s1", "It is losing energy.", True),
+    ("thermo", "s1", "It is gaining coldness.", False),
+    ("thermo", "s1", "It is not losing energy.", False),
+    ("thermo", "s2", "Heat goes from hot to cold by itself and a fridge needs work from a compressor.", True),
+    ("thermo", "s2", "Nothing is needed to move it the other way.", False),
+    ("thermo", "s2", "It does not need work.", False),
+    ("inertia", "s0", "There is no force needed.", True),
+    ("inertia", "s0", "Nothing keeps it moving, the net force is zero.", True),
+    ("inertia", "s0", "A constant forward force keeps it moving, not zero.", False),
+    ("inertia", "s0", "It needs a force, not nothing.", False),
+    ("inertia", "s0", "The force of the initial push keeps it moving.", False),
+    ("inertia", "s1", "It would keep accelerating.", True),
+    ("inertia", "s1", "It would not accelerate.", False),
+    ("inertia", "s1", "It would stay constant.", False),
+    ("inertia", "s2", "The net force is zero.", True),
+    ("inertia", "s2", "The net force is not zero.", False),
+    ("inertia", "s2", "There is a small forward force.", False),
+]
+for lesson_id, step_key, text, expected in ROLE_CASES:
+    out = socratic.respond(lesson_id, step_key, 0, text)
+    check(f"{lesson_id} {step_key} {'praises' if expected else 'does not praise'}: {text}",
+          out["tutor"].startswith(PRAISE) == expected)
+
 with TestClient(app) as c:
     me = ok(c.post("/api/users", json={"name": "Cal", "role": "student"}))["id"]
     other = ok(c.post("/api/users", json={"name": "Dee", "role": "student"}))["id"]
