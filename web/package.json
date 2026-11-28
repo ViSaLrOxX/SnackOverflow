@@ -1,0 +1,25 @@
+{
+  "name": "whisper-chain-web",
+  "private": true,
+  "version": "0.4.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "5.9",
+    "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "@auth0/auth0-react": "^2.30.0",
+    "@elevenlabs/react": "^1.24.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}
