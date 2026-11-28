@@ -1,0 +1,4 @@
+coverage>=7.10
+numpy>=1.26
+pillow>=10
+pypdf>=4

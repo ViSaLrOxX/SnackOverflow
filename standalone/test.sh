@@ -9,3 +9,8 @@ if [ -d mastra/node_modules ]; then
 else
   echo "Skipping the TypeScript tests: run npm install inside mastra first."
 fi
+if [ -d ui_tests/node_modules ]; then
+  (cd ui_tests && npm test)
+else
+  echo "Skipping the page script tests: run npm install inside ui_tests first."
+fi

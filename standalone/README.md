@@ -368,8 +368,12 @@ Python 3.10 or newer (built and tested on 3.10), nothing to install. `./run.sh -
 
 Test it:
 
+    pip install -r requirements-dev.txt
     ./test.sh
+    ./cov.sh
 
-For the Mastra layer, `cd mastra && npm install && npm test` builds the page bundle first (a pretest step), then runs the server tests and the Chrome check. It needs `npm install` and Chrome, and nothing else beyond the Python standard library.
+`./test.sh` runs the Python suite, then drives Google Chrome through the whole page (Node 22 and Chrome needed), then runs `npm test` in `mastra/` if `npm install` has been run there. `./cov.sh` runs the Python suite under coverage and fails below 100% of lines and branches of `whisperchain/`. The page scripts have their own tests: `cd ui_tests && npm install && npm run coverage` fails below 100% of `whisperchain/static/app.js` and `arena.js`.
 
-The first part is the Python suite (about two minutes). The second drives Google Chrome through the whole page and needs Node 22 and Chrome installed. Layout: `whisperchain/` is the server and logic, `whisperchain/static/` the page, `tests/` the tests, `BUILD.md` the build notes and `DEMO.md` the six minute demo script.
+For the Mastra layer, `cd mastra && npm install && npm test` builds the page bundle first (a pretest step), then runs the server tests and the Chrome check. `npm run coverage` runs the server and page tests and fails below 100% of lines, branches and functions of `src/` and `web/`. Running the app needs nothing beyond the Python standard library. The test packages are only for testing.
+
+Layout: `whisperchain/` is the server and logic, `whisperchain/static/` the page, `tests/` the tests, `BUILD.md` the build notes and `DEMO.md` the six minute demo script.

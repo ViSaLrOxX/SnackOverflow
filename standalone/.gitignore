@@ -6,3 +6,7 @@ __pycache__/
 mastra/node_modules/
 mastra/dist/
 models/
+.coverage
+.coverage.*
+coverage/
+ui_tests/node_modules/
