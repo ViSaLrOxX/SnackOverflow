@@ -8,6 +8,9 @@ export type Route =
   | { name: "interview" }
   | { name: "coach"; agent?: string }
   | { name: "confidence" }
+  | { name: "tutor"; id?: string }
+  | { name: "quiz" }
+  | { name: "insights" }
   | { name: "socratic"; lesson?: string };
 
 export function parseRoute(hash: string): Route {
@@ -23,8 +26,14 @@ export function parseRoute(hash: string): Route {
       return { name: "class" };
     case "interview":
       return { name: "interview" };
+    case "insights":
+      return { name: "insights" };
     case "confidence":
       return { name: "confidence" };
+    case "quiz":
+      return { name: "quiz" };
+    case "tutor":
+      return { name: "tutor", id: parts[1] };
     case "socratic":
       return { name: "socratic", lesson: parts[1] };
     case "coach":
