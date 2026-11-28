@@ -2,15 +2,15 @@ from __future__ import annotations
 
 from collections import Counter
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
 from ..db import Course, CourseMember, User, get_db, new_id
-from ..services import courses
-from .common import get_user
+from ..services import courses, throttle
+from .common import get_lecturer, get_user
 from .games import _lock
 from .sessions import clean_course
 
@@ -62,7 +62,7 @@ async def my_modules(user_id: str, db: AsyncSession = Depends(get_db)) -> dict:
 
 @router.post("")
 async def open_module(body: NewModule, db: AsyncSession = Depends(get_db)) -> dict:
-    user = await get_user(db, body.user_id)
+    user = await get_lecturer(db, body.user_id)
     name = clean_course(body.name)
     if not name:
         raise HTTPException(422, "Name the module")
@@ -77,7 +77,7 @@ async def open_module(body: NewModule, db: AsyncSession = Depends(get_db)) -> di
 
 @router.delete("/{module_id}")
 async def close_module(module_id: str, user_id: str, db: AsyncSession = Depends(get_db)) -> dict:
-    user = await get_user(db, user_id)
+    user = await get_lecturer(db, user_id)
     course = await db.get(Course, module_id)
     if course is None or course.owner_id != user.id:
         raise HTTPException(404, "Module not found")
@@ -88,13 +88,19 @@ async def close_module(module_id: str, user_id: str, db: AsyncSession = Depends(
 
 
 @router.post("/join")
-async def join_module(body: Join, db: AsyncSession = Depends(get_db)) -> dict:
+async def join_module(body: Join, request: Request, db: AsyncSession = Depends(get_db)) -> dict:
     user = await get_user(db, body.user_id)
     if not body.agree:
         raise HTTPException(400, "Agree to share your results before joining")
+    ip = request.client.host if request.client else "unknown"
+    throttle.module_by_user.check(user.id)
+    throttle.module_by_ip.check(ip)
     course = await db.scalar(select(Course).where(Course.join_code == courses.clean_code(body.code)))
     if course is None:
+        throttle.module_by_user.fail(user.id)
+        throttle.module_by_ip.fail(ip)
         raise HTTPException(404, "No module has that code")
+    throttle.module_by_user.clear(user.id)
     if course.owner_id == user.id:
         raise HTTPException(409, "This is your own module")
     async with _lock(f"member:{user.id}"):

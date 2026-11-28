@@ -11,8 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import datalog
 from ..config import settings
 from ..db import Course, Organisation, OrgMember, User, get_db, new_id
-from ..services import billing, courses, insights
-from .common import get_user
+from ..services import billing, courses, insights, throttle
+from .common import get_lecturer
 from .games import _lock
 from .insights import _data, _in_course, _rooms
 
@@ -57,7 +57,7 @@ async def _membership(db: AsyncSession, user_id: str) -> OrgMember | None:
 
 async def _require(db: AsyncSession, org_id: str, user_id: str | None,
                    admin: bool = False) -> tuple[User, Organisation, OrgMember]:
-    user = await get_user(db, user_id)
+    user = await get_lecturer(db, user_id)
     member = await _membership(db, user.id)
     org = await db.get(Organisation, org_id)
     if org is None or member is None or member.org_id != org.id:
@@ -97,12 +97,12 @@ async def _view(db: AsyncSession, user: User) -> dict:
 
 @router.get("/orgs")
 async def my_organisation(user_id: str, db: AsyncSession = Depends(get_db)) -> dict:
-    return await _view(db, await get_user(db, user_id))
+    return await _view(db, await get_lecturer(db, user_id))
 
 
 @router.post("/orgs")
 async def create_organisation(body: NewOrg, db: AsyncSession = Depends(get_db)) -> dict:
-    user = await get_user(db, body.user_id)
+    user = await get_lecturer(db, body.user_id)
     name = " ".join(body.name.split())
     if not name:
         raise HTTPException(422, "Name the organisation")
@@ -117,12 +117,18 @@ async def create_organisation(body: NewOrg, db: AsyncSession = Depends(get_db)) 
 
 
 @router.post("/orgs/join")
-async def join_organisation(body: JoinOrg, db: AsyncSession = Depends(get_db)) -> dict:
-    user = await get_user(db, body.user_id)
+async def join_organisation(body: JoinOrg, request: Request, db: AsyncSession = Depends(get_db)) -> dict:
+    user = await get_lecturer(db, body.user_id)
+    ip = request.client.host if request.client else "unknown"
+    throttle.join_by_user.check(user.id)
+    throttle.join_by_ip.check(ip)
     code = courses.clean_code(body.code)
     found = await db.scalar(select(Organisation.id).where(Organisation.invite_code == code))
     if found is None:
+        throttle.join_by_user.fail(user.id)
+        throttle.join_by_ip.fail(ip)
         raise HTTPException(404, "No organisation has that code")
+    throttle.join_by_user.clear(user.id)
     async with _lock(f"org:{found}"), _lock(f"org-user:{user.id}"):
         if await _membership(db, user.id):
             raise HTTPException(409, "You're already in an organisation")

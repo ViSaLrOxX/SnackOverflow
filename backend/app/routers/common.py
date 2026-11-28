@@ -77,3 +77,10 @@ async def read_input(session_id: str, text: str | None, audio: UploadFile | None
             raise HTTPException(400, f"Write at least {min_chars} characters")
         return SpokenInput(text.strip(), "text")
     raise HTTPException(400, "Send either an audio file or text")
+
+
+async def get_lecturer(db: AsyncSession, user_id: str | None) -> User:
+    user = await get_user(db, user_id)
+    if user.role != "educator":
+        raise HTTPException(403, "This is for lecturer accounts")
+    return user
