@@ -1,7 +1,7 @@
 (function () {
   var WC = window.__wc;
   var root = document.getElementById("panel-arena");
-  var S = { room: null, interview: null, duel: null, boss: null, timer: null, player: "" };
+  var S = { room: null, timer: null, started: 0, player: "" };
   try { S.player = localStorage.getItem("wc-player") || ""; } catch (e) { S.player = ""; }
 
   function api(method, path, body) {
@@ -15,13 +15,14 @@
   function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); return n; }
   function field(label, input) { var l = el("label", "fld"); l.appendChild(el("span", "", label)); l.appendChild(input); return l; }
   function text(id, ph, v) { var i = el("input"); i.type = "text"; i.id = id; i.placeholder = ph || ""; i.value = v || ""; return i; }
-  function area(id, rows) { var t = el("textarea"); t.id = id; t.rows = rows || 3; return t; }
+  function area(id, rows) { var t = el("textarea"); t.id = id; t.rows = rows; return t; }
   function btn(id, label, fn, cls) { var b = el("button", cls || "", label); b.type = "button"; b.id = id; b.addEventListener("click", fn); return b; }
   function select(id, opts) { var s = el("select"); s.id = id; opts.forEach(function (o) { var x = el("option", "", o); x.value = o; s.appendChild(x); }); return s; }
   function check(id, label) { var l = el("label", "check"); var c = el("input"); c.type = "checkbox"; c.id = id; l.appendChild(c); l.appendChild(document.createTextNode(" " + label)); return l; }
   function sec(id, title, hint) { var s = el("section"); s.id = id; s.appendChild(el("h2", "", title)); if (hint) s.appendChild(el("p", "hint", hint)); return s; }
   function out(id) { var o = el("div", "out"); o.id = id; o.setAttribute("aria-live", "polite"); return o; }
   function fail(o, e) { clear(o).appendChild(el("p", "msg error", e.message || String(e))); }
+  function warn(o, e) { var old = o.querySelector(".msg.error"); if (old) old.remove(); o.appendChild(el("p", "msg error", e.message || String(e))); }
   function list(items) { var u = el("ul"); items.forEach(function (i) { u.appendChild(el("li", "", i)); }); return u; }
   function me() {
     var n = document.getElementById("a-name").value.trim();
@@ -93,7 +94,6 @@
   }
   function showTurn(t) {
     var o = clear(document.getElementById("a-turn"));
-    S.turn = t;
     o.appendChild(el("p", "", "You are " + t.label + "."));
     if (t.filled) { o.appendChild(el("p", "muted", "You have recorded your turn.")); return; }
     if (!t.can_record) { o.appendChild(el("p", "muted", "Wait for the previous voice to finish.")); return; }
@@ -106,8 +106,9 @@
     o.appendChild(btn("a-turn-send", "Submit my turn", function () {
       api("POST", "/api/rooms/" + S.room + "/seats/" + t.seat, { name: S.player, transcript: v("a-turn-text") }).then(function (r) {
         roomView(r);
-        if (r.done) revealRoom(); else clear(o).appendChild(el("p", "muted", "Recorded. Waiting for the next voice."));
-      }).catch(function (e) { fail(o, e); });
+        clear(o).appendChild(el("p", "muted", r.done ? "Recorded. The chain is complete." : "Recorded. Waiting for the next voice."));
+        if (r.done) revealRoom();
+      }).catch(function (e) { warn(o, e); });
     }));
   }
   function fillAi() {
@@ -129,7 +130,7 @@
         o.appendChild(list(rv.ai_participants.map(function (a) { return a.label + " was an AI participant (" + a.pattern.replace(/_/g, " ") + "). " + a.planted; })));
       }
       o.appendChild(btn("a-open", "Open in Reveal", function () {
-        fetch("/api/sessions/" + rv.session).then(function (r) { return r.json(); }).then(function (d) { WC.enter(d, "reveal"); });
+        api("GET", "/api/sessions/" + rv.session).then(function (d) { WC.enter(d, "reveal"); }).catch(function (e) { warn(o, e); });
       }));
     }).catch(function (e) { fail(o, e); });
   }
@@ -142,8 +143,8 @@
     });
   }
   function showInterview(i) {
-    S.interview = i;
     clearInterval(S.timer);
+    S.started = 0;
     var o = clear(document.getElementById("a-int-out"));
     o.appendChild(el("p", "hint", i.note));
     if (i.done) {
@@ -161,7 +162,7 @@
       t.textContent = "Time left: " + left + "s";
       S.timer = setInterval(function () { var l = Math.max(0, left - Math.round((Date.now() - S.started) / 1000)); t.textContent = "Time left: " + l + "s"; }, 1000);
       if (i.interruption) o.appendChild(el("p", "muted", "Interruption: " + i.interruption));
-      o.appendChild(btn("a-i-exit", "Leave pressure mode", function () { api("POST", "/api/interviews/" + i.id + "/exit-pressure").then(showInterview); }, "secondary"));
+      o.appendChild(btn("a-i-exit", "Leave pressure mode", function () { api("POST", "/api/interviews/" + i.id + "/exit-pressure").then(showInterview).catch(function (e) { warn(o, e); }); }, "secondary"));
     }
     o.appendChild(field("Your answer", area("a-i-text", 4)));
     o.appendChild(btn("a-i-send", "Submit answer", function () {
@@ -176,14 +177,14 @@
         if (f.over_time) fb.appendChild(el("p", "muted", f.over_time));
         fb.appendChild(el("p", "muted", "Scored by: " + f.engine + (f.cloud_note ? ". " + f.cloud_note : "") + (f.follow_up ? " Follow-up: " + f.follow_up : "")));
         document.getElementById("a-int-out").appendChild(fb);
-      }).catch(function (e) { fail(o, e); });
+      }).catch(function (e) { warn(o, e); });
     }));
   }
 
   function duelStart() {
     var o = document.getElementById("a-duel-out");
     api("POST", "/api/duels", cloudBody({ title: v("a-d-title"), key_points: v("a-d-kp") })).then(function (d) {
-      S.duel = d.id; document.getElementById("a-d-id").value = d.id;
+      document.getElementById("a-d-id").value = d.id;
       clear(o).appendChild(el("p", "", "Duel code " + d.id + ". Two players each explain the same concept on their own turn."));
     }).catch(function (e) { fail(o, e); });
   }
@@ -226,7 +227,6 @@
     });
   }
   function showBoss(b) {
-    S.boss = b;
     var o = clear(document.getElementById("a-boss-out"));
     o.appendChild(el("p", "", b.boss + ", health " + b.hp + " of " + b.max_hp + (b.won ? ". Defeated." : "")));
     var bar = el("div", "hpbar"); var fill = el("div", "hpfill"); fill.style.width = (100 * b.hp / b.max_hp) + "%"; bar.appendChild(fill); o.appendChild(bar);
@@ -239,26 +239,28 @@
       api("POST", "/api/boss/" + b.id + "/answer", { player: who, text: v("a-b-text") }).then(function (r) {
         showBoss(r);
         var t = r.turns[r.turns.length - 1];
-        var m = el("p", "muted", "Damage " + t.damage + (t.wrong.length ? ". A wrong idea was spotted." : "") + (t.follow_up ? " " + t.follow_up : (t.hint ? " " + t.hint : "")));
+        var m = el("p", "muted", "Damage " + t.damage + "." + (t.wrong.length ? " A wrong idea was spotted." : "") + (t.follow_up ? " " + t.follow_up : (t.hint ? " " + t.hint : "")));
         m.id = "a-b-last"; document.getElementById("a-boss-out").appendChild(m);
-      }).catch(function (e) { fail(o, e); });
+      }).catch(function (e) { warn(o, e); });
     }));
   }
 
   function loadDaily() {
     var o = clear(document.getElementById("a-daily-out"));
     api("GET", "/api/arena/daily").then(function (d) {
-      S.daily = d;
       o.appendChild(el("p", "", d.task));
       o.appendChild(el("blockquote", "", d.statement));
       o.appendChild(field("Your correction", area("a-dd-text", 3)));
       o.appendChild(btn("a-dd-send", "Check my correction", function () {
-        api("POST", "/api/arena/detective/" + d.id + "/answer", { name: me(), text: v("a-dd-text") }).then(function (r) {
+        var name;
+        try { name = me(); } catch (e) { warn(o, e); return; }
+        api("POST", "/api/arena/detective/" + d.id + "/answer", { name: name, text: v("a-dd-text") }).then(function (r) {
+          var old = o.querySelector(".msg.error"); if (old) old.remove();
           var m = el("div", "card"); m.id = "a-dd-result";
           m.appendChild(el("p", "", r.correct ? "Correct. " + r.answer + (r.xp ? " +" + r.xp + " XP." : "") : r.answer));
           m.appendChild(list(r.rows.map(function (x) { return x.point + ": " + x.status; })));
           o.appendChild(m);
-        }).catch(function (e) { fail(o, e); });
+        }).catch(function (e) { warn(o, e); });
       }));
     }).catch(function (e) { fail(o, e); });
   }

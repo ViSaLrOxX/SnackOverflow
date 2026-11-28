@@ -49,8 +49,8 @@
   }
 
   function timelineHint() {
-    var t = $("timeline"), h = $("timeline-hint");
-    if (t && h) h.hidden = !(t.scrollWidth > t.clientWidth + 2);
+    var t = $("timeline");
+    $("timeline-hint").hidden = !(t.scrollWidth > t.clientWidth + 2);
   }
   window.addEventListener("resize", timelineHint);
   if (window.ResizeObserver) new ResizeObserver(timelineHint).observe($("timeline"));
@@ -65,15 +65,17 @@
   }
 
   function updateVisibility() {
-    var has = !!(STATE.doc && STATE.doc.analysis);
+    var has = !!STATE.doc.analysis;
     $("reveal-empty").hidden = has; $("reveal-body").hidden = !has;
     $("repair-empty").hidden = has; $("repair-body").hidden = !has;
-    $("sample-tag").hidden = !(STATE.doc && STATE.doc.sample);
-    $("sample-debrief").hidden = !(STATE.doc && STATE.doc.sample);
-    if (STATE.doc) $("reveal-title").textContent = STATE.doc.title;
+    $("sample-tag").hidden = !STATE.doc.sample;
+    $("sample-debrief").hidden = !STATE.doc.sample;
+    $("reveal-title").textContent = STATE.doc.title;
   }
 
   function enterSession(d, tab) {
+    if (STATE.doc && STATE.doc.id !== d.id) { stopRecording(); endVoice(); }
+    var old = $("fill-demo"); if (old) old.remove();
     STATE.doc = d; STATE.sel = null; setLabels(d.students);
     $("consent").hidden = false; $("chain").hidden = false;
     $("instr-show").textContent = d.instructions || "";
@@ -156,7 +158,6 @@
 
   function renderVoiceCards(p) {
     var box = $("voice-cards"); box.textContent = "";
-    if (!p) return;
     LABELS.forEach(function (label, i) {
       var st = STATE.doc.steps[i], s = p.steps[i], fc = p.first_change;
       var card = el("div", "vcard"); card.id = "vcard-" + i;
@@ -346,7 +347,7 @@
     add.type = "button"; add.id = "fill-demo";
     add.onclick = function () {
       var jobs = STATE.demo.transcripts.map(function (t, i) { return api("PUT", "/api/sessions/" + sid() + "/steps/" + i + "/transcript", { text: t }); });
-      Promise.all(jobs).then(refresh).then(function () { buildCards(); add.remove(); });
+      Promise.all(jobs).then(refresh).then(function () { buildCards(); add.remove(); }).catch(function (e) { say("setup-msg", e.message, true); });
     };
     $("chain").insertBefore(add, $("cards"));
   }
@@ -410,28 +411,38 @@
 
   function recorderFor(i, onDone, onFail) {
     if (!navigator.mediaDevices || !window.MediaRecorder) { onFail("This browser cannot record audio."); return; }
+    var session = sid(), mine = { step: i, mr: null };
+    STATE.rec = mine;
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      function release() { stream.getTracks().forEach(function (t) { t.stop(); }); }
+      if (STATE.rec !== mine) { release(); return; }
       var chunks = [], mr = new MediaRecorder(stream), started = Date.now(), timer;
       mr.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
       mr.onstop = function () {
         clearTimeout(timer);
-        stream.getTracks().forEach(function (t) { t.stop(); });
+        release();
+        if (STATE.rec === mine) STATE.rec = null;
         var blob = new Blob(chunks, { type: mr.mimeType || "audio/webm" });
-        api("PUT", "/api/sessions/" + sid() + "/steps/" + i + "/audio", undefined, { blob: blob, type: blob.type || "audio/webm", duration: (Date.now() - started) / 1000 })
-          .then(refresh).then(function () { onDone(Math.round((Date.now() - started) / 1000)); }).catch(function (e) { onFail(e.message); });
+        api("PUT", "/api/sessions/" + session + "/steps/" + i + "/audio", undefined, { blob: blob, type: blob.type, duration: (Date.now() - started) / 1000 })
+          .then(refresh).then(function () { onDone(); }).catch(function (e) { onFail(e.message); });
       };
       mr.start();
       timer = setTimeout(function () { if (mr.state !== "inactive") mr.stop(); }, 90000);
-      STATE.rec = { mr: mr, started: started, step: i };
-    }).catch(function () { onFail("Microphone access was refused."); });
+      mine.mr = mr;
+    }).catch(function () { if (STATE.rec === mine) { STATE.rec = null; onFail("Microphone access was refused."); } });
+  }
+
+  function stopRecording() {
+    var r = STATE.rec; STATE.rec = null;
+    if (r && r.mr && r.mr.state !== "inactive") r.mr.stop();
   }
 
   function toggleRecord(i, btn, status) {
-    if (STATE.rec && STATE.rec.step === i) { STATE.rec.mr.stop(); STATE.rec = null; btn.disabled = true; return; }
+    if (STATE.rec && STATE.rec.step === i) { if (STATE.rec.mr) { stopRecording(); btn.disabled = true; } return; }
     if (STATE.rec) return;
     btn.textContent = "Stop";
     status.textContent = "Recording"; status.className = "recording";
-    recorderFor(i, function () { buildCards(); }, function (m) { STATE.rec = null; btn.textContent = "Record"; btn.disabled = false; status.className = "muted"; status.textContent = m; });
+    recorderFor(i, function () { buildCards(); }, function (m) { btn.textContent = "Record"; btn.disabled = false; status.className = "muted"; status.textContent = m; });
   }
 
   function speakLocal(text) {
@@ -489,22 +500,23 @@
       if (idx > 0 && !listened) $("ov-btn").textContent = "Play " + LABELS[idx - 1] + "'s recording";
       else $("ov-btn").textContent = "Start recording";
     }
-    function exit() { ov.hidden = true; clearInterval(tick); if (STATE.rec) { STATE.rec.mr.stop(); STATE.rec = null; } }
+    function exit() { ov.hidden = true; clearInterval(tick); stopRecording(); }
     $("focus").onclick = function () { ov.hidden = false; idx = 0; listened = false; paint(); };
     $("ov-exit").onclick = function () { exit(); buildCards(); };
     $("ov-btn").onclick = function () {
       var b = $("ov-btn");
-      if (STATE.rec) { STATE.rec.mr.stop(); STATE.rec = null; b.disabled = true; clearInterval(tick); return; }
+      if (STATE.rec) { if (STATE.rec.mr) { stopRecording(); b.disabled = true; clearInterval(tick); } return; }
       if (idx > 0 && !listened) {
         b.disabled = true; $("ov-time").textContent = "Listening";
-        playStep(idx - 1).then(function () { listened = true; b.disabled = false; paint(); });
+        playStep(idx - 1).then(function () { listened = true; b.disabled = false; paint(); },
+          function () { b.disabled = false; $("ov-time").textContent = "Could not play that recording. Try again."; });
         return;
       }
       b.textContent = "Stop";
       var t0 = Date.now();
       tick = setInterval(function () { $("ov-time").textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, 500);
       recorderFor(idx, function () { b.disabled = false; listened = false; paint(); },
-        function (m) { clearInterval(tick); STATE.rec = null; b.disabled = false; $("ov-time").textContent = m; paint(); });
+        function (m) { clearInterval(tick); b.disabled = false; paint(); $("ov-time").textContent = m; });
     };
   }
 
@@ -584,10 +596,10 @@
     vsel.value = s.status;
     var vgo = el("button", "secondary", "Group verdict for " + LABELS[i]); vgo.type = "button"; vgo.id = "verdict-go"; vgo.disabled = i === 0;
     vgo.onclick = function () {
-      api("POST", "/api/sessions/" + sid() + "/verdict", { point_id: p.id, step: i, status: vsel.value, reason: ta.value }).then(refresh).then(function () { renderResults(); });
+      api("POST", "/api/sessions/" + sid() + "/verdict", { point_id: p.id, step: i, status: vsel.value, reason: ta.value }).then(refresh).then(function () { renderResults(); }).catch(actionFailed);
     };
     var vundo = el("button", "secondary", "Undo verdict"); vundo.type = "button"; vundo.id = "verdict-undo"; vundo.hidden = !s.overridden;
-    vundo.onclick = function () { api("POST", "/api/sessions/" + sid() + "/verdict/undo", { point_id: p.id, step: i }).then(refresh).then(function () { renderResults(); }); };
+    vundo.onclick = function () { api("POST", "/api/sessions/" + sid() + "/verdict/undo", { point_id: p.id, step: i }).then(refresh).then(function () { renderResults(); }).catch(actionFailed); };
     row2.appendChild(vsel); row2.appendChild(vgo); row2.appendChild(vundo);
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SR) {
@@ -598,11 +610,13 @@
       row2.appendChild(el("span", "muted", "Browser speech recognition may use the browser maker's cloud."));
     }
     var res = el("button", "secondary", "Mark as settled"); res.type = "button"; res.id = "resolve-go";
-    res.onclick = function () { api("POST", "/api/sessions/" + sid() + "/resolve", { point_id: p.id }).then(refresh).then(function () { renderResults(); }); };
+    res.onclick = function () { api("POST", "/api/sessions/" + sid() + "/resolve", { point_id: p.id }).then(refresh).then(function () { renderResults(); }).catch(actionFailed); };
     row2.appendChild(res);
     box.appendChild(row2); box.appendChild(out);
     d.appendChild(box);
   }
+
+  function actionFailed(e) { say("analyze-msg", e.message, true); }
 
   function renderPending() {
     var box = $("pending"); box.textContent = "";
@@ -618,9 +632,9 @@
       row.appendChild(el("p", "muted", c.message));
       var r = el("div", "row");
       var ok = el("button", "", "Apply this verdict"); ok.type = "button"; ok.className = "pending-confirm";
-      ok.onclick = function () { api("POST", "/api/sessions/" + sid() + "/challenges/" + idx + "/confirm").then(refresh).then(function () { renderResults(); }); };
+      ok.onclick = function () { api("POST", "/api/sessions/" + sid() + "/challenges/" + idx + "/confirm").then(refresh).then(function () { renderResults(); }).catch(actionFailed); };
       var no = el("button", "secondary", "Dismiss"); no.type = "button"; no.className = "pending-dismiss";
-      no.onclick = function () { api("POST", "/api/sessions/" + sid() + "/challenges/" + idx + "/dismiss").then(refresh).then(function () { renderResults(); }); };
+      no.onclick = function () { api("POST", "/api/sessions/" + sid() + "/challenges/" + idx + "/dismiss").then(refresh).then(function () { renderResults(); }).catch(actionFailed); };
       r.appendChild(ok); r.appendChild(no); row.appendChild(r); box.appendChild(row);
     });
   }
@@ -649,7 +663,8 @@
         VOICE.playing = true;
         if (VOICE.conv) VOICE.conv.setMicMuted(true);
         voiceLog("action", "Playing " + LABELS[n]);
-        return playStep(n).then(function () { return "Played " + LABELS[n] + "."; }).then(function (m) { VOICE.playing = false; if (VOICE.conv) VOICE.conv.setMicMuted(VOICE.muted); return m; });
+        var done = function () { VOICE.playing = false; if (VOICE.conv) VOICE.conv.setMicMuted(VOICE.muted); };
+        return playStep(n).then(function () { done(); return "Played " + LABELS[n] + "."; }, function (e) { done(); throw e; });
       }),
       show_change: guard(function (a) {
         var p = pointOf(a.point_id);
@@ -706,7 +721,7 @@
           onError: function (m) { if (mine === VOICE.attempt) voiceLog("action", "Problem: " + m); },
           onDisconnect: function () { if (mine === VOICE.attempt) { VOICE.conv = null; setVoiceUi("idle"); voiceLog("action", "Conversation ended"); } }
         }).then(function (conv) {
-          if (mine !== VOICE.attempt) { conv.endSession(); return; }
+          if (mine !== VOICE.attempt) { conv.endSession().catch(function () {}); return; }
           VOICE.conv = conv; setVoiceUi("live"); loadEgress();
         });
       });
@@ -750,7 +765,6 @@
   }
 
   function loadEgress() {
-    if (!STATE.doc) return;
     api("GET", "/api/sessions/" + sid() + "/egress").then(function (r) {
       var box = $("egress"); box.textContent = "";
       if (!r.egress.length) { box.appendChild(el("p", "muted", "Nothing has left this laptop.")); return; }
