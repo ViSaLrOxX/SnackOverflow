@@ -6,6 +6,26 @@ import { go } from "../hooks/useRoute";
 import { useSpeech } from "../hooks/useSpeech";
 import type { SocraticLesson, SocraticTalk } from "../types";
 
+const storeKey = (userId: string) => `whisper:socratic:${userId}`;
+
+function savedTalks(userId: string): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(storeKey(userId)) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
+function saveTalk(userId: string, lesson: string, talkId: string | null) {
+  try {
+    const all = savedTalks(userId);
+    if (talkId) all[lesson] = talkId;
+    else delete all[lesson];
+    localStorage.setItem(storeKey(userId), JSON.stringify(all));
+  } catch {
+  }
+}
+
 export function SocraticPage({ lesson }: { lesson?: string }) {
   const { user } = useIdentity();
   const me = user!;
@@ -58,10 +78,18 @@ export function SocraticPage({ lesson }: { lesson?: string }) {
     log.current?.scrollTo({ top: log.current.scrollHeight });
   }, [talk?.messages.length]);
 
-  const open = (id: string) => {
+  const open = (id: string, fresh = true) => {
     speech.stopSpeaking();
     void begin.run(async () => {
+      const savedId = fresh ? undefined : savedTalks(me.id)[id];
+      const restored = savedId ? await api.getSocratic(savedId, me.id).catch(() => null) : null;
+      if (restored && restored.status === "active") {
+        setTalk(restored);
+        go(`#/socratic/${id}`);
+        return;
+      }
       const t = await api.startSocratic(me.id, id);
+      saveTalk(me.id, id, t.id);
       setTalk(t);
       go(`#/socratic/${id}`);
       if (voiceRef.current) void afterTutor(t);
@@ -69,7 +97,7 @@ export function SocraticPage({ lesson }: { lesson?: string }) {
   };
 
   useEffect(() => {
-    if (lesson && !talk) open(lesson);
+    if (lesson && !talk) open(lesson, false);
   }, [lesson]);
 
   const typed = async (e: FormEvent) => {
@@ -108,7 +136,7 @@ export function SocraticPage({ lesson }: { lesson?: string }) {
           {load.busy || begin.busy ? <Spinner label="Opening" /> : (
             <div className="lesson-list">
               {lessons.map((l) => (
-                <button key={l.id} className="lesson" onClick={() => open(l.id)}>
+                <button key={l.id} className="lesson" onClick={() => open(l.id, false)}>
                   <strong>{l.title}</strong>
                   <span className="muted small">{l.topic}</span>
                 </button>
@@ -157,8 +185,8 @@ export function SocraticPage({ lesson }: { lesson?: string }) {
         </div>
         {talk.status === "complete" ? (
           <div className="row wrap">
-            <button className="btn primary" onClick={() => open(talk.lesson)}>Go again</button>
-            <a className="btn ghost" href="#/confidence">Check my confidence</a>
+            <button className="btn primary" onClick={() => open(talk.lesson, true)}>Go again</button>
+            <a className="btn ghost" href="#/quiz">Check my confidence</a>
           </div>
         ) : (
           <form className="spoken" onSubmit={typed}>

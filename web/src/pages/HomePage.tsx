@@ -106,12 +106,13 @@ function CreateSession() {
   const [visibility, setVisibility] = useState<"private" | "public">("private");
   const [maxTurns, setMaxTurns] = useState(4);
   const [offline, setOffline] = useState(false);
+  const [course, setCourse] = useState("");
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
       const s = await api.createSession({
-        owner_id: user!.id, topic: topic.trim(), mode, visibility, max_turns: maxTurns, offline,
+        owner_id: user!.id, topic: topic.trim(), mode, visibility, max_turns: maxTurns, offline, course,
       });
       go(`#/s/${s.code}`);
     });
@@ -123,6 +124,10 @@ function CreateSession() {
         <label>
           Topic
           <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. How a heat pump works" required maxLength={120} />
+        </label>
+        <label>
+          Module (optional, groups results on the Class page)
+          <input value={course} onChange={(e) => setCourse(e.target.value)} placeholder="e.g. Thermodynamics" maxLength={80} />
         </label>
         <div className="row wrap">
           <label>

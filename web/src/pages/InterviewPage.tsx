@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 import { useIdentity } from "../auth";
+import { CalibrationNote, ConfidenceGate } from "../components/Confidence";
 import { SpokenInputForm } from "../components/SpokenInputForm";
 import { Card, ErrorNote, Spinner, useAction, XPToast } from "../components/ui";
 import { useHealth } from "../hooks/useHealth";
-import type { Interview, InterviewFeedback, InterviewMode } from "../types";
+import type { Calibration, Interview, InterviewFeedback, InterviewMode } from "../types";
 
 const MODES: { id: InterviewMode; label: string }[] = [
   { id: "technical", label: "Technical" },
@@ -39,6 +40,7 @@ export function InterviewPage() {
   const [question, setQuestion] = useState<string>("");
   const [answered, setAnswered] = useState(0);
   const [feedback, setFeedback] = useState<InterviewFeedback | null>(null);
+  const [calibration, setCalibration] = useState<Calibration | null>(null);
   const [mode, setMode] = useState<InterviewMode>("technical");
   const [topic, setTopic] = useState("");
   const [pressure, setPressure] = useState(false);
@@ -53,6 +55,7 @@ export function InterviewPage() {
       const iv = await api.startInterview({ user_id: me.id, mode, topic: topic.trim() || undefined, pressure });
       setInterview(iv);
       setFeedback(null);
+      setCalibration(null);
       setAnswered(0);
       setQuestion(iv.turns.at(-1)?.question ?? "");
     });
@@ -119,6 +122,28 @@ export function InterviewPage() {
   const timer = TIMERS.find((t) => t.id === difficulty)!;
   const maxSeconds = timer.seconds ?? (interview.pressure ? 60 : 120);
 
+  const answerForm = (confidence: number | null) => (
+    <>
+      {timer.seconds && <Countdown key={`timer-${answered}-${timer.seconds}`} seconds={timer.seconds} />}
+      <SpokenInputForm
+        key={`answer-${answered}-${maxSeconds}`}
+        submitLabel="Submit answer"
+        placeholder="Your answer…"
+        maxSeconds={maxSeconds}
+        busy={answer.busy}
+        voiceAvailable={health?.speech_to_text ?? true}
+        onSubmit={(input) => answer.run(async () => {
+          const r = await api.answerInterview(interview.id, me.id, input, confidence);
+          setFeedback(r.feedback);
+          setCalibration(r.calibration);
+          setQuestion(r.next_question);
+          setAnswered((n) => n + 1);
+          return r;
+        })}
+      />
+    </>
+  );
+
   return (
     <div className="stack">
       <header className="row wrap between">
@@ -140,27 +165,15 @@ export function InterviewPage() {
       </header>
 
       {feedback && <FeedbackCard feedback={feedback} />}
+      <CalibrationNote result={calibration} />
 
       <Card>
         {feedback && timer.interruption && <p className="note">Interviewer cuts in: “{timer.interruption}”</p>}
         <p className="question">{question}</p>
-        {timer.seconds && <Countdown key={`timer-${answered}-${timer.seconds}`} seconds={timer.seconds} />}
         {interview.pressure && <p className="muted small">Pressure mode on: follow-ups get tougher, and recordings stop at {maxSeconds} seconds.</p>}
-        <SpokenInputForm
-          key={`answer-${answered}-${maxSeconds}`}
-          submitLabel="Submit answer"
-          placeholder="Your answer…"
-          maxSeconds={maxSeconds}
-          busy={answer.busy}
-          voiceAvailable={health?.speech_to_text ?? true}
-          onSubmit={(input) => answer.run(async () => {
-            const r = await api.answerInterview(interview.id, me.id, input);
-            setFeedback(r.feedback);
-            setQuestion(r.next_question);
-            setAnswered((n) => n + 1);
-            return r;
-          })}
-        />
+        {interview.mode === "technical" || interview.mode === "viva" ? (
+          <ConfidenceGate key={`confidence-${answered}`}>{(confidence) => answerForm(confidence)}</ConfidenceGate>
+        ) : answerForm(null)}
         <ErrorNote error={answer.error ?? end.error} />
       </Card>
     </div>
