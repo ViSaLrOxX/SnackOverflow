@@ -126,20 +126,20 @@ class ResilientStore:
             return attr
 
         def call(*a, **k):
+            impl = self.impl
             try:
-                return getattr(self.impl, name)(*a, **k)
+                return getattr(impl, name)(*a, **k)
+            except (psycopg.OperationalError, psycopg.InterfaceError):
+                if not isinstance(impl, PgStore):
+                    raise
+            try:
+                impl.connect()
+                return getattr(impl, name)(*a, **k)
             except (psycopg.OperationalError, psycopg.InterfaceError):
                 pass
-            if isinstance(self.impl, PgStore):
-                try:
-                    self.impl.connect()
-                    return getattr(self.impl, name)(*a, **k)
-                except (psycopg.OperationalError, psycopg.InterfaceError):
-                    pass
-                self.log("storage: lost the Tiger connection, switching to SQLite. Sessions kept in Tiger will not show here until you restart with it reachable")
-                self.impl = Store(self.data_dir)
-                return getattr(self.impl, name)(*a, **k)
-            raise
+            self.log("storage: lost the Tiger connection, switching to SQLite. Sessions kept in Tiger will not show here until you restart with it reachable")
+            self.impl = Store(self.data_dir)
+            return getattr(self.impl, name)(*a, **k)
 
         return call
 

@@ -88,16 +88,22 @@ def gemini_generate(parts, json_mode=True):
     if json_mode:
         body["generationConfig"] = {"responseMimeType": "application/json"}
     models = [s["gemini_model"]] + ([s["gemini_fallback"]] if s["gemini_fallback"] else [])
-    raw = None
-    for i, model in enumerate(models):
+
+    def post(model):
         url = "%s/%s/models/%s:generateContent?key=%s" % (
             s["gemini_base"].rstrip("/"), s["gemini_version"], urllib.parse.quote(model), urllib.parse.quote(s["gemini_key"]))
-        try:
-            _, _, raw = http(url, json.dumps(body).encode(), {"Content-Type": "application/json"}, "POST")
-            break
-        except CloudError as e:
-            if i == len(models) - 1 or "HTTP 404" not in str(e):
-                raise
+        return http(url, json.dumps(body).encode(), {"Content-Type": "application/json"}, "POST")[2]
+
+    def first_available():
+        for model in models[:-1]:
+            try:
+                return post(model)
+            except CloudError as e:
+                if "HTTP 404" not in str(e):
+                    raise
+        return post(models[-1])
+
+    raw = first_available()
     try:
         data = json.loads(raw)
         return data["candidates"][0]["content"]["parts"][0]["text"]

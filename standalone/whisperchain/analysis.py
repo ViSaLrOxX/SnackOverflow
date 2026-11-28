@@ -227,11 +227,12 @@ def from_gemini(points, transcripts, raw):
                      "introduced": [], "to_phrase": g.get("to_phrase", ""), "explanation": g.get("explanation", ""),
                      "test_question": g.get("test_question", ""), "expected_answer": g.get("expected_answer", "")}
             q = str(g.get("quote", "")).strip()
-            first["quote"], first["at"] = locate(transcripts[fs], q) if q else (None, None)
-            if first["quote"] is None:
+            at = transcripts[fs].lower().find(q.lower()) if q else -1
+            if at >= 0:
+                first["quote"] = transcripts[fs][at:at + len(q)]
+                first["at"] = round(at / len(transcripts[fs]), 3)
+            else:
                 first["quote"], first["at"] = locate(transcripts[fs], first["to_phrase"]) if first["to_phrase"] else (None, None)
-            if q and first["at"] is not None:
-                first["quote"] = q
             if first["dropped"] and first["to_phrase"]:
                 first["narration"] = "Here, between student %d and student %d, '%s' became '%s'. Let's test the difference." % (
                     fs - 1, fs, first["dropped"][0], first["to_phrase"])

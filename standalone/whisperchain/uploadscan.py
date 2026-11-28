@@ -64,8 +64,8 @@ class UploadTooHeavy(ValueError):
 
 
 def check_xml_bytes(data):
-    head = data[:4096].lower()
-    if b"<!doctype" in head or b"<!entity" in data[:65536].lower():
+    plain = data.replace(b"\0", b"").lower()
+    if b"<!doctype" in plain or b"<!entity" in plain:
         raise UploadTooHeavy("this file uses XML features that are not allowed")
 
 
@@ -86,7 +86,7 @@ def xml_text(data, deadline=None):
             elif tag in ("p", "br") and out and out[-1] != "\n":
                 out.append("\n")
             el.clear()
-    except ET.ParseError:
+    except (ET.ParseError, LookupError):
         return ""
     return " ".join(out)
 
@@ -107,7 +107,7 @@ def read_part(z, name, deadline):
 
 
 def office_parts(data):
-    text, meta, notes = [], {}, []
+    text, meta = [], {}
     try:
         z = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
@@ -134,7 +134,7 @@ def office_parts(data):
             check_xml_bytes(raw)
             try:
                 root = ET.fromstring(raw)
-            except ET.ParseError:
+            except (ET.ParseError, LookupError):
                 continue
             for el in root.iter():
                 tag = el.tag.rsplit("}", 1)[-1].lower()
@@ -160,14 +160,20 @@ def pdf_parts(data):
         p = subprocess.run(["pdftotext", "-q", "-", "-"], input=data, capture_output=True, timeout=30)
         if p.returncode == 0:
             text = p.stdout.decode("utf-8", "replace")
-    except (OSError, Exception):
+    except Exception:
         pass
     if not text:
         try:
             from pypdf import PdfReader
+        except ImportError:
+            if b"/Page" not in data and b"%%EOF" not in data:
+                raise ValueError("this PDF is damaged or could not be read") from None
+            return text, meta
+        try:
             text = "\n".join((pg.extract_text() or "") for pg in PdfReader(io.BytesIO(data)).pages)
         except Exception:
-            text = ""
+            if not meta:
+                raise ValueError("this PDF is damaged or could not be read") from None
     return text, meta
 
 
@@ -203,7 +209,12 @@ def read_upload(filename, data):
     if len(data) > MAX_UPLOAD:
         raise OverflowError("file too large")
     if name.endswith((".pptx", ".docx")):
-        text, meta, images = office_parts(data)
+        try:
+            text, meta, images = office_parts(data)
+        except ValueError:
+            raise
+        except Exception:
+            raise ValueError("this file is damaged or password protected, so it could not be read")
         return {"kind": "office", "text": text, "meta": meta, "images": images}
     if name.endswith(".pdf") or data[:5] == b"%PDF-":
         text, meta = pdf_parts(data)
@@ -513,7 +524,6 @@ def scan(filename, data, library=(), crawl_allowed=False, log=None, crawl_blocke
             flags.append({"type": "source_found", "detail": "%d%% of the wording appears at %s" % (round(s["overlap"] * 100), s["url"]), "where": "web"})
     stages.append({"stage": "web search", "done": crawl_allowed and len(words(text)) >= 40, "sources": sources, "note": crawl_note})
 
-    final_near = [m for m in near if m["score"] >= 0.8]
     final = "nothing flagged"
     if flags:
         final = "flagged for review"

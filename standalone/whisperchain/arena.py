@@ -160,7 +160,7 @@ def make_ai_text(prev, pattern, points):
     if pattern == "omission":
         if len(sents) > 1:
             return " ".join(sents[:-1]), "Left out the last idea: %s" % sents[-1]
-        cut = re.split(r",| and ", sents[0], 1)[0]
+        cut = re.split(r",| and ", sents[0], maxsplit=1)[0]
         return cut.rstrip(".") + ".", "Left out everything after the first clause."
     if pattern == "jargon":
         words = []
