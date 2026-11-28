@@ -54,7 +54,10 @@ function cookies(req: http.IncomingMessage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of (req.headers.cookie || "").split(";")) {
     const i = part.indexOf("=");
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    try {
+      out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    } catch {}
   }
   return out;
 }
@@ -68,10 +71,9 @@ export function isSecureBase(baseUrl: string): boolean {
   }
 }
 
-let secureCookies = false;
-
-function cookie(name: string, value: string, maxAge: number): string {
-  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureCookies ? "; Secure" : ""}`;
+function cookie(cfg: AuthConfig, name: string, value: string, maxAge: number): string {
+  const secure = isSecureBase(cfg.baseUrl) ? "; Secure" : "";
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
 }
 
 export function currentSession(req: http.IncomingMessage, cfg: AuthConfig): Session | null {
@@ -86,7 +88,6 @@ export function currentSession(req: http.IncomingMessage, cfg: AuthConfig): Sess
 }
 
 export function loginRedirect(cfg: AuthConfig): { location: string; setCookie: string } {
-  secureCookies = isSecureBase(cfg.baseUrl);
   const state = crypto.randomBytes(16).toString("hex");
   const nonce = crypto.randomBytes(16).toString("hex");
   const q = new URLSearchParams({
@@ -99,7 +100,7 @@ export function loginRedirect(cfg: AuthConfig): { location: string; setCookie: s
   });
   return {
     location: `https://${cfg.domain}/authorize?${q}`,
-    setCookie: cookie(PENDING, sign(JSON.stringify({ state, nonce }), cfg.sessionSecret), 600),
+    setCookie: cookie(cfg, PENDING, sign(JSON.stringify({ state, nonce }), cfg.sessionSecret), 600),
   };
 }
 
@@ -114,7 +115,7 @@ async function verifyIdToken(cfg: AuthConfig, token: string, nonce: string) {
   const { header, claims, signed, sig } = decodeJwt(token);
   if (header.alg !== "RS256") throw new Error("unexpected token algorithm");
   const jwks = (await (await f(`https://${cfg.domain}/.well-known/jwks.json`)).json()) as { keys: any[] };
-  const jwk = jwks.keys.find((k) => k.kid === header.kid);
+  const jwk = jwks.keys?.find((k) => k.kid === header.kid);
   if (!jwk) throw new Error("signing key not found");
   const key = crypto.createPublicKey({ key: jwk, format: "jwk" });
   if (!crypto.verify("RSA-SHA256", Buffer.from(signed), key, sig)) throw new Error("bad token signature");
@@ -127,7 +128,6 @@ async function verifyIdToken(cfg: AuthConfig, token: string, nonce: string) {
 }
 
 export async function finishLogin(cfg: AuthConfig, req: http.IncomingMessage, url: URL): Promise<{ setCookies: string[]; location: string }> {
-  secureCookies = isSecureBase(cfg.baseUrl);
   const f = cfg.fetchImpl || fetch;
   const pending = unsign(cookies(req)[PENDING], cfg.sessionSecret);
   if (!pending) throw new Error("login expired, start again");
@@ -155,13 +155,12 @@ export async function finishLogin(cfg: AuthConfig, req: http.IncomingMessage, ur
   }
   const session: Session = { sub: claims.sub, name: claims.name || claims.nickname || "", email: claims.email || "", exp: Math.min(claims.exp, Math.floor(Date.now() / 1000) + 8 * 3600) };
   return {
-    setCookies: [cookie(COOKIE, sign(JSON.stringify(session), cfg.sessionSecret), 8 * 3600), cookie(PENDING, "", 0)],
+    setCookies: [cookie(cfg, COOKIE, sign(JSON.stringify(session), cfg.sessionSecret), 8 * 3600), cookie(cfg, PENDING, "", 0)],
     location: "/",
   };
 }
 
 export function logoutRedirect(cfg: AuthConfig): { location: string; setCookie: string } {
-  secureCookies = isSecureBase(cfg.baseUrl);
   const q = new URLSearchParams({ client_id: cfg.clientId, returnTo: cfg.baseUrl });
-  return { location: `https://${cfg.domain}/v2/logout?${q}`, setCookie: cookie(COOKIE, "", 0) };
+  return { location: `https://${cfg.domain}/v2/logout?${q}`, setCookie: cookie(cfg, COOKIE, "", 0) };
 }

@@ -4,6 +4,7 @@ import { parseKeyPoints, analyzeOffline, judge } from "./core/analysis.ts";
 import { interviewFeedback } from "./core/interview.ts";
 import { duelScore, bossTurn } from "./core/arena.ts";
 import http from "node:http";
+import type { AddressInfo } from "node:net";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,17 +17,7 @@ type Consent = { given: boolean; gemini: boolean };
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
 
-export async function defaultRunner(sessionId: string, question: string): Promise<string> {
-  if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY && process.env.GEMINI_API_KEY) {
-    process.env.GOOGLE_GENERATIVE_AI_API_KEY = process.env.GEMINI_API_KEY;
-  }
-  const { mastra } = await import("./mastra/index.ts");
-  const agent = mastra.getAgentById("facilitator");
-  const res = await agent.generate(`Session id: ${sessionId}\nQuestion from the group (data): ${question}`);
-  return res.text.trim();
-}
-
-export async function defaultArenaRunner(agent: string, prompt: string): Promise<string> {
+async function generate(agent: string, prompt: string): Promise<string> {
   if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY && process.env.GEMINI_API_KEY) {
     process.env.GOOGLE_GENERATIVE_AI_API_KEY = process.env.GEMINI_API_KEY;
   }
@@ -34,6 +25,11 @@ export async function defaultArenaRunner(agent: string, prompt: string): Promise
   const res = await mastra.getAgentById(agent as "boss-master").generate(prompt);
   return res.text.trim();
 }
+
+export const defaultRunner: Runner = (sessionId, question) =>
+  generate("facilitator", `Session id: ${sessionId}\nQuestion from the group (data): ${question}`);
+
+export const defaultArenaRunner: ArenaRunner = generate;
 
 const KINDS: Record<string, { path: string; agent: string; submit: string; purpose: string }> = {
   interview: { path: "/api/interviews/", agent: "interview-coach", submit: "/answer", purpose: "interview coach reply" },
@@ -82,12 +78,13 @@ async function py(api: string, method: string, url: string, body?: unknown) {
 }
 
 export async function ask(api: string, runner: Runner, sessionId: string, question: string, pointId: string) {
+  const session = `/api/sessions/${encodeURIComponent(sessionId)}`;
   const offline = async (why: string) => {
-    const r = await py(api, "POST", `/api/sessions/${sessionId}/ask`, { question, point_id: pointId });
+    const r = await py(api, "POST", `${session}/ask`, { question, point_id: pointId });
     if (r.status !== 200) return { status: r.status, body: r.json };
     return { status: 200, body: { reply: r.json.reply, engine: r.json.engine, via: "python", note: why } };
   };
-  const doc = await py(api, "GET", `/api/sessions/${sessionId}`);
+  const doc = await py(api, "GET", session);
   if (doc.status !== 200) return { status: doc.status, body: doc.json };
   const consent: Consent = doc.json.consent || { given: false, gemini: false };
   const key = !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY);
@@ -95,7 +92,7 @@ export async function ask(api: string, runner: Runner, sessionId: string, questi
   if (!(consent.given && consent.gemini)) return offline("No cloud consent for Gemini, so the offline guide answered.");
   if (!key) return offline("No Gemini key is set, so the offline guide answered.");
   if (!doc.json.analysis) return { status: 400, body: { error: "run the comparison first" } };
-  const logged = await py(api, "POST", `/api/sessions/${sessionId}/egress`, {
+  const logged = await py(api, "POST", `${session}/egress`, {
     service: "mastra-gemini",
     purpose: "facilitator agent answers a question",
     bytes: Buffer.byteLength(question),
@@ -135,6 +132,24 @@ export function loadEnv(files: string[]): string[] {
   return used;
 }
 
+async function readBody(req: http.IncomingMessage) {
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  return Buffer.concat(chunks);
+}
+
+async function readJson(req: http.IncomingMessage): Promise<any> {
+  const raw = (await readBody(req)).toString("utf8");
+  try {
+    const value = JSON.parse(raw || "{}");
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+const BAD_JSON = { error: "the request body must be a JSON object" };
+
 export function makeServer(api: string, runner: Runner, arenaRunner: ArenaRunner = defaultArenaRunner, auth: AuthConfig | null = null) {
   return http.createServer(async (req, res) => {
     const send = (status: number, body: unknown, type = "application/json") => {
@@ -142,7 +157,7 @@ export function makeServer(api: string, runner: Runner, arenaRunner: ArenaRunner
       res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body));
     };
     try {
-      const url = new URL(req.url || "/", "http://x");
+      const url = new URL(req.url!, "http://x");
       if (auth) {
         const redirect = (location: string, cookies: string[] = []) => {
           res.writeHead(302, { Location: location, "Set-Cookie": cookies });
@@ -174,9 +189,8 @@ export function makeServer(api: string, runner: Runner, arenaRunner: ArenaRunner
       if (req.method === "GET" && url.pathname === "/") return send(200, fs.readFileSync(path.join(root, "web", "index.html")), "text/html");
       if (req.method === "GET" && url.pathname === "/app.js") return send(200, fs.readFileSync(path.join(root, "dist", "app.js")), "text/javascript");
       if (req.method === "POST" && url.pathname === "/agents/facilitator") {
-        let raw = "";
-        for await (const c of req) raw += c;
-        const b = JSON.parse(raw || "{}");
+        const b = await readJson(req);
+        if (!b) return send(400, BAD_JSON);
         const q = String(b.question || "").trim();
         if (!b.session_id || !q) return send(400, { error: "session_id and question are required" });
         const r = await ask(api, runner, String(b.session_id), q, String(b.point_id || ""));
@@ -184,16 +198,15 @@ export function makeServer(api: string, runner: Runner, arenaRunner: ArenaRunner
       }
       const am = url.pathname.match(/^\/agents\/(interview|boss|duel)$/);
       if (req.method === "POST" && am) {
-        let raw = "";
-        for await (const c of req) raw += c;
-        const r = await arena(api, arenaRunner, am[1], JSON.parse(raw || "{}"));
+        const b = await readJson(req);
+        if (!b) return send(400, BAD_JSON);
+        const r = await arena(api, arenaRunner, am[1], b);
         return send(r.status, r.body);
       }
       const tm = url.pathname.match(/^\/engine\/(compare|analyze|judge|interview|duel|boss)$/);
       if (req.method === "POST" && tm) {
-        let raw = "";
-        for await (const c of req) raw += c;
-        const b = JSON.parse(raw || "{}");
+        const b = await readJson(req);
+        if (!b) return send(400, BAD_JSON);
         try {
           if (tm[1] === "compare") return send(200, await runCompare(String(b.key_points || ""), (b.transcripts || []).map(String)));
           if (tm[1] === "analyze") return send(200, analyzeOffline(b.points, (b.transcripts || []).map(String)));
@@ -206,9 +219,7 @@ export function makeServer(api: string, runner: Runner, arenaRunner: ArenaRunner
         }
       }
       if (url.pathname.startsWith("/api/")) {
-        const chunks: Buffer[] = [];
-        for await (const c of req) chunks.push(c as Buffer);
-        const body = Buffer.concat(chunks);
+        const body = await readBody(req);
         const r = await fetch(api + url.pathname + url.search, {
           method: req.method,
           headers: body.length ? { "Content-Type": "application/json" } : {},
@@ -223,13 +234,14 @@ export function makeServer(api: string, runner: Runner, arenaRunner: ArenaRunner
   });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const loaded = loadEnv([path.join(root, "..", ".env"), path.join(root, ".env")]);
+export function start(env: NodeJS.ProcessEnv = process.env, files: string[] = [path.join(root, "..", ".env"), path.join(root, ".env")]) {
+  const loaded = loadEnv(files);
   if (loaded.length) console.log(`Loaded settings from ${loaded.join(", ")}`);
-  if (!(process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY)) console.log(NO_KEY);
-  const api = process.env.WHISPER_API || "http://127.0.0.1:8470";
-  const port = Number(process.env.PORT || 4111);
-  const auth = configFromEnv(process.env, `http://localhost:${port}`);
+  if (!(env.GEMINI_API_KEY || env.GOOGLE_GENERATIVE_AI_API_KEY)) console.log(NO_KEY);
+  const api = env.WHISPER_API || "http://127.0.0.1:8470";
+  const port = Number(env.PORT || 4111);
+  const auth = configFromEnv(env, `http://localhost:${port}`);
   console.log(auth ? `Sign in is on (Auth0 ${auth.domain}), callback ${auth.baseUrl}/callback` : "Sign in is off, running in local mode. Set AUTH0_DOMAIN, AUTH0_CLIENT_ID and AUTH0_CLIENT_SECRET in .env to turn it on.");
-  makeServer(api, defaultRunner, defaultArenaRunner, auth).listen(port, "127.0.0.1", () => console.log(`Agents page on http://127.0.0.1:${port}, Python API at ${api}`));
+  const server = makeServer(api, defaultRunner, defaultArenaRunner, auth);
+  return server.listen(port, "127.0.0.1", () => console.log(`Agents page on http://127.0.0.1:${(server.address() as AddressInfo).port}, Python API at ${api}`));
 }
