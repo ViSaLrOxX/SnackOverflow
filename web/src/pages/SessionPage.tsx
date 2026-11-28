@@ -265,6 +265,12 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
           <>
             <div className="handoff">
               <p className="eyebrow">From {handoff.is_ai ? <span className="tag ai">AI participant</span> : handoff.from}</p>
+              {handoff.translated_from && (
+                <p className="muted small">
+                  They explained it in {LANGS.find((l) => l.id === handoff.translated_from)?.label ?? handoff.translated_from}.
+                  You're getting a machine translation into English, so it may not be word-perfect.
+                </p>
+              )}
               {handoff.audio_url ? (
                 <>
                   <MediaAudio src={handoff.audio_url} label="Previous turn" />
@@ -283,7 +289,7 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
                 {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
               </select>
             </label>
-            {lang !== "en" && <p className="muted small">It's translated to English for comparison and flagged for a person to check.</p>}
+            {lang !== "en" && <p className="muted small">It's translated to English for comparison and flagged for a person to check. The next person gets the English translation, not your recording.</p>}
             <SpokenInputForm
               submitLabel="Pass it on "
               placeholder="Explain it in your own words…"

@@ -18,6 +18,7 @@ from ..db import (
 )
 from ..services import knowledge_dna, participants, storage, voice, xp
 from ..wc.judge import parse_key_point
+from ..wc.translate import guess_language
 from ..services.realtime import hub
 from ..services.tutor import tutor_pack
 from .common import actor, get_user, read_input
@@ -142,8 +143,12 @@ async def add_turn(db: AsyncSession, session: ChainSession, *, text: str, displa
                    audio_path: str | None = None, confidence: float | None = None, lang: str = "en") -> Turn:
     previous = knowledge_dna.english(session.turns[-1]) if session.turns else (session.reference_text or "")
     translation, review = None, ""
+    detected = ""
+    if lang == "en" and (guess := guess_language(text)) != "en":
+        lang, detected = guess, f"Detected as {guess} although English was selected."
     if lang != "en":
         translation, review = await knowledge_dna.translate(text, lang)
+        review = " ".join(p for p in (review, detected) if p)
     results, concerns, summary, analysed_by = await knowledge_dna.analyse_text(
         session.topic, session.key_points, previous, translation or text, session.reference_text or "")
     concerns = " ".join(c for c in (review, concerns) if c)
@@ -251,9 +256,13 @@ async def handoff(code: str, db: AsyncSession = Depends(get_db)) -> dict:
         raise HTTPException(409, f"Session is {session.status}")
     if session.turns:
         last = session.turns[-1]
+        # A turn given in another language reaches the next person in English only: the translation,
+        # never the original recording or transcript, so the chain doesn't carry on in that language.
+        translated = bool(last.translation)
         return {"turn_index": len(session.turns), "from": last.display_name, "is_ai": last.is_ai,
-                "audio_url": storage.media_url(last.audio_path), "transcript": last.transcript,
-                "lang": last.lang or "en"}
+                "audio_url": None if translated else storage.media_url(last.audio_path),
+                "transcript": knowledge_dna.english(last), "lang": "en",
+                "translated_from": last.lang if translated else None}
     return {"turn_index": 0, "from": "Lecturer", "is_ai": False,
             "audio_url": storage.media_url(session.reference_audio), "transcript": session.reference_text}
 
