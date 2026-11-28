@@ -1,4 +1,4 @@
-import { NEG, STOP, length, sentences, stem, stems, tokens } from "./text.ts";
+import { length, NEG, sentences, SPACE, stem, stems, STOP, strip, tokens } from "./text.ts";
 
 export type Status = "retained" | "partial" | "omitted" | "distorted";
 
@@ -110,13 +110,15 @@ export function meaningTokens(text: string): Set<string> {
   return new Set(words.filter((w) => !STOPWORDS.has(w) && length(w) >= 3).map(canon));
 }
 
+const WRONG_MARKER = new RegExp(String.raw`\|${SPACE}*wrong${SPACE}*:`, "i");
+
 export function parseKeyPoint(line: string): KeyPoint {
-  const trimmed = line.trim();
-  const marker = /\|\s*wrong\s*:/i.exec(trimmed);
+  const trimmed = strip(line);
+  const marker = WRONG_MARKER.exec(trimmed);
   if (!marker) return { text: trimmed, wrong: [] };
   return {
-    text: trimmed.slice(0, marker.index).trim(),
-    wrong: trimmed.slice(marker.index + marker[0].length).split(",").map((w) => w.trim()).filter(Boolean),
+    text: strip(trimmed.slice(0, marker.index)),
+    wrong: trimmed.slice(marker.index + marker[0].length).split(",").map(strip).filter(Boolean),
   };
 }
 

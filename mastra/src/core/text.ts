@@ -8,6 +8,12 @@ const SUFFIXES = ["ing", "ed", "es", "s", "e", "ly"];
 
 export const length = (word: string) => [...word].length;
 
+export const SPACE = String.raw`[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]`;
+const EDGES = new RegExp(`^${SPACE}+|${SPACE}+$`, "g");
+const SENTENCE_END = new RegExp(`(?<=[.!?])${SPACE}+`);
+
+export const strip = (text: string): string => text.replace(EDGES, "");
+
 export function tokens(text: string): string[] {
   return text.toLowerCase().replace(/['’]/g, "").match(/[\p{L}\p{N}]+/gu) ?? [];
 }
@@ -22,7 +28,7 @@ export function stems(text: string): string[] {
 }
 
 export function sentences(text: string): string[] {
-  return text.trim().split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+  return strip(text).split(SENTENCE_END).map(strip).filter(Boolean);
 }
 
 export function pyRound(value: number, digits = 0): number {
