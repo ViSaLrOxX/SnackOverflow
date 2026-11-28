@@ -3,6 +3,7 @@ import { api } from "../api";
 import { useIdentity } from "../auth";
 import { calibrationLabel, CalibrationNote, Compare, ConfidenceGate } from "../components/Confidence";
 import { QuestionPicker } from "../components/QuestionPicker";
+import { ShareWithModule } from "../components/ShareModule";
 import { UserConsent } from "../components/UserConsent";
 import { Card, ErrorNote, Spinner, useAction } from "../components/ui";
 import { go } from "../hooks/useRoute";
@@ -42,6 +43,7 @@ export function ConfidencePage() {
       </header>
 
       <CheckYourself onAnswered={refresh} />
+      <ShareWithModule />
 
       <Card title="Your topics" aside={report?.overall && <span className="muted small">{report.overall.answers} rated answer(s)</span>}>
         {!report ? (load.error ? <ErrorNote error={load.error} /> : <Spinner />) : report.topics.length === 0 ? (

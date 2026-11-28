@@ -18,7 +18,15 @@ export function ClassPage() {
           <p className="lede">See what your class misunderstands, turn your notes into a practice chain, and follow which ideas keep wandering off. It measures ideas, never people.</p>
         </div>
       </header>
-      {user!.role === "educator" && <LecturerInsights />}
+      {user!.role === "educator" && (
+        <>
+          <LecturerInsights />
+          <Card title="Organisation">
+            <p className="muted">Invite other lecturers and see totals across the modules you each choose to share.</p>
+            <a className="btn" href="#/org">Open organisation</a>
+          </Card>
+        </>
+      )}
       <LectureToChain />
       <ClassDashboard />
     </div>
