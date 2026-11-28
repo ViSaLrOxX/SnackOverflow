@@ -30,6 +30,41 @@ NEGATION_CASES = [
     "Heat pumps produce heat, not move it.",
 ]
 
+EDGE_CASES = [
+    ("A cell has two parts", "A cell has three parts.", ""),
+    ("It has two or three parts", "It has three or four parts.", ""),
+    ("Plants consume carbon dioxide", "Plants do not consume carbon dioxide.", ""),
+    ("Current is conserved, not consumed", "Current is consumed.", ""),
+    ("Current is conserved, not consumed", "Current is not consumed, none of it is conserved.", ""),
+    ("Heat moves, it is not created", "Heat is created and moved.", ""),
+    ("A vaccine does not cure the virus", "The vaccine cures the virus quickly.", ""),
+    ("The load is not zero because current flows", "The load flows because current is zero.", ""),
+    ("It is the", "It is not the one.", ""),
+    ("Neither heat nor work is created", "Neither heat nor work is created here.", ""),
+    ("Heat moves from cold to warm", "Neither heat nor work moves from cold to warm.", ""),
+    ("Heat moves from cold to warm", "Heat does not move from cold to warm.", "Heat does not move on its own."),
+    ("Heat moves from cold to warm", "Heat never moves. Heat moves from cold to warm.", ""),
+    ("Heat moves from cold to warm", "It is not heat that moves from cold places to warm places.", ""),
+    ("Prices rise when demand rises", "Prices fall when demand rises, and supply does not fall.", ""),
+    ("Prices rise when demand rises", "", ""),
+    ("hi", "hi", ""),
+    ("x | wrong: the, ", "the the.", ""),
+    ("Air carries heat | wrong: no heat", "There is no heat.", ""),
+    ("The pump creates movement", "The pump does not create movement, it moves it.", ""),
+    ("Heat is not created, the pump creates movement", "Heat is created.", ""),
+    ("It increases", "It decreases.", ""),
+    ("Heat moves\x85|\x1cwrong\x1c: makes heat\x1c", "Heat moves.\x1cPumps make heat.\x85\ufeff", ""),
+    ("Heat moves", "\ufeffHeat moves \ufeff", ""),
+]
+
+EDGE_ANSWERS = [
+    ("Explain heat", [], "", ""),
+    ("Explain heat", ["heat"], "Why?", "Heat moves.\x1cPumps work.\x85Heat moves."),
+    ("Explain heat", ["pump", "compressor"], "Why?", "Heat moves because of pressure."),
+    ("Explain heat", ["heat"], "Why?", "Heat."),
+    ("Explain heat", ["heat"], "Why?", " ".join(["um heat moves"] * 20)),
+]
+
 
 def sentence(rng, base):
     words = base.split() if base and rng.random() < 0.6 else []
@@ -70,6 +105,11 @@ def main():
         status, evidence, note = heuristics.judge_key_point(kp, text, [], "")
         judged.append({"line": kp, "point": kp, "wrong": [], "text": text, "reference": "",
                        "expected": {"status": status, "evidence": evidence, "note": note}})
+    for line, text, reference in EDGE_CASES:
+        point, wrong = parse_key_point(line)
+        status, evidence, note = heuristics.judge_key_point(point, text, wrong, reference)
+        judged.append({"line": line, "point": point, "wrong": wrong, "text": text, "reference": reference,
+                       "expected": {"status": status, "evidence": evidence, "note": note}})
     questions = [q for items in BANK.values() for q in items]
     answers = []
     for _ in range(250):
@@ -79,6 +119,9 @@ def main():
         follow = q.get("follow_up", "")
         answers.append({"question": q["q"], "keywords": keywords, "followUp": follow, "text": text,
                         "expected": interview_rules.score(q["q"], keywords, follow, text)})
+    for question, keywords, follow, text in EDGE_ANSWERS:
+        answers.append({"question": question, "keywords": keywords, "followUp": follow, "text": text,
+                        "expected": interview_rules.score(question, keywords, follow, text)})
     weights = {"retained": 1.0, "partial": 0.5, "omitted": 0.0, "distorted": 0.0}
     duels = []
     for _ in range(150):
