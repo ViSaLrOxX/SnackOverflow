@@ -15,9 +15,9 @@ export function ArenaPage({ game, id }: { game?: "boss" | "duel"; id?: string })
       <header className="page-head">
         
         <div>
-          <p className="eyebrow">Whisper Arena · Ranger station</p>
+          <p className="eyebrow">Whisper Arena</p>
           <h1>Misconception Detective</h1>
-          <p className="lede">Someone's put up a wrong trail sign. Find the planted error, explain why it's wrong, and point the way. Cases target your own recent gaps.</p>
+          <p className="lede">A statement has an error planted in it. Find the error and explain why it is wrong. Cases target your own recent gaps.</p>
         </div>
       </header>
       <Detective />
@@ -82,7 +82,7 @@ function Detective() {
           ) : (
             <div className={`note ${verdict.found_error && verdict.explained_correctly ? "note-ok" : ""}`}>
               <strong>
-                {verdict.found_error && verdict.explained_correctly ? "Case solved: trail marked "
+                {verdict.found_error && verdict.explained_correctly ? "Case solved: error marked "
                   : verdict.found_error ? "You found it. Now explain why." : "Not quite."}
               </strong>
               <p>{verdict.feedback}</p>
@@ -129,11 +129,11 @@ function Leaderboards() {
   const toggleOptIn = () => run(async () => setUser(await api.updateUser(me.id, { leaderboard_opt_in: !me.leaderboard_opt_in })));
 
   return (
-    <Card title="Camp leaderboards" aside={profile && <span className="muted small">You: {profile.xp} XP · {profile.streak_days}-day streak</span>}>
+    <Card title="Group leaderboards" aside={profile && <span className="muted small">You: {profile.xp} XP · {profile.streak_days}-day streak</span>}>
       <div className="row wrap">
         <div className="seg">
           <button className={scope === "individual" ? "on" : ""} onClick={() => setScope("individual")}>Individual</button>
-          <button className={scope === "group" ? "on" : ""} onClick={() => setScope("group")}>Camps</button>
+          <button className={scope === "group" ? "on" : ""} onClick={() => setScope("group")}>Groups</button>
         </div>
         <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Period">
           <option value={7}>This week</option>
@@ -150,8 +150,8 @@ function Leaderboards() {
           Show me on the individual leaderboard (opt-in; ranks XP for taking part and improving, never mistakes)
         </label>
       )}
-      {scope === "group" && <p className="muted small">Camps are ranked by XP per member, so bigger camps don't win by size.</p>}
-      {!rows ? <Spinner /> : rows.length === 0 ? <p className="muted">No one's on the board yet. Be the first to the summit.</p> : (
+      {scope === "group" && <p className="muted small">Groups are ranked by XP per member, so bigger groups don't win by size.</p>}
+      {!rows ? <Spinner /> : rows.length === 0 ? <p className="muted">No one's on the board yet. Be the first on it.</p> : (
         <ol className="board">
           {rows.map((r, i) => "user_id" in r ? (
             <li key={r.user_id} className={r.user_id === me.id ? "mine" : ""}>

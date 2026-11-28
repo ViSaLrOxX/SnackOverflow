@@ -10,7 +10,7 @@ import { ReadAloud } from "../components/ReadAloud";
 import { SeatsCard } from "../components/Seats";
 import { UploadScan } from "../components/UploadScan";
 import { SpokenInputForm } from "../components/SpokenInputForm";
-import { Flag, Tent } from "../components/Scenery";
+import { BookIcon, CapIcon } from "../components/Academic";
 import { TutorPanel } from "../components/TutorPanel";
 import { Card, ErrorNote, Spinner, statusLabel, useAction, XPToast } from "../components/ui";
 import { rememberSession, useHealth } from "../hooks/useHealth";
@@ -34,6 +34,13 @@ const LANGS: { id: Lang; label: string }[] = [
   { id: "es", label: "Español" },
   { id: "fr", label: "Français" },
   { id: "de", label: "Deutsch" },
+  { id: "zh", label: "中文" },
+  { id: "hi", label: "हिन्दी" },
+  { id: "ar", label: "العربية" },
+  { id: "bn", label: "বাংলা" },
+  { id: "pt", label: "Português" },
+  { id: "ru", label: "Русский" },
+  { id: "ur", label: "اردو" },
 ];
 
 const keyPointLine = (k: KeyPoint) => (k.wrong.length ? `${k.text} | wrong: ${k.wrong.join(", ")}` : k.text);
@@ -80,7 +87,7 @@ export function SessionPage({ code }: { code: string }) {
     <div className="session">
       <header className="session-head">
         <div>
-          <p className="eyebrow">{session.mode === "individual" ? "Solo trek" : session.mode === "seats" ? "Named seats" : "Group hike"} · {session.visibility === "public" ? "Open campsite" : "Private camp"}</p>
+          <p className="eyebrow">{session.mode === "individual" ? "Solo study" : session.mode === "seats" ? "Named seats" : "Group session"} · {session.visibility === "public" ? "Open session" : "Private session"}</p>
           <h1>{session.topic}</h1>
           <div className="row wrap">
             <span className={`status st-${session.status}`}>{statusLabel[session.status]}</span>
@@ -88,13 +95,13 @@ export function SessionPage({ code }: { code: string }) {
               Code <strong>{session.code}</strong>
               <button className="link small" onClick={() => navigator.clipboard?.writeText(session.code)}>Copy</button>
             </span>
-            {session.is_owner && <span className="muted small">You're the guide (lecturer)</span>}
+            {session.is_owner && <span className="muted small">You're the lecturer for this session</span>}
             {session.offline && <span className="tag" title="No cloud services are used for this room">Offline room</span>}
           </div>
         </div>
         {!session.offline && (
           <button className="btn ghost" onClick={() => setShowHost((v) => !v)}>
-            {showHost ? "Hide the" : "Radio the"} camp host
+            {showHost ? "Hide the" : "Ask the"} session host
           </button>
         )}
       </header>
@@ -127,10 +134,10 @@ export function SessionPage({ code }: { code: string }) {
 function ChainProgress({ session, meId }: { session: ChainSession; meId: string }) {
   const slots = Array.from({ length: session.max_turns }, (_, i) => session.turns[i]);
   return (
-    <ol className="chain" aria-label="Trail progress">
+    <ol className="chain" aria-label="Chain progress">
       <li className="link-node lecturer">
-        <span className="node"><Tent size={20} /></span>
-        <span className="small">Guide</span>
+        <span className="node"><BookIcon size={20} /></span>
+        <span className="small">Lecturer</span>
       </li>
       {slots.map((t, i) => (
         <li key={i} className={`link-node ${t ? (t.is_ai ? "ai" : "done") : "empty"} ${t?.user_id === meId ? "mine" : ""}`}>
@@ -138,9 +145,9 @@ function ChainProgress({ session, meId }: { session: ChainSession; meId: string 
           <span className="small">{t ? (t.user_id === meId ? "You" : t.is_ai ? "AI" : t.speaker) : "Open"}</span>
         </li>
       ))}
-      <li className="link-node summit">
-        <span className="node"><Flag /></span>
-        <span className="small">{session.status === "complete" ? "Repaired" : "Summit"}</span>
+      <li className="link-node final">
+        <span className="node"><CapIcon /></span>
+        <span className="small">{session.status === "complete" ? "Repaired" : "Final"}</span>
       </li>
     </ol>
   );
@@ -160,7 +167,7 @@ function Setup({ session, onChange }: { session: ChainSession; onChange: (s: Cha
   }, [savedPoints]);
 
   if (!session.is_owner) {
-    return <Card title="Waiting at the trailhead"><p className="muted">The guide is recording the explanation and marking its key points. Sit tight by the fire: this page updates automatically.</p></Card>;
+    return <Card title="Waiting for the lecturer"><p className="muted">The lecturer is recording the explanation and marking its key points. This page updates automatically.</p></Card>;
   }
 
   const hasReference = !!session.reference_text;
@@ -206,7 +213,7 @@ function Setup({ session, onChange }: { session: ChainSession; onChange: (s: Cha
             {points.length < 8 && <button className="btn ghost" onClick={() => setPoints([...points, ""])}>+ Add key point</button>}
             <button className="btn primary" disabled={busy || !points.some((p) => p.trim())}
               onClick={() => run(async () => onChange(await api.approveKeyPoints(session.code, user!.id, points.map((p) => p.trim()).filter(Boolean))))}>
-              Approve and open the trail
+              Approve and open the chain
             </button>
           </div>
         </Card>
@@ -254,7 +261,7 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
         ) : !handoff ? (
           <>
             {seated && <p><strong>Pass the screen to {seat?.name}.</strong> Everyone else looks away or steps out.</p>}
-            <p>Like a whisper around the campfire, you'll hear <strong>only</strong> the person before you. Listen closely, then pass it down the trail in your own words.</p>
+            <p>You'll hear <strong>only</strong> the person before you. Listen closely, then pass it on in your own words.</p>
             <button className="btn primary" disabled={listen.busy}
               onClick={() => listen.run(async () => setHandoff(await api.handoff(session.code)))}>
               {listen.busy ? "Loading…" : "Hear the previous whisper"}
@@ -282,7 +289,7 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
               )}
               {!handoff.audio_url && handoff.transcript && <ReadAloud text={handoff.transcript} />}
             </div>
-            <h3>Your turn: pass it down the trail</h3>
+            <h3>Your turn: pass it on</h3>
             <label className="inline">
               I'm explaining in
               <select value={lang} onChange={(e) => setLang(e.target.value as Lang)}>
@@ -308,7 +315,7 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
 
       {myTurns.map((t) => <MyTurn key={t.id} turn={t} session={session} />)}
 
-      <Card title="Recruit an AI hiker">
+      <Card title="Add an AI student">
         <p className="muted small">Clearly labelled AI players keep the chain moving. Any deliberate change they make is revealed after the chain ends.</p>
         <div className="row wrap">
           <select value={aiStyle} onChange={(e) => setAiStyle(e.target.value as AIStyle)} aria-label="AI style">
@@ -336,7 +343,7 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
 
       {session.is_owner && seated && session.turns.length > 0 && (
         <button className="link small" onClick={() => setGuideView((v) => !v)}>
-          {guideView ? "Hide the guide view" : "Show the guide view (not while a player is looking)"}
+          {guideView ? "Hide the lecturer view" : "Show the lecturer view (not while a student is looking)"}
         </button>
       )}
       {session.is_owner && session.turns.length > 0 && (!seated || guideView) && <OwnerTurnLog session={session} />}
@@ -363,7 +370,7 @@ function MyTurn({ turn, session }: { turn: Turn; session: ChainSession }) {
   const slipped = turn.changes?.some((c) => c.status === "distorted" || c.status === "omitted");
   return (
     <Card title={`How your turn (${turn.index + 1}) came through`}>
-      {turn.transcript && <p className="quote">“{turn.transcript}”</p>}
+      {turn.transcript && <p className="quote" dir="auto">“{turn.transcript}”</p>}
       {turn.translation && <p className="muted small">Compared as: “{turn.translation}”</p>}
       {turn.transcription_concerns && (
         <p className="note">Possible transcription issue (not counted against you): {turn.transcription_concerns}</p>
@@ -377,13 +384,13 @@ function MyTurn({ turn, session }: { turn: Turn; session: ChainSession }) {
 
 function OwnerTurnLog({ session }: { session: ChainSession }) {
   return (
-    <Card title="Guide view: every turn so far">
+    <Card title="Lecturer view: every turn so far">
       <p className="muted small">Only you can see this while the chain runs.</p>
       <ol className="turn-log">
         {session.turns.map((t) => (
           <li key={t.id}>
             <strong>{t.index + 1}. {t.speaker}</strong> {t.is_ai && <span className="tag ai">AI</span>}
-            {t.transcript && <p className="quote">“{t.transcript}”</p>}
+            {t.transcript && <p className="quote" dir="auto">“{t.transcript}”</p>}
             {t.audio_url && <MediaAudio src={t.audio_url} />}
           </li>
         ))}
@@ -419,7 +426,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
 
   return (
     <>
-      <Card title="Trail log · Knowledge DNA">
+      <Card title="Knowledge DNA">
         {dna ? <DnaGrid dna={dna} /> : dnaAction.error ? <ErrorNote error={dnaAction.error} /> : <Spinner label="Analysing" />}
         {session.reference_text && (
           <details>
@@ -434,7 +441,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
             {session.turns.map((t) => (
               <li key={t.id}>
                 <strong>{t.index + 1}. {t.speaker}</strong> {t.is_ai && <span className="tag ai">AI</span>}
-                {t.transcript && <p className="quote">“{t.transcript}”</p>}
+                {t.transcript && <p className="quote" dir="auto">“{t.transcript}”</p>}
                 {t.translation && <p className="muted small">Compared as: “{t.translation}”</p>}
                 {t.audio_url && <MediaAudio src={t.audio_url} />}
                 {t.transcription_concerns && <p className="muted small">Transcription note: {t.transcription_concerns}</p>}
@@ -472,7 +479,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
             </button>
           </>
         ) : replay.items.length === 0 ? (
-          <p>Every key point made it to the summit. Nothing to replay!</p>
+          <p>Every key point came through intact. Nothing to replay.</p>
         ) : (
           <ol className="replay">
             {replay.items.map((r) => (
@@ -515,7 +522,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
         <ErrorNote error={repairAction.error} />
         {lastRepair && (
           <div className={`note ${lastRepair.success ? "note-ok" : ""}`}>
-            <strong>{lastRepair.success ? "Back on the trail! " : `Score ${Math.round(lastRepair.score * 100)}%. Close, keep going.`}</strong>
+            <strong>{lastRepair.success ? "Back on track. " : `Score ${Math.round(lastRepair.score * 100)}%. Close, keep going.`}</strong>
             <p>{lastRepair.summary}</p>
             {lastRepair.kind === "reverse_whisper" && (
               <p>Your rebuild recovered {lastRepair.recovered} key point(s); the final turn had kept {lastRepair.final_recording_kept}.</p>
@@ -578,14 +585,14 @@ function OwnerTools({ session, onChange }: { session: ChainSession; onChange: ()
   const [confirming, setConfirming] = useState(false);
 
   return (
-    <Card title="Guide tools" className="card-quiet">
+    <Card title="Lecturer tools" className="card-quiet">
       <div className="row wrap">
         {session.status === "active" && session.turns.length > 0 && (
           <button className="btn" disabled={busy} onClick={() => run(async () => {
             await api.finish(session.code, user!.id);
             onChange();
           })}>
-            Call everyone back to camp (end and reveal)
+            End the session and reveal the results
           </button>
         )}
         {!confirming ? (

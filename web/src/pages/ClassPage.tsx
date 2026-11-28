@@ -5,31 +5,78 @@ import { LecturerInsights } from "../components/Insights";
 import { UploadScan } from "../components/UploadScan";
 import { Card, ErrorNote, Spinner, useAction } from "../components/ui";
 import { go } from "../hooks/useRoute";
-import type { Dashboard } from "../types";
+import type { Dashboard, Profile } from "../types";
 
 export function ClassPage() {
   const { user } = useIdentity();
+  const educator = user!.role === "educator";
   return (
     <div className="stack">
       <header className="page-head">
         <div>
-          <p className="eyebrow">Guide's desk</p>
-          <h1>Class tools</h1>
-          <p className="lede">See what your class misunderstands, turn your notes into a practice chain, and follow which ideas keep wandering off. It measures ideas, never people.</p>
+          <p className="eyebrow">{educator ? "Lecturer desk" : "Study desk"}</p>
+          <h1>{educator ? "Class tools" : "Your practice"}</h1>
+          <p className="lede">
+            {educator
+              ? "See what your class misunderstands, turn your notes into a practice chain, and follow which ideas keep changing. It measures ideas, never people."
+              : "See the topics you still need to revisit, and turn your own notes into a practice chain to try with friends or AI players."}
+          </p>
         </div>
       </header>
-      {user!.role === "educator" && (
+      {educator ? (
         <>
           <LecturerInsights />
           <Card title="Organisation">
             <p className="muted">Invite other lecturers and see totals across the modules you each choose to share.</p>
             <a className="btn" href="#/org">Open organisation</a>
           </Card>
+          <LectureToChain />
+          <ClassDashboard />
+        </>
+      ) : (
+        <>
+          <MyProgress />
+          <LectureToChain />
+          <details className="service">
+            <summary className="muted small">Chains you have guided</summary>
+            <ClassDashboard />
+          </details>
         </>
       )}
-      <LectureToChain />
-      <ClassDashboard />
     </div>
+  );
+}
+
+function MyProgress() {
+  const { user } = useIdentity();
+  const [profile, setProfile] = useState<Profile | null>(null);
+
+  useEffect(() => {
+    api.profile(user!.id).then(setProfile).catch(() => undefined);
+  }, [user]);
+
+  return (
+    <Card title="Your progress" aside={<span className="muted small">Only you can see this</span>}>
+      {!profile ? <Spinner /> : (
+        <>
+          <div className="stats">
+            <div><strong>{profile.xp}</strong><span>XP</span></div>
+            <div><strong>{profile.streak_days}</strong><span>day streak</span></div>
+            <div><strong>{profile.badges.length}</strong><span>badges</span></div>
+          </div>
+          {profile.gaps.length === 0 ? (
+            <p className="muted">No topics to revisit yet. Finish a chain and the ideas that drifted show up here.</p>
+          ) : (
+            <ul className="gaps">
+              {profile.gaps.slice(0, 5).map((g, i) => (
+                <li key={i}><span className={`tag s-${g.status}`}>{g.status}</span> <strong>{g.key_point}</strong>
+                  <span className="muted small"> · {g.topic}</span></li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </Card>
   );
 }
 
@@ -83,7 +130,7 @@ function LectureToChain() {
   );
 }
 
-function ClassDashboard() {
+export function ClassDashboard() {
   const { user } = useIdentity();
   const [data, setData] = useState<Dashboard | null>(null);
   const { error, run } = useAction();

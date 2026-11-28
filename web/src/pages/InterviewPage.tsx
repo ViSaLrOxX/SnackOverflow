@@ -68,7 +68,7 @@ export function InterviewPage() {
           
           <div>
             <p className="eyebrow">Whisper Interview · Fireside chat</p>
-            <h1>Practise explaining around the fire</h1>
+            <h1>Practise explaining out loud</h1>
             <p className="lede">Answer out loud. You get feedback on clarity, relevance, reasoning and accuracy. This is formative practice, not a prediction of hiring outcomes.</p>
           </div>
         </header>
@@ -89,7 +89,7 @@ export function InterviewPage() {
                 {TIMERS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
               </select>
             </label>
-            <button className="btn primary" disabled={start.busy}>{start.busy ? <Spinner label="Preparing" /> : "Light the fire: start interview"}</button>
+            <button className="btn primary" disabled={start.busy}>{start.busy ? <Spinner label="Preparing" /> : "Start the interview"}</button>
             <ErrorNote error={start.error} />
           </form>
         </Card>
@@ -101,7 +101,7 @@ export function InterviewPage() {
     const s = interview.summary;
     return (
       <div className="stack">
-        <Card title="Debrief by the fire">
+        <Card title="Debrief">
           {s && (
             <>
               <div className="stats">

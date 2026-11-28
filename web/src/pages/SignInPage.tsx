@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useIdentity } from "../auth";
-import { Campfire, Ridgeline } from "../components/Scenery";
+import { BrandMark } from "../components/Academic";
 import { ErrorNote, useAction } from "../components/ui";
 import type { Role } from "../types";
 
@@ -8,23 +8,21 @@ export function SignInPage() {
   const identity = useIdentity();
   return (
     <div className="signin">
-      <Ridgeline />
       <div className="signin-card card">
-        <Campfire size={110} />
-        <p className="eyebrow">Whisper Chain · Off the grid</p>
-        <h1>Find where understanding gets lost on the trail.</h1>
+        <BrandMark size={44} />
+        <p className="eyebrow">Whisper Chain</p>
+        <h1>Find where an explanation changes as it is passed on.</h1>
         <p className="lede">
-          Like a story passed around the campfire: an explanation travels from learner to learner. See exactly where
-          each idea wandered off the path, then bring it back together.
+          An explanation travels from one student to the next. See exactly where each idea changed, then work together to put it right.
         </p>
         <ol className="how">
-          <li><span><strong>The guide</strong> records a 30-second explanation and marks its key points.</span></li>
-          <li><span><strong>Each hiker</strong> hears only the person before them, then passes it on.</span></li>
-          <li><span><strong>The trail log</strong> (Knowledge DNA) shows where each idea first strayed. Then the group repairs it.</span></li>
+          <li><span><strong>The lecturer</strong> records a 30-second explanation and marks its key points.</span></li>
+          <li><span><strong>Each student</strong> hears only the person before them, then passes it on.</span></li>
+          <li><span><strong>The Knowledge DNA</strong> report shows where each idea first changed. Then the group repairs it.</span></li>
         </ol>
         {identity.provider !== "local" ? (
           <>
-            <button className="btn primary big" onClick={identity.login}>Head to basecamp: sign in or join</button>
+            <button className="btn primary big" onClick={identity.login}>Sign in or join</button>
             <p className="muted small">Secure sign-in with Auth0.</p>
             <ErrorNote error={identity.error} />
           </>
@@ -58,7 +56,7 @@ function DevSignIn() {
         <button type="button" className={role === "student" ? "on" : ""} onClick={() => setRole("student")}>Student</button>
         <button type="button" className={role === "educator" ? "on" : ""} onClick={() => setRole("educator")}>Educator</button>
       </div>
-      <button className="btn primary" disabled={busy || !name.trim()}>Join the camp</button>
+      <button className="btn primary" disabled={busy || !name.trim()}>Join</button>
       <ErrorNote error={error} />
     </form>
   );

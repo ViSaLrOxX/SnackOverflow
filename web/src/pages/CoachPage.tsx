@@ -13,7 +13,7 @@ export function CoachPage({ agent }: { agent?: string }) {
             <span className="muted small">{a.blurb}</span>
           </button>
         ))}
-        <p className="muted small">Your camp guides are Mastra agents. They act as you, using your sign-in, and see only what the backend shows you.</p>
+        <p className="muted small">Your study assistants are Mastra agents. They act as you, using your sign-in, and see only what the backend shows you.</p>
       </nav>
       <AgentChat key={current} agent={current} />
     </div>
