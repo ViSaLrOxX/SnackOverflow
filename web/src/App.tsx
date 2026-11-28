@@ -1,5 +1,5 @@
 import { useIdentity } from "./auth";
-import { PineMark } from "./components/Scenery";
+import { BrandMark } from "./components/Academic";
 import { ErrorNote, Spinner } from "./components/ui";
 import { useRoute } from "./hooks/useRoute";
 import { ArenaPage } from "./pages/ArenaPage";
@@ -21,7 +21,7 @@ export function App() {
   const route = useRoute();
 
   if (identity.status === "loading") {
-    return <div className="center"><Spinner label="Lighting the campfire" /></div>;
+    return <div className="center"><Spinner label="Loading" /></div>;
   }
   if (identity.status === "error") {
     return (
@@ -35,7 +35,7 @@ export function App() {
 
   const user = identity.user;
   const nav: [string, string, string, boolean][] = [
-    ["#/", "", "Basecamp", route.name === "home" || route.name === "session"],
+    ["#/", "", "Home", route.name === "home" || route.name === "session"],
     ["#/arena", "", "Arena", route.name === "arena"],
     ["#/tutor", "", "Tutor", route.name === "tutor"],
     ["#/confidence", "", "Confidence", route.name === "confidence"],
@@ -44,14 +44,14 @@ export function App() {
     ["#/socratic", "", "Lessons", route.name === "socratic"],
     ["#/class", "", "Class", route.name === "class" || route.name === "org"],
     ...(user.role === "educator" ? [["#/insights", "", "Practice insights", route.name === "insights"] as [string, string, string, boolean]] : []),
-    ["#/coach", "", "Guides", route.name === "coach"],
+    ["#/coach", "", "Assistants", route.name === "coach"],
   ];
 
   return (
     <div className="app">
       <header className="topbar">
         <a href="#/" className="brand">
-          <PineMark /> Whisper Chain
+          <BrandMark /> Whisper Chain
         </a>
         <nav>
           {nav.map(([href, , label, on]) => (
@@ -82,7 +82,7 @@ export function App() {
         {route.name === "tutor" && <TutorPage key={route.id ?? ""} id={route.id} />}
         {route.name === "coach" && <CoachPage agent={route.agent} />}
       </main>
-      <footer className="app-footer">Pass it on, trail by trail · Leave no misconception behind</footer>
+      <footer className="app-footer">Whisper Chain · Trace an idea from one student to the next</footer>
     </div>
   );
 }

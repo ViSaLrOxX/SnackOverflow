@@ -294,7 +294,7 @@ export interface DetectiveVerdict {
   xp_awarded: XPAward[];
 }
 
-export type Lang = "en" | "es" | "fr" | "de";
+export type Lang = "en" | "es" | "fr" | "de" | "zh" | "hi" | "ar" | "bn" | "pt" | "ru" | "ur";
 
 export interface FacilitatorTrace {
   brief: string;

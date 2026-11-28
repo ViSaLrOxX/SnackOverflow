@@ -99,7 +99,7 @@ const LOCAL_KEY = "whisper:dev-user";
 
 function ServerOrLocal({ children }: { children: ReactNode }) {
   const health = useHealth();
-  if (health === undefined) return <div className="center"><Spinner label="Lighting the campfire" /></div>;
+  if (health === undefined) return <div className="center"><Spinner label="Loading" /></div>;
   return health?.server_sign_in
     ? <ServerIdentity>{children}</ServerIdentity>
     : <LocalIdentity>{children}</LocalIdentity>;
