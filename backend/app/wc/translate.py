@@ -114,6 +114,15 @@ _MARKERS["es"] |= {"la", "en", "un", "de"}
 _MARKERS["fr"] |= {"la", "en", "un", "de"}
 _ENGLISH = set("the a an and is are was were be been to of in on it this that i you he she we they not with for "
                "have has had do does did very but or my your their its at by from as so can will".split())
+_ROMAN = {
+    "hi": set("hai hain nahi nahin aur ka ki ke ko mein kya yeh woh jagah garam garmi thanda thandi jaati jata jaata "
+              "hota hoti hote kuch bahut lekin ek tha thi thay aap hum tum karta karti karte raha rahi rahe liye wala "
+              "wali ghar paani pani gaya gayi gaye mera meri tera apna apni sab kaise kyun isliye agar bhi sirf wahan "
+              "yahan chalta chalti hota hoga hogi matlab samajh batao bolo".split()),
+    "bn": set("ache achhe nei noy ebong theke hoy hobe kore korbe korte ami tumi apni amra tara shob khub kintu karon "
+              "jodi kothay keno kichu bhalo jonno moto bole chilo gelo eta ota ekta gorom jayga jaiga niye diye dhore "
+              "tai jeta hocche jacche".split()),
+}
 _LETTERS = {"de": "ßäöü", "fr": "àâçèêëîïôùûœ", "es": "ñ¿¡áíóú", "pt": "ãõç"}
 _SUFFIXES = {"de": ("ung", "ungen", "heit", "keit", "schaft", "lich"), "es": ("ción", "mente"), "fr": ("eux", "eau", "aux"), "pt": ("ção", "ções", "dade", "mente")}
 
@@ -142,6 +151,17 @@ def _script_language(text: str) -> str:
     return ""
 
 
+def _romanized(words: list[str], english: int) -> str:
+    best, top = "", 0
+    for lang, markers in _ROMAN.items():
+        hits = sum(w in markers for w in words)
+        if hits > top:
+            best, top = lang, hits
+    if top >= 3 and top >= 0.3 * len(words) and top > 2 * english:
+        return best
+    return ""
+
+
 def guess_language(text: str) -> str:
     """Best guess at the language of a turn, from its script or its common words. Defaults to en when there's no clear sign."""
     scripted = _script_language(text)
@@ -152,6 +172,9 @@ def guess_language(text: str) -> str:
     if not words:
         return "en"
     english = sum(w in _ENGLISH for w in words)
+    romanized = _romanized(words, english)
+    if romanized:
+        return romanized
     plain = re.findall(r"[^\W\d_]+(?:'[^\W\d_]+)?", re.sub(r"(?<=[^.!?]\s)[A-ZÀ-Ý][^\s]*", " ", text))
     lowered_plain = [w.lower() for w in plain]
     scores = {}
