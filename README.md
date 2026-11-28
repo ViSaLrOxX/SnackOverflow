@@ -802,3 +802,9 @@ This build merges two independent implementations of the same two features. The 
 
 - The scripted Socratic lessons now recognise "Heat flows from hot to cold" and an explicit denial such as "It is false that resistors use up current", while wrong ideas such as "Cold flows into the drink" or "False, resistors use up current" are still challenged. Traps can carry an `except` list of phrases that mean the heat-flow idea is being stated correctly.
 - The top bar wraps onto a second row below 1520px wide, and wraps its links onto more rows whenever they would not fit, so every link, including the lecturer ones, stays visible.
+
+## Hardening notes
+
+- Organisation endpoints are for lecturer accounts only, and so are opening and closing a module. Students get 403 on creating or joining an organisation, reading organisation insights and billing, but can still join a module with its code to share their results.
+- Wrong organisation and module codes are throttled in memory: 5 per user and 20 per address in 10 minutes, then 429 with Retry-After. The counters reset on restart and are per server process.
+- Stripe events: a different subscription cannot replace a live one (it is accepted only once the current one has ended), older events by event time are ignored, and ids over 64 characters are refused instead of cut short.

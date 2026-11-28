@@ -20,6 +20,7 @@ cd "$root/backend"
 "$PY" insights_test.py
 "$PY" sharing_test.py
 "$PY" orgs_test.py
+"$PY" hardening_test.py
 cd "$root/web"
 npm run build
 cd "$root/mastra"
