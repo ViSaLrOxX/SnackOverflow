@@ -37,6 +37,7 @@ REPAIRED = 30
 
 def data() -> ClassData:
     result = ClassData(students={f"example:{i}" for i in range(STUDENTS)},
+                       chained={f"example:{i}" for i in range(STUDENTS)},
                        rooms={f"room:{i}" for i in range(STUDENTS // ROOM_SIZE)}, broken=BROKEN, repaired=REPAIRED)
     for concept, start, counted, mistakes in CONCEPTS:
         said = [claim for claim, n in mistakes for _ in range(n)]
