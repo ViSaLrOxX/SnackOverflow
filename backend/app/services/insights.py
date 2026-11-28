@@ -9,9 +9,9 @@ from dataclasses import dataclass, field
 from ..ai.llm import structured
 from ..ai.schemas import TeachingAdvice
 from ..config import settings
-from ..db import ChainSession, Turn
+from ..db import ChainSession, ConfidenceRecord, Turn
 from ..wc import judge
-from . import knowledge_dna
+from . import confidence as calibration, knowledge_dna
 
 FINISHED = ("repair", "complete")
 OTHER = "Another change of meaning"
@@ -32,6 +32,17 @@ class Heard:
     room: str
     claim: str | None = None
     first: bool = False
+    source: str = "chain"
+
+
+@dataclass(frozen=True)
+class Practised:
+    topic: str
+    student: str
+    accuracy: float
+    confidence: int | None
+    source: str
+    trusted: bool
 
 
 @dataclass
@@ -50,28 +61,49 @@ class ClassData:
     broken: int = 0
     repaired: int = 0
     unrepaired_rooms: int = 0
+    practice: list[Practised] = field(default_factory=list)
+    ai: set[str] = field(default_factory=set)
+    chained: set[str] = field(default_factory=set)
 
 
 def _key(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.casefold()))
 
 
-def student_of(session: ChainSession, turn: Turn) -> str | None:
-    if turn.is_ai or turn.user_id == session.owner_id:
+def student_of(session: ChainSession, turn: Turn, include_ai: bool = False) -> str | None:
+    if turn.is_ai:
+        return f"ai:{session.id}:{turn.idx}" if include_ai else None
+    if turn.user_id == session.owner_id:
         return None
     if session.mode == "seats" or not turn.user_id:
         return f"name:{turn.display_name.casefold()}"
     return f"user:{turn.user_id}"
 
 
-def collect(sessions: Iterable[ChainSession]) -> ClassData:
+def add_practice(data: ClassData, records: Iterable[ConfidenceRecord], own_rooms: set[str]) -> None:
+    for r in records:
+        student = f"user:{r.user_id}"
+        trusted = bool(r.bank_id) or r.source == "daily" or (r.source == "boss" and not r.session_id) \
+            or r.session_id in own_rooms
+        data.students.add(student)
+        data.practice.append(Practised(r.topic, student, r.accuracy, r.confidence if r.confidence >= 0 else None,
+                                       r.source, trusted))
+        if trusted:
+            for point, result in zip(r.points or [], r.statuses or []):
+                data.heard.append(Heard(point["text"], student, result["status"], f"practice:{r.id}",
+                                        result.get("claim"), source=r.source))
+
+
+def collect(sessions: Iterable[ChainSession], include_ai: bool = False) -> ClassData:
     data = ClassData()
     for session in sessions:
-        turns = [(t, student_of(session, t)) for t in session.turns]
+        turns = [(t, student_of(session, t, include_ai)) for t in session.turns]
         students = {who for _, who in turns if who}
         if not students:
             continue
+        data.ai |= {who for who in students if who.startswith("ai:")}
         data.students |= students
+        data.chained |= students
         data.rooms.add(session.id)
         material = data.materials.setdefault(
             _key(session.reference_text or session.topic),
@@ -118,7 +150,8 @@ def _concepts(data: ClassData) -> tuple[list[dict], list[dict], int]:
         text = items[-1].concept
         students = {h.student for h in items}
         wrong = {h.student for h in items if h.status == "distorted"}
-        lost = {h.student for h in items if h.status in ("partial", "omitted")} - wrong
+        recovered = {h.student for h in items if h.status == "retained" and h.source != "chain"}
+        lost = {h.student for h in items if h.status in ("partial", "omitted")} - wrong - recovered
         said: dict[str, set[str]] = {}
         for h in items:
             if h.status == "distorted":
@@ -127,7 +160,9 @@ def _concepts(data: ClassData) -> tuple[list[dict], list[dict], int]:
             claims.append({"concept": text, "claim": claim, "students": len(who)})
         named = Counter({claim: len(who) for claim, who in said.items() if claim != OTHER})
         rows.append({
-            "concept": text, "students": len(students), "rooms": len({h.room for h in items}),
+            "concept": text, "students": len(students),
+            "rooms": len({h.room for h in items if h.source == "chain"}),
+            "sources": sorted({h.source for h in items}),
             "misunderstood": percent(len(wrong), len(students)),
             "incomplete": percent(len(lost), len(students)),
             "common_mistake": named.most_common(1)[0][0] if named else None,
@@ -156,9 +191,58 @@ def _materials(data: ClassData, minimum: int) -> list[dict]:
     return rows[:8]
 
 
-def recommend(concepts: list[dict]) -> dict | None:
+def _mean(values: list[float]) -> float:
+    return sum(values) / len(values)
+
+
+def _topics(data: ClassData, minimum: int) -> list[dict]:
+    grouped: dict[str, list[Practised]] = {}
+    for p in data.practice:
+        grouped.setdefault(_key(p.topic), []).append(p)
+    rows = []
+    for items in grouped.values():
+        students: dict[str, list[Practised]] = {}
+        for p in items:
+            students.setdefault(p.student, []).append(p)
+        if len(students) < minimum:
+            continue
+        rated = [[p for p in mine if p.confidence is not None] for mine in students.values()]
+        rated = [mine for mine in rated if mine]
+        enough_rated = len(rated) >= minimum
+        sure_but_wrong = sum(any(calibration.needs_revision(p.confidence, p.accuracy) for p in mine) for mine in rated)
+        rows.append({
+            "topic": items[-1].topic, "students": len(students),
+            "accuracy": int(_mean([_mean([p.accuracy for p in mine]) for mine in students.values()]) + 0.5),
+            "rated_students": len(rated) if enough_rated else None,
+            "confidence": int(_mean([_mean([p.confidence for p in mine]) for mine in rated]) + 0.5)
+            if enough_rated else None,
+            "rated_accuracy": int(_mean([_mean([p.accuracy for p in mine]) for mine in rated]) + 0.5)
+            if enough_rated else None,
+            "confidently_wrong": percent(sure_but_wrong, len(rated)) if enough_rated else None,
+            "sources": sorted({p.source for p in items}), "trusted": any(p.trusted for p in items),
+        })
+    rows.sort(key=lambda r: (-(r["confidently_wrong"] or 0), r["accuracy"], r["topic"].casefold()))
+    return rows[:20]
+
+
+def recommend(concepts: list[dict], topics: list[dict] | None = None) -> dict | None:
+    sure = max((t for t in topics or [] if t["confidently_wrong"]), key=lambda t: t["confidently_wrong"], default=None)
+    note = ""
+    if sure and sure["confidently_wrong"] >= NOTABLE:
+        note = (f"In practice, {sure['confidently_wrong']}% of the students who rated their confidence on "
+                f"“{sure['topic']}” were sure of an answer that missed.")
     if not concepts:
-        return None
+        if not note:
+            return None
+        return {"text": f"Check understanding of “{sure['topic']}” early in the next lecture.", "why": note,
+                "concept": sure["topic"], "by": "rules"}
+    made = _from_concepts(concepts)
+    if note:
+        made["why"] = f"{made['why']} {note}"
+    return made
+
+
+def _from_concepts(concepts: list[dict]) -> dict:
     wrong = concepts[0]
     lost = max(concepts, key=lambda r: r["incomplete"])
     if wrong["misunderstood"] and (wrong["misunderstood"] >= NOTABLE or wrong["misunderstood"] >= lost["incomplete"]):
@@ -169,52 +253,84 @@ def recommend(concepts: list[dict]) -> dict | None:
             text = f"Revisit the distinction between {first} and {sides[1]} during the next lecture."
         else:
             text = f"Revisit “{name}” during the next lecture."
-        why = f"{wrong['misunderstood']}% of the students who heard it correctly changed its meaning."
+        asked = wrong.get("sources", ["chain"]) != ["chain"]
+        why = (f"{wrong['misunderstood']}% of the students assessed on it got its meaning wrong." if asked else
+               f"{wrong['misunderstood']}% of the students who heard it correctly changed its meaning.")
         if wrong["common_mistake"]:
             why += f" Most common mix-up: “{wrong['common_mistake']}”."
         return {"text": text, "why": why, "concept": wrong["concept"], "by": "rules"}
     if lost["incomplete"]:
         return {"text": f"Give “{lost['concept'].rstrip('.')}” more time in the next lecture, "
                         "and ask students to explain why it matters.",
-                "why": f"{lost['incomplete']}% of the students who heard it correctly left it out or only partly "
-                       "explained it.",
+                "why": f"{lost['incomplete']}% of the students assessed on it left it out or only partly explained it.",
                 "concept": lost["concept"], "by": "rules"}
     return {"text": "No concept stands out yet. Keep collecting chains.",
-            "why": "Everyone who heard each idea correctly passed it on intact.", "concept": None, "by": "rules"}
+            "why": "Nobody assessed on these ideas changed or lost them.", "concept": None, "by": "rules"}
 
 
 def summarise(data: ClassData, minimum: int | None = None) -> dict:
     minimum = minimum or settings.insights_min_students
     enough = len(data.students) >= minimum
     result = {"enough": enough, "min_students": minimum, "students": len(data.students), "rooms": len(data.rooms),
-              "misconceptions": None, "repair": None, "concepts": [], "hidden_concepts": 0,
-              "recurring": [], "materials": [], "recommendation": None}
+              "includes_ai": bool(data.ai), "practice_students": None, "misconceptions": None, "repair": None,
+              "concepts": [], "hidden_concepts": 0, "recurring": [], "materials": [], "topics": [],
+              "recommendation": None}
     if not enough:
         return result
     rows, claims, total = _concepts(data)
     visible = [r for r in rows if r["students"] >= minimum]
+    topics = _topics(data, minimum)
+    practising = len({p.student for p in data.practice})
     result.update({
+        "practice_students": practising if practising >= minimum else None,
+        "topics": topics,
         "misconceptions": total,
         "repair": {"broken": data.broken, "repaired": data.repaired,
                    "rate": percent(data.repaired, data.broken) if data.broken else None,
-                   "unrepaired_rooms": data.unrepaired_rooms},
+                   "unrepaired_rooms": data.unrepaired_rooms} if len(data.chained) >= minimum else None,
         "concepts": visible[:20], "hidden_concepts": len(rows) - len(visible),
         "recurring": [c for c in claims if c["students"] >= minimum][:10],
         "materials": _materials(data, minimum),
-        "recommendation": recommend(visible),
+        "recommendation": recommend(visible, topics),
     })
     return result
 
 
-async def advise(summary: dict) -> dict | None:
-    concepts = summary["concepts"][:8]
-    if not concepts:
-        return None
-    facts = [{"concept": c["concept"], "students_assessed": c["students"], "misunderstood_percent": c["misunderstood"],
-              "incomplete_percent": c["incomplete"], "common_mistake": c["common_mistake"]} for c in concepts]
-    made, provider = await structured(
-        "analysis", ADVICE_SYSTEM, f"CLASS RESULTS:\n{json.dumps(facts, ensure_ascii=False)}", TeachingAdvice)
+def advice_facts(summary: dict) -> dict:
+    facts = {"concepts": [
+        {"concept": c["concept"], "students_assessed": c["students"], "misunderstood_percent": c["misunderstood"],
+         "incomplete_percent": c["incomplete"], "common_mistake": c["common_mistake"]}
+        for c in summary["concepts"][:8]]}
+    topics = [
+        {"topic": t["topic"], "students": t["students"], "average_accuracy_percent": t["accuracy"],
+         "average_confidence_percent": t["confidence"], "confidently_wrong_percent": t["confidently_wrong"]}
+        for t in summary.get("topics", []) if t["trusted"]][:8]
+    if topics:
+        facts["practice_topics"] = topics
+    return facts
+
+
+def advice_prompt(facts: dict) -> str:
+    return f"CLASS RESULTS:\n{json.dumps(facts, ensure_ascii=False)}"
+
+
+def unsupported_figures(text: str, facts: dict) -> list[str]:
+    known = {float(value) for rows in facts.values() for row in rows for value in row.values()
+             if isinstance(value, int)}
+    known |= {float(n) for rows in facts.values() for row in rows for value in row.values()
+              if isinstance(value, str) for n in re.findall(r"\d+(?:\.\d+)?", value)}
+    quoted = re.findall(r"(\d+(?:\.\d+)?)\s*(?:%|percent\b|per cent\b)", text, re.IGNORECASE)
+    return [n for n in quoted if float(n) not in known]
+
+
+async def advise(summary: dict) -> tuple[dict | None, str | None]:
+    facts = advice_facts(summary)
+    if not any(facts.values()):
+        return None, None
+    made, provider = await structured("analysis", ADVICE_SYSTEM, advice_prompt(facts), TeachingAdvice)
     if made is None or not made.recommendation.strip():
-        return None
-    return {"text": made.recommendation.strip()[:MAX_ADVICE], "why": made.why.strip()[:MAX_ADVICE],
-            "concept": None, "by": provider or "ai"}
+        return None, None
+    text, why = made.recommendation.strip()[:MAX_ADVICE], made.why.strip()[:MAX_ADVICE]
+    if unsupported_figures(f"{text} {why}", facts):
+        return None, "unsupported"
+    return {"text": text, "why": why, "concept": None, "by": provider or "ai"}, None
