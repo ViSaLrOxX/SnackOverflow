@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Whisper Chain agents</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { font: 17px/1.55 Georgia, "Times New Roman", serif; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; color: #1f1d1a; background: #f4f0e8; }
+h1 { font-size: 1.5rem; border-bottom: 2px solid #1f1d1a; padding-bottom: .4rem; }
+button { font: 600 15px system-ui, sans-serif; padding: .5rem .9rem; margin-right: .5rem; border: 1px solid #1f1d1a; background: #1f1d1a; color: #fbf9f4; border-radius: 2px; cursor: pointer; }
+input, textarea { font: inherit; width: 100%; box-sizing: border-box; padding: .4rem; margin: .3rem 0 .8rem; border: 1px solid #8f887a; background: #fffdf8; border-radius: 0; }
+label.check { display: block; margin: .3rem 0; }
+input[type=checkbox] { width: auto; margin: 0 .4rem 0 0; }
+.out { border-left: 3px solid #7a3b1d; padding: .4rem .8rem; margin-top: 1rem; background: #fbf9f4; }
+.muted { color: #5f5a52; }
+</style>
+</head>
+<body>
+<h1>Facilitator agent</h1>
+<p class="muted">A Mastra agent that reads the compared chain through a tool and answers a question. Without consent for Gemini, or without a key, the offline guide answers instead.</p>
+<button id="sample" type="button">Load the heat pump example</button>
+<span id="session" class="muted">No session yet</span>
+<label class="check"><input id="consent" type="checkbox"> Everyone agrees that the transcripts may go to Gemini through this agent</label>
+<label for="names">Who agreed</label>
+<input id="names" type="text" value="">
+<label for="q">Question</label>
+<textarea id="q" rows="2">Where did the meaning first change?</textarea>
+<button id="ask" type="button">Ask the facilitator</button>
+<div id="out" class="out" aria-live="polite" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>
