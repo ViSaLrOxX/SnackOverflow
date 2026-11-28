@@ -5,7 +5,7 @@ import re
 from ..wc.socratic_lessons import LESSONS
 
 NEGATIONS = ("not", "no", "never", "dont", "doesnt", "cant", "cannot", "isnt", "arent", "wont", "nor", "without",
-             "wouldnt", "couldnt", "shouldnt", "didnt", "hasnt", "havent", "wasnt", "neither")
+             "wouldnt", "couldnt", "shouldnt", "didnt", "hasnt", "havent", "wasnt", "neither", "false", "untrue", "myth")
 UNSURE = ("dont know", "no idea", "not sure", "idk", "unsure", "i guess", "help", "stuck", "confused")
 MAX_ATTEMPTS = 3
 
@@ -85,7 +85,8 @@ def respond(lesson_id: str, step_key: str, attempts: int, reply: str) -> dict:
     unsure = any(phrase in text for phrase in UNSURE)
     if not unsure:
         for trap in step["traps"]:
-            if any(matches(parts, p) for p in trap["match"]):
+            scoped = [c for c in parts if not any(matches([c], e) for e in trap.get("except", ()))]
+            if any(matches(scoped, p) for p in trap["match"]):
                 same = trap["goto"] == step_key
                 tries = attempts + 1 if same else 0
                 if tries >= MAX_ATTEMPTS:
