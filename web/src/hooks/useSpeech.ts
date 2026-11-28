@@ -27,10 +27,12 @@ export function useSpeech(userId: string, onHeard: (text: string) => void) {
   const recognition = useRef<Recognition | null>(null);
   const heard = useRef(onHeard);
   heard.current = onHeard;
+  const turn = useRef(0);
   const canListen = typeof window !== "undefined" && recognitionCtor() !== null;
   const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
 
   const stopSpeaking = useCallback(() => {
+    turn.current++;
     audio.current?.pause();
     audio.current = null;
     if (canSpeak) window.speechSynthesis.cancel();
@@ -55,20 +57,21 @@ export function useSpeech(userId: string, onHeard: (text: string) => void) {
       const text = Array.from(e.results).map((r) => r[0].transcript).join(" ").trim();
       if (text) heard.current(text);
     };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
+    rec.onerror = rec.onend = () => {
+      if (recognition.current === rec) setListening(false);
+    };
     recognition.current = rec;
     setListening(true);
     rec.start();
   }, [stopListening]);
 
-  const speak = useCallback(async (text: string): Promise<void> => {
+  const speak = useCallback(async (text: string): Promise<boolean> => {
     stopSpeaking();
-    let url: string | null = null;
-    try {
-      url = await api.speakSocratic(userId, text);
-    } catch {
-      url = null;
+    const mine = turn.current;
+    const url = await api.speakSocratic(userId, text).catch(() => null);
+    if (mine !== turn.current) {
+      if (url) URL.revokeObjectURL(url);
+      return false;
     }
     if (url) {
       setEngine("elevenlabs");
@@ -76,14 +79,15 @@ export function useSpeech(userId: string, onHeard: (text: string) => void) {
       const el = new Audio(url);
       audio.current = el;
       await new Promise<void>((resolve) => {
-        el.onended = el.onerror = () => resolve();
+        el.onended = el.onerror = el.onpause = () => resolve();
         el.play().catch(() => resolve());
       });
       URL.revokeObjectURL(url);
+      if (mine !== turn.current) return false;
       setSpeaking(false);
-      return;
+      return true;
     }
-    if (!canSpeak) return;
+    if (!canSpeak) return true;
     setEngine("browser");
     setSpeaking(true);
     await new Promise<void>((resolve) => {
@@ -91,10 +95,13 @@ export function useSpeech(userId: string, onHeard: (text: string) => void) {
       utterance.onend = utterance.onerror = () => resolve();
       window.speechSynthesis.speak(utterance);
     });
+    if (mine !== turn.current) return false;
     setSpeaking(false);
+    return true;
   }, [userId, canSpeak, stopSpeaking]);
 
   useEffect(() => () => {
+    turn.current++;
     recognition.current?.stop();
     audio.current?.pause();
     if (canSpeak) window.speechSynthesis.cancel();
