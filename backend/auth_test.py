@@ -90,4 +90,10 @@ with TestClient(app) as c:
     expect(c.delete(f"/api/sessions/{code}", headers=B), 403)
     print("visibility comes from the token: owner sees all, others see hidden turns")
 
+    expect(c.get("/api/dashboard", headers=A, params={"user_id": alice["id"]}), 200)
+    expect(c.get("/api/dashboard", headers=B, params={"user_id": alice["id"]}), 403)
+    expect(c.get("/api/dashboard", headers=carol, params={"user_id": alice["id"]}), 403)
+    expect(c.get("/api/dashboard"), 401)
+    print("the class dashboard is bound to the signed-in user")
+
 print("OK")
