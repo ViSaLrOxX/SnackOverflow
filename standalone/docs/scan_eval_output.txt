@@ -1,0 +1,8 @@
+Easy set, local scan only (no web search)
+  flag cases: 31, missed: 0 (false negative rate 0%)
+  clean cases: 16, wrongly flagged: 0 (false positive rate 0%)
+Hard cases
+  should flag, MISSED: copied text, no notice, not in library, no web search
+  should flag, MISSED: heavily paraphrased known upload
+  should not flag, WRONGLY FLAGGED: a lecture about copyright law
+  should not flag, WRONGLY FLAGGED: own notes quoting a licence line
