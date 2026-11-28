@@ -96,6 +96,10 @@ with TestClient(app) as c:
           and handoffs[2]["transcript"] == "El zxyqw blorp nada aqui para todos.")
     check("untranslatable turn reports its own language", handoffs[2]["lang"] == "es")
     from app.wc.translate import guess_language
+    check("romanized Hindi and Bengali are detected", guess_language("garmi thandi jagah se garam jagah jaati hai") == "hi"
+          and guess_language("gorom jayga theke thanda jayga e jay, ami bhalo kore bujhi") == "bn")
+    check("English that mentions a few of those words stays English",
+          guess_language("The teacher said garam and thanda and jagah are words in a lesson about heat today") == "en")
     check("a single Chinese character is detected", guess_language("热") == "zh" and guess_language("a") == "en"
           and guess_language("ع") == "en")
     wide = c.post("/api/sessions", json={"owner_id": lecturer, "topic": "Heat", "max_turns": 12}).json()["code"]
