@@ -21,7 +21,7 @@ const chain = JSON.parse(fs.readFileSync(new URL("./parity_chain.json", import.m
 
 test("offline chain analysis matches Python", () => {
   for (const c of chain.chains) {
-    const got = JSON.parse(JSON.stringify(analyzeOffline(chain.points, c.transcripts)));
+    const got = JSON.parse(JSON.stringify(analyzeOffline(c.points, c.transcripts)));
     assert.deepEqual(got, c.result);
   }
 });
@@ -40,7 +40,7 @@ import { duelScore, bossTurn } from "../src/core/arena.ts";
 const ar = JSON.parse(fs.readFileSync(new URL("./parity_arena.json", import.meta.url), "utf8"));
 
 test("duel scoring matches Python", () => {
-  for (const c of ar.duel) assert.deepEqual(JSON.parse(JSON.stringify(duelScore(chain.points, c.text))), c.result);
+  for (const c of ar.duel) assert.deepEqual(JSON.parse(JSON.stringify(duelScore(c.points, c.text))), c.result);
 });
 
 test("boss turns match Python", () => {
@@ -58,5 +58,6 @@ test("boss turns match Python", () => {
 const defects = JSON.parse(fs.readFileSync(new URL("./parity_defects.json", import.meta.url), "utf8"));
 
 test("negation, accents and keyword-free points match Python", () => {
+  for (const c of defects) assert.deepEqual(parseKeyPoints(c.line)[0], c.point);
   for (const c of defects) assert.deepEqual(JSON.parse(JSON.stringify(judge(c.point, c.text, c.reference))), c.result);
 });

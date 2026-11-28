@@ -16,7 +16,12 @@ print(len(cases))
 chains = [SAMPLE["transcripts"],
           ["A heat pump moves heat from a cold place to a warm place. It needs electricity.", "It moves heat using electricity.", "It is a heater.", "A heater makes heat."],
           [SAMPLE["transcripts"][0]] * 3]
-out = [{"transcripts": c, "result": analysis.analyze_offline(pts, c)} for c in chains]
+out = [{"points": pts, "transcripts": c, "result": analysis.analyze_offline(pts, c)} for c in chains]
+sixteenth = ["Pumps move heat.", ("zzzz zzzz creates heat " + "q" * 200)[:160]]
+for lines, c in [("Pumps move heat | wrong: creates heat", sixteenth),
+                 ("Pumps move heat", ["Pumps move heat.", "Pumps do not move heat. \U0001F600 Pumps do not move heat."])]:
+    own = analysis.parse_key_points(lines)
+    out.append({"points": own, "transcripts": c, "result": analysis.analyze_offline(own, c)})
 json.dump({"points": pts, "chains": out}, open(__import__("os").path.join(__import__("os").path.dirname(__import__("os").path.abspath(__file__)), "parity_chain.json"), "w"))
 
 import whisperchain.arena as ar
@@ -34,6 +39,8 @@ def walk(o):
             walk(v)
 walk(cands)
 answers = ["", "um basically it moves heat", "A heat pump moves heat from cold to warm using electricity because the compressor does work, which means it is efficient and so on and so forth for many more words to pass forty tokens in total here okay yes.", "Last in first out, you push and pop in order. Hash key index bucket collision array.", "I do not know."]
+answers.append("One two three four five six seven eight nine ten eleven twelve. " * 3 + "One two three four five six seven eight nine ten eleven twelve thirteen.")
+answers.append("Heat moves.\x1cPumps work.\x85Heat moves.")
 iv = []
 for q in pool:
     for a in answers:
@@ -43,7 +50,17 @@ print("interview cases", len(iv))
 
 import copy
 texts = [SAMPLE["transcripts"][0], SAMPLE["transcripts"][2], "nothing relevant here at all", ""]
-duel = [{"text": t, "result": (lambda judged: {"rows": judged, "score": round(sum({"survived": 1.0, "weakened": 0.5}.get(j["status"], 0.0) for j in judged) / len(judged), 2)})([dict(analysis.judge(p, t), id=p["id"], text=p["text"]) for p in pts])} for t in texts]
+words = "alpha bravo carbon delta ember falcon granite harbor".split()
+eight = analysis.parse_key_points("\n".join(words))
+
+
+def duel_case(points, text):
+    judged = [dict(analysis.judge(p, text), id=p["id"], text=p["text"]) for p in points]
+    score = round(sum({"survived": 1.0, "weakened": 0.5}.get(j["status"], 0.0) for j in judged) / len(judged), 2)
+    return {"points": points, "text": text, "result": {"rows": judged, "score": score}}
+
+
+duel = [duel_case(pts, t) for t in texts] + [duel_case(eight, " ".join(words[:n])) for n in (1, 3, 5)]
 boss = []
 for hp0 in (100, 90):
     d = {"points": pts, "cleared": [], "hp": hp0, "max_hp": hp0}
@@ -75,8 +92,14 @@ defect_cases = [
     ("The pump moves heat", "The pump never moves heat", ""),
     ("The pump moves heat", "It does not move heat but the pump moves heat", ""),
 ]
+defect_cases += [(" ".join("alpha bravo carbon delta ember falcon granite harbor".split()), " ".join("alpha bravo carbon delta ember".split()[:n]), "") for n in (1, 5)]
+defect_cases.append(("\U0001D41A\U0001D41Bs move", "\U0001D41A\U0001D41B moves", ""))
+defect_cases += [
+    ("Pumps move heat\x85now | wrong: makes heat\x1c", "Pumps\x85make heat. \ufeffPumps move heat\x1cnow.", ""),
+    ("\ufb01re \U0001D41A\U0001D41Bs warm", "\ufb01re warm", ""),
+]
 dj = []
 for kp, text, ref in defect_cases:
     pt = analysis.parse_key_points(kp)[0]
-    dj.append({"point": pt, "text": text, "reference": ref, "result": analysis.judge(pt, text, ref)})
+    dj.append({"line": kp, "point": pt, "text": text, "reference": ref, "result": analysis.judge(pt, text, ref)})
 json.dump(dj, open(__import__("os").path.join(__import__("os").path.dirname(__import__("os").path.abspath(__file__)), "parity_defects.json"), "w"))
