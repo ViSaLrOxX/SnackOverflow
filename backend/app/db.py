@@ -6,7 +6,9 @@ import string
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, inspect, text
+from sqlalchemy import (
+    JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, inspect, text,
+)
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -245,7 +247,50 @@ class ConfidenceRecord(Base):
     ref_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     session_id: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
     offline: Mapped[bool] = mapped_column(Boolean, default=False)
+    course_id: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
+    statuses: Mapped[list | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now, index=True)
+
+
+class Course(Base):
+    __tablename__ = "courses"
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    join_code: Mapped[str] = mapped_column(String(12), unique=True, index=True)
+    org_id: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
+
+
+class CourseMember(Base):
+    __tablename__ = "course_members"
+    __table_args__ = (UniqueConstraint("course_id", "user_id"),)
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    course_id: Mapped[str] = mapped_column(String(16), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    current: Mapped[bool] = mapped_column(Boolean, default=True)
+    joined_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
+
+
+class Organisation(Base):
+    __tablename__ = "organisations"
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120))
+    invite_code: Mapped[str] = mapped_column(String(12), unique=True, index=True)
+    stripe_customer_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    stripe_subscription_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    subscription_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    billing_event_at: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
+
+
+class OrgMember(Base):
+    __tablename__ = "org_members"
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    org_id: Mapped[str] = mapped_column(String(16), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), unique=True, index=True)
+    role: Mapped[str] = mapped_column(String(12), default="lecturer")
+    joined_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
 
 
 class Practice(Base):
@@ -301,6 +346,7 @@ ADDED_COLUMNS = {
     "concept_changes": {"auto_status": "VARCHAR(16)", "verdict_reason": "TEXT"},
     "interviews": {"offline": "BOOLEAN NOT NULL DEFAULT FALSE"},
     "challenges": {"offline": "BOOLEAN NOT NULL DEFAULT FALSE"},
+    "confidence_records": {"course_id": "VARCHAR(16)", "statuses": "JSON"},
 }
 
 
@@ -312,6 +358,7 @@ def _add_missing_columns(conn) -> None:
             if name not in existing:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}"))
     conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_auth_sub ON users (auth_sub)"))
+    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_confidence_records_course_id ON confidence_records (course_id)"))
 
 
 HYPERTABLES = ("egress_log", "xp_events")

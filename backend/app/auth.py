@@ -14,7 +14,7 @@ from .config import settings
 
 _claims: contextvars.ContextVar[dict | None] = contextvars.ContextVar("auth_claims", default=None)
 
-PUBLIC_PATHS = {"/api/health"}
+PUBLIC_PATHS = {"/api/health", "/api/billing/webhook"}
 
 
 class AuthError(Exception):

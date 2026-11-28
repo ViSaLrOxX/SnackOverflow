@@ -13,8 +13,8 @@ from .ai.llm import available_providers
 from .auth import AuthMiddleware
 from .config import settings
 from .db import SessionLocal, backend_name, init_db
-from .routers import (arena, calibration, consent, extras, games, insight, insights, interviews, learning, sessions,
-                      socratic, users)
+from .routers import (arena, calibration, consent, extras, games, insight, insights, interviews, learning, modules,
+                      orgs, sessions, socratic, users)
 from .routers.common import actor
 from .services import storage, voice
 from .wc import uploadscan
@@ -50,6 +50,8 @@ app.include_router(socratic.router)
 app.include_router(consent.router)
 app.include_router(learning.router)
 app.include_router(insights.router)
+app.include_router(modules.router)
+app.include_router(orgs.router)
 app.include_router(websession.router)
 
 

@@ -109,6 +109,9 @@ class Settings:
     base_url: str = _env("WHISPER_BASE_URL", "http://localhost:5173").rstrip("/")
     require_cloud_consent: bool = _env("REQUIRE_CLOUD_CONSENT", "").lower() in ("1", "true", "yes")
     insights_min_students: int = _at_least(_env("INSIGHTS_MIN_STUDENTS"), 3)
+    stripe_secret_key: str = _env("STRIPE_SECRET_KEY")
+    stripe_price_id: str = _env("STRIPE_PRICE_ID")
+    stripe_webhook_secret: str = _env("STRIPE_WEBHOOK_SECRET")
 
     elevenlabs_api_key: str = _env("ELEVENLABS_API_KEY")
     elevenlabs_agent_id: str = _env("ELEVENLABS_AGENT_ID")
