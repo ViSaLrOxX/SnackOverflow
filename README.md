@@ -16,7 +16,7 @@ Three parts, one terminal each. Start them in this order: **backend, then Mastra
 | Part | Folder | Address | What it does |
 |---|---|---|---|
 | Backend (Python, FastAPI) | `backend/` | http://localhost:8000 | Sessions, scoring, Knowledge DNA, recordings, games, XP |
-| Agent server (Mastra) | `mastra/` | http://localhost:4111 | The chat agents (camp host, tutor, interviewer, ranger) |
+| Agent server (Mastra) | `mastra/` | http://localhost:4111 | The chat agents (session host, tutor, interviewer, case coach) |
 | Web app (React, Vite) | `web/` | http://localhost:5173 | The website you open in the browser |
 
 You need:
@@ -61,9 +61,11 @@ In a second terminal:
 ```powershell
 cd mastra
 npm install
-copy .env.example .env        # macOS/Linux: cp .env.example .env
-npm run dev                   # Studio: http://localhost:4111   API: http://localhost:4111/api
+copy .env.example .env
+npm run dev
 ```
+
+On macOS or Linux use `cp` instead of `copy`. Mastra Studio runs at http://localhost:4111 and the API at http://localhost:4111/api.
 
 Before `npm run dev`, open `mastra/.env` and set a model for the chat agents (`provider/model`), for example:
 ```
@@ -80,9 +82,11 @@ In a third terminal:
 ```powershell
 cd web
 npm install
-copy .env.example .env.local  # macOS/Linux: cp .env.example .env.local
-npm run dev                   # proxies /api and /ws to the backend on :8000
+copy .env.example .env.local
+npm run dev
 ```
+
+On macOS or Linux use `cp` instead of `copy`. The dev server proxies /api and /ws to the backend on port 8000.
 
 Open **http://localhost:5173**. With the Auth0 values in `.env.local` left empty, the app runs in dev mode:
 you sign in with just a name. Recording needs a browser microphone; anywhere other than localhost it also
@@ -91,12 +95,12 @@ needs HTTPS.
 ## Trying it
 
 1. Sign in. For a quick look, press **Load the sample chain**: a finished heat pump chain with synthetic voices.
-2. Or use **Pitch a new chain**. You're the guide (lecturer). Tick **Offline room** to keep it off cloud services.
+2. Or use **Set up a new chain**. You're the lecturer. Tick **Offline room** to keep it off cloud services.
 3. Record or type a short explanation (or load it from a file), then approve the key points. To catch a specific
    misconception, write a point as `A heat pump moves heat | wrong: creates heat`.
 4. Open the same session code in a second browser, or a private window, as another person to take a turn.
-   Or press **Add AI turn** to fill the slots with AI hikers.
-5. When the chain finishes you get the **Trail log (Knowledge DNA)**, the replay and the repair step. Question
+   Or press **Add AI turn** to fill the slots with AI students.
+5. When the chain finishes you get the **Knowledge DNA** report, the replay and the repair step. Question
    any finding, record a group verdict, summon a boss from the lost ideas, or download the report.
 6. Also try **Arena** (detective, daily challenge, boss battle, duel), **Interview**, **Class** and **Guides**.
 7. **Confidence:** pick a question under **Check yourself**, rate how sure you are, then answer. A confident miss
@@ -482,9 +486,9 @@ If the preferred provider has no key or fails, the next configured one is tried,
 Set the model variables to models your keys can use, and check a key with one tiny call:
 
 ```bash
-python -m app.check gemini     # or openai, anthropic, groq, mistral, openrouter, cloudflare, cohere, elevenlabs
-python -m app.check recommendation   # the AI teaching recommendation, on the made-up example class
-python -m app.check billing          # reads your Stripe price, charges nothing
+python -m app.check gemini
+python -m app.check recommendation
+python -m app.check billing
 ```
 
 Live status of these integrations: in earlier Whisper Chain testing Gemini, Groq, Cohere and OpenRouter
@@ -512,7 +516,7 @@ Images are only checked for not-safe-for-work content if you install the optiona
 
 ```bash
 pip install onnxruntime numpy pillow
-python -m app.wc.fetch_nsfw          # saved to backend/models/
+python -m app.wc.fetch_nsfw
 ```
 
 Its limits: on a small set of author-written cases the local checks flagged all 31 that should be flagged and
@@ -541,7 +545,7 @@ legal clearance.
 | Signed-in user (Auth0) | `POST /api/me {name?, role?}`: gets or creates the user for the token |
 | Leave or enter pressure mode | `PATCH /api/interviews/{id} {user_id, pressure}` |
 | Sample chain / notes to chain | `POST /api/sample {user_id}`, `POST /api/lecture {user_id, title, notes, students, points}` |
-| Turn in another language | add `lang=es|fr|de` to the turn form |
+| Turn in another language | add `lang=` to the turn form: `en es fr de zh hi ar bn pt ru ur` |
 | Group verdict | `PUT /api/sessions/{code}/verdicts {user_id, turn_id, key_point_id, status, reason}` (`status: null` undoes) |
 | Ask about a finding | `POST /api/sessions/{code}/ask {user_id, key_point_id, question}` |
 | Report and data log | `GET /api/sessions/{code}/report?user_id=`, `/data-log` |
@@ -808,3 +812,12 @@ This build merges two independent implementations of the same two features. The 
 - Organisation endpoints are for lecturer accounts only, and so are opening and closing a module. Students get 403 on creating or joining an organisation, reading organisation insights and billing, but can still join a module with its code to share their results.
 - Wrong organisation and module codes are throttled in memory: 5 per user and 20 per address in 10 minutes, then 429 with Retry-After. The counters reset on restart and are per server process.
 - Stripe events: a different subscription cannot replace a live one (it is accepted only once the current one has ended), older events by event time are ignored, and ids over 64 characters are refused instead of cut short.
+
+## Role dashboards
+
+Lecturers and students no longer share a landing page. A lecturer's dashboard is the lecturer desk: finished chains, the turn where ideas usually drift, how many ideas are drifting, the new-chain form, the notes-to-chain shortcut, the class dashboard and links to class tools, practice insights and the organisation. A student's dashboard has their XP, streak and topics to revisit, the join box, quick links to the quiz, confidence check, lessons and tutor, and the new-chain form tucked behind a fold. The Class page follows the same split: lecturers get insights, organisation and the class dashboard, students get their own progress and the notes-to-chain tool, with the chains they have guided behind a fold.
+
+## Languages
+
+A turn can be given in English, Spanish, French, German, Mandarin Chinese, Hindi, Standard Arabic, Bengali, Portuguese, Russian or Urdu. Pick the language on the session page, or leave English selected and the app detects it: non-Latin scripts are recognised by their characters, Latin-script languages by their common words, and an English sentence with a name or a foreign word in it stays English. The turn is translated to English for scoring and flagged for a person to check, and the next person gets the English translation. With no AI key a small built-in glossary does the translation, keeps words it does not know, and keeps the original wording when it knows fewer than half. Arabic and Urdu text is displayed right to left. `language_test.py` covers detection, translation, the turn form and the handoff. If the picker names one language but the text is clearly another, the turn is recorded in the detected language with a note, and English text under a non-English picker is kept as English and not translated. Romanized Hindi, Urdu and Bengali are not detected automatically, because their words overlap too much with English to guess safely, so pick the language for those. A single Chinese character is recognised. When a turn cannot be translated, the hand-off returns the original wording with the turn's own language so speech is not read in an English voice.
+
