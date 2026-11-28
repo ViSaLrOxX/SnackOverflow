@@ -68,7 +68,7 @@ def _back(fragment: str) -> str:
 
 
 def _failed(reason: str, status: int = 401) -> HTMLResponse:
-    safe = "".join(c for c in reason if c.isalnum() or c in " .,-_'")[:200]
+    safe = "".join(c for c in reason if c.isalnum() or c in " .,-_'()")[:200]
     return HTMLResponse(f'<p>Sign in failed: {safe}.</p><p><a href="/auth/login">Try again</a></p>', status)
 
 

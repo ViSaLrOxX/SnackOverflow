@@ -66,7 +66,6 @@ async def health() -> dict:
         "speech_to_text": settings.stt_enabled,
         "voiced_replay": settings.tts_enabled,
         "voice_tutor": settings.voice_agent_enabled,
-        "socratic_voice": settings.tts_enabled,
         "youtube": bool(settings.youtube_api_key) and not settings.offline_only,
         "paraphrase_check": settings.paraphrase_enabled,
         "nsfw_check": uploadscan.nsfw_available()[0],
