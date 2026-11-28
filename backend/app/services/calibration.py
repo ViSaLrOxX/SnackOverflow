@@ -14,6 +14,13 @@ WEAK = 50
 LESSON_FOR_TOPIC = {"Thermodynamics": "thermo", "Electronics": "resistor", "Mechanics": "inertia"}
 
 
+def latest_per_question(rows, question_index: int = 3):
+    latest = {}
+    for row in rows:
+        latest[row[question_index]] = row
+    return list(latest.values())
+
+
 def classify(confidence: float, accuracy: float) -> dict:
     gap = round(confidence - accuracy)
     if confidence >= CONFIDENT and accuracy <= WEAK:
@@ -55,10 +62,10 @@ async def report(db: AsyncSession, user_id: str) -> dict:
         .where(CalibrationAnswer.user_id == user_id)
         .order_by(CalibrationAnswer.created_at))).all()
     grouped: dict[str, list[tuple[int, bool, str]]] = {}
-    for topic, confidence, correct, question_id in rows:
+    for topic, confidence, correct, question_id in latest_per_question(rows):
         grouped.setdefault(topic, []).append((confidence, bool(correct), question_id))
     topics = [summarise(t, grouped[t]) for t in bank.TOPICS if t in grouped]
-    return {"topics": topics, "answered": len(rows)}
+    return {"topics": topics, "answered": sum(len(v) for v in grouped.values())}
 
 
 def example() -> list[dict]:

@@ -4,7 +4,8 @@ import re
 
 from ..wc.socratic_lessons import LESSONS
 
-NEGATIONS = ("not", "no", "never", "dont", "doesnt", "cant", "cannot", "isnt", "arent", "wont", "nor", "without")
+NEGATIONS = ("not", "no", "never", "dont", "doesnt", "cant", "cannot", "isnt", "arent", "wont", "nor", "without",
+             "wouldnt", "couldnt", "shouldnt", "didnt", "hasnt", "havent", "wasnt", "neither")
 UNSURE = ("dont know", "no idea", "not sure", "idk", "unsure", "i guess", "help", "stuck", "confused")
 MAX_ATTEMPTS = 3
 
@@ -14,22 +15,40 @@ def normalise(text: str) -> str:
     return re.sub(r"[^a-z0-9 ]+", " ", text).strip()
 
 
-def _find(text: str, pattern: str) -> list[int]:
-    return [m.start() for m in re.finditer(re.escape(pattern), text)]
+SELF_NEGATING = set(NEGATIONS)
+CLAUSE_BREAK = re.compile(r"[,;.!?\n]| but | so | because | although | whereas ")
 
 
-def _negated(text: str, start: int) -> bool:
-    before = text[max(0, start - 24):start].split()
-    return any(word in NEGATIONS for word in before[-3:])
+def clauses(text: str) -> list[str]:
+    return [c for c in (normalise(part) for part in CLAUSE_BREAK.split(text.lower())) if c]
 
 
-def matches(text: str, pattern: str | tuple, ignore_negation: bool = True) -> bool:
-    if isinstance(pattern, tuple):
-        return all(matches(text, p, ignore_negation) for p in pattern)
-    hits = _find(text, pattern)
-    if ignore_negation:
-        return bool(hits)
-    return any(not _negated(text, h) for h in hits)
+def _negated(clause: str, end: int, whole: bool) -> bool:
+    scope = clause if whole else clause[:end]
+    return any(word in NEGATIONS for word in scope.split())
+
+
+def polarity(parts: list[str], pattern: str | tuple, whole: bool = False) -> str | None:
+    needed = pattern if isinstance(pattern, tuple) else (pattern,)
+    seen = None
+    for clause in parts:
+        starts = []
+        for item in needed:
+            hit = clause.find(item)
+            if hit < 0:
+                break
+            starts.append((hit, item))
+        else:
+            first = max(h for h, _ in starts)
+            self_negating = any(set(item.split()) & SELF_NEGATING for _, item in starts)
+            if self_negating or not _negated(clause, first, whole):
+                return "pos"
+            seen = "neg"
+    return seen
+
+
+def matches(parts: list[str], pattern: str | tuple, whole: bool = False) -> bool:
+    return polarity(parts, pattern, whole) == "pos"
 
 
 def lesson_list() -> list[dict]:
@@ -57,20 +76,28 @@ def respond(lesson_id: str, step_key: str, attempts: int, reply: str) -> dict:
     if not text:
         return {"tutor": f"Take a guess, even a rough one. {step['ask']}", "step": step_key,
                 "attempts": attempts, "done": False}
+    parts = clauses(reply)
 
-    if any(matches(text, p) for p in step["good"]):
+    def good() -> dict:
         message, key, done = _move(lesson, step, step["good_reply"])
         return {"tutor": message, "step": key, "attempts": 0, "done": done}
 
     unsure = any(phrase in text for phrase in UNSURE)
     if not unsure:
         for trap in step["traps"]:
-            if any(matches(text, p, ignore_negation=False) for p in trap["match"]):
+            if any(matches(parts, p) for p in trap["match"]):
                 same = trap["goto"] == step_key
                 tries = attempts + 1 if same else 0
                 if tries >= MAX_ATTEMPTS:
                     break
                 return {"tutor": trap["reply"], "step": trap["goto"], "attempts": tries, "done": False}
+
+    if any(matches(parts, p, whole=True) for p in step["good"]):
+        return good()
+
+    if not unsure and step.get("denial_ok") and any(
+            polarity(parts, p) == "neg" for trap in step["traps"] for p in trap["match"]):
+        return good()
 
     tries = attempts + 1
     if tries >= MAX_ATTEMPTS:

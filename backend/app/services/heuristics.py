@@ -295,12 +295,26 @@ def split_key_points(reference: str) -> list[str]:
     return [p.strip().rstrip(".") for p in parts if len(p.split()) >= 3][:6] or [reference.strip()]
 
 
+def _inflect(word: str, verb: str) -> str:
+    if not verb.endswith("s"):
+        return verb
+    if word.endswith("ed"):
+        return f"{verb[:-1]}d"
+    if word.endswith("ing"):
+        return f"{verb[:-2]}ing"
+    return verb if word.endswith("s") else verb[:-1]
+
+
 def plant_error(text: str) -> tuple[str, str]:
-    for word in re.findall(r"[A-Za-z]+", text):
+    for found in re.finditer(r"[A-Za-z]+", text):
+        word = found.group()
+        if word.lower().startswith("pump") and re.search(r"\bheat[-\s]?$", text[:found.start()], re.IGNORECASE):
+            continue
         canon = CANON.get(word.lower(), _stem(word.lower()))
         if canon in _PLANT:
-            replacement = _PLANT[canon]
-            return re.sub(rf"\b{word}\b", replacement, text, count=1), f'"{word}" was changed to "{replacement}".'
+            replacement = _inflect(word.lower(), _PLANT[canon])
+            planted = f"{text[:found.start()]}{replacement}{text[found.end():]}"
+            return planted, f'"{word}" was changed to "{replacement}".'
     return f"{text.rstrip('.')} in every situation.", "An absolute claim was added."
 
 
