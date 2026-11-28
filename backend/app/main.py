@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
+import httpx
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+
+from . import datalog, facilitator, websession
+from .ai.llm import available_providers
+from .auth import AuthMiddleware
+from .config import settings
+from .db import backend_name, init_db
+from .routers import arena, consent, extras, games, interviews, sessions, users
+from .services import storage, voice
+from .wc import uploadscan
+
+logging.basicConfig(level=logging.INFO)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    await init_db()
+    await datalog.load_consents()
+    settings.storage_dir.mkdir(parents=True, exist_ok=True)
+    yield
+
+
+app = FastAPI(title="Whisper Chain API", lifespan=lifespan)
+
+app.add_middleware(datalog.MarkAgentRequests)
+app.add_middleware(AuthMiddleware)
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
+
+app.include_router(users.me_router)
+app.include_router(users.router)
+app.include_router(sessions.router)
+app.include_router(sessions.ws_router)
+app.include_router(interviews.router)
+app.include_router(arena.router)
+app.include_router(extras.router)
+app.include_router(games.router)
+app.include_router(consent.router)
+app.include_router(websession.router)
+
+
+@app.get("/api/health", tags=["system"])
+async def health() -> dict:
+    return {
+        "ok": True,
+        "auth": "auth0" if settings.auth_enabled else "off",
+        "ai_providers": available_providers(),
+        "analysis_provider": settings.analysis_provider,
+        "interview_provider": settings.interview_provider,
+        "speech_to_text": settings.stt_enabled,
+        "voiced_replay": settings.tts_enabled,
+        "voice_tutor": settings.voice_agent_enabled,
+        "youtube": bool(settings.youtube_api_key) and not settings.offline_only,
+        "paraphrase_check": settings.paraphrase_enabled,
+        "nsfw_check": uploadscan.nsfw_available()[0],
+        "offline_only": settings.offline_only,
+        "database": backend_name(),
+        "server_sign_in": settings.server_sign_in,
+        "facilitator": facilitator.available(),
+        "cloud_consent_required": settings.require_cloud_consent,
+    }
+
+
+@app.get("/api/media/{rel_path:path}", tags=["system"])
+async def media(rel_path: str) -> FileResponse:
+    path = storage.resolve(rel_path)
+    if path is None:
+        raise HTTPException(404, "Not found")
+    return FileResponse(path)
+
+
+@app.get("/api/tutor/signed-url", tags=["tutor"])
+async def tutor_signed_url() -> dict:
+    if settings.offline_only:
+        raise HTTPException(503, "Offline only mode is on")
+    if not datalog.cloud_allowed("elevenlabs"):
+        raise HTTPException(403, "Cloud consent is required before the voice tutor can connect")
+    try:
+        return {"signed_url": await voice.agent_signed_url()}
+    except voice.VoiceUnavailable as e:
+        raise HTTPException(503, str(e)) from e
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"ElevenLabs error: {e}") from e
