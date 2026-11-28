@@ -90,11 +90,13 @@ def verify(payload: bytes, header: str, secret: str, at: float | None = None) ->
 def _text(value) -> str | None:
     if isinstance(value, dict):
         value = value.get("id")
-    return value[:64] if isinstance(value, str) and value else None
+    return value if isinstance(value, str) and 0 < len(value) <= 64 else None
 
 
 def apply(org: Organisation, kind: str, item: dict, created: int) -> bool:
     customer = _text(item.get("customer"))
+    if item.get("customer") and customer is None:
+        return False
     if kind.startswith("checkout.session."):
         if item.get("mode") != "subscription" or item.get("payment_status") not in ("paid", "no_payment_required"):
             return False
@@ -105,7 +107,7 @@ def apply(org: Organisation, kind: str, item: dict, created: int) -> bool:
     if not subscription or not status:
         return False
     current = subscription == org.stripe_subscription_id
-    if not current and org.stripe_subscription_id and status not in PAID:
+    if not current and org.stripe_subscription_id and org.subscription_status not in ENDED:
         return False
     if created < (org.billing_event_at or 0):
         return False
