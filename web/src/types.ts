@@ -134,6 +134,7 @@ export interface Handoff {
   audio_url: string | null;
   transcript: string | null;
   lang?: Lang;
+  translated_from?: Lang | null;
 }
 
 export interface DnaCell {
