@@ -3,7 +3,7 @@ import type {
   Boss, ConceptStatus, ConsentState, FacilitatorTrace, DailyCase, DailyVerdict, Dashboard, DataLogEntry, Duel, Lang, ScanResult,
   AIStyle, ChainSession, DetectiveCase, DetectiveVerdict, Dna, Handoff, Health, Interview, InterviewFeedback,
   InterviewMode, LeaderRow, Profile, PublicSession, RepairResult, ReplayItem, Role, SpokenInput, Turn,
-  TutorPack, User,
+  TutorPack, User, CalibrationQuestion, CalibrationReport, CalibrationResult, CalibrationTopic, SocraticLesson, SocraticTalk,
 } from "./types";
 
 const API_URL = config.apiUrl;
@@ -197,4 +197,24 @@ export const api = {
   setInterviewPressure: (id: string, userId: string, pressure: boolean) =>
     request<Interview>(`/api/interviews/${id}`, json("PATCH", { user_id: userId, pressure })),
   endInterview: (id: string, userId: string) => request<Interview>(`/api/interviews/${id}/end`, json("POST", { user_id: userId })),
+  calibrationTopics: () => request<{ topics: string[]; example: CalibrationTopic[] }>("/api/calibration/topics"),
+  calibrationQuestions: (userId: string, topic: string) =>
+    request<{ questions: CalibrationQuestion[] }>(`/api/calibration/questions?user_id=${userId}&topic=${encodeURIComponent(topic)}`),
+  calibrationAnswer: (body: { user_id: string; question_id: string; choice: number; confidence: number }) =>
+    request<CalibrationResult>("/api/calibration/answer", json("POST", body)),
+  calibrationReport: (userId: string) => request<CalibrationReport>(`/api/calibration/report?user_id=${userId}`),
+  calibrationReset: (userId: string) => request<{ cleared: boolean }>(`/api/calibration/answers?user_id=${userId}`, { method: "DELETE" }),
+  socraticLessons: () => request<{ lessons: SocraticLesson[]; voice: boolean }>("/api/socratic/lessons"),
+  startSocratic: (userId: string, lesson: string) => request<SocraticTalk>("/api/socratic", json("POST", { user_id: userId, lesson })),
+  replySocratic: (id: string, userId: string, message: string) =>
+    request<SocraticTalk>(`/api/socratic/${id}/reply`, json("POST", { user_id: userId, message })),
+  async speakSocratic(userId: string, text: string): Promise<string | null> {
+    const res = await fetch(`${API_URL}/api/socratic/speak`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(await authHeaders()) },
+      body: JSON.stringify({ user_id: userId, text }),
+    });
+    if (res.status === 204 || !res.ok) return null;
+    return URL.createObjectURL(await res.blob());
+  },
 };

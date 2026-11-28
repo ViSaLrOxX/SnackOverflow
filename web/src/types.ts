@@ -51,6 +51,7 @@ export interface Health {
   cloud_consent_required?: boolean;
   server_sign_in?: boolean;
   facilitator?: boolean;
+  socratic_voice?: boolean;
 }
 
 export interface KeyPoint {
@@ -345,4 +346,53 @@ export interface SpokenInput {
   audio?: Blob;
   text?: string;
   consent: boolean;
+}
+
+export type CalibrationVerdict = "collecting" | "calibrated" | "overconfident" | "underconfident" | "misconception_risk";
+
+export interface CalibrationTopic {
+  topic: string;
+  answered?: number;
+  confidence: number;
+  accuracy: number;
+  verdict: CalibrationVerdict;
+  gap: number | null;
+  message: string;
+  lesson: string | null;
+  confident_errors?: string[];
+}
+
+export interface CalibrationQuestion {
+  id: string;
+  topic: string;
+  question: string;
+  choices: string[];
+}
+
+export interface CalibrationReport {
+  topics: CalibrationTopic[];
+  answered: number;
+}
+
+export interface CalibrationResult {
+  correct: boolean;
+  correct_choice: number;
+  explanation: string;
+  confident_error: boolean;
+  report: CalibrationReport;
+}
+
+export interface SocraticLesson {
+  id: string;
+  topic: string;
+  title: string;
+}
+
+export interface SocraticTalk {
+  id: string;
+  lesson: string;
+  title: string;
+  topic: string;
+  status: "active" | "complete";
+  messages: { role: "tutor" | "student"; text: string }[];
 }

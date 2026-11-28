@@ -3,11 +3,13 @@ import { PineMark } from "./components/Scenery";
 import { ErrorNote, Spinner } from "./components/ui";
 import { useRoute } from "./hooks/useRoute";
 import { ArenaPage } from "./pages/ArenaPage";
+import { ConfidencePage } from "./pages/ConfidencePage";
 import { ClassPage } from "./pages/ClassPage";
 import { CoachPage } from "./pages/CoachPage";
 import { HomePage } from "./pages/HomePage";
 import { InterviewPage } from "./pages/InterviewPage";
 import { SessionPage } from "./pages/SessionPage";
+import { SocraticPage } from "./pages/SocraticPage";
 import { SignInPage } from "./pages/SignInPage";
 
 export function App() {
@@ -32,6 +34,8 @@ export function App() {
     ["#/", "", "Basecamp", route.name === "home" || route.name === "session"],
     ["#/arena", "", "Arena", route.name === "arena"],
     ["#/interview", "", "Interview", route.name === "interview"],
+    ["#/confidence", "", "Confidence", route.name === "confidence"],
+    ["#/socratic", "", "Socratic tutor", route.name === "socratic"],
     ["#/class", "", "Class", route.name === "class"],
     ["#/coach", "", "Guides", route.name === "coach"],
   ];
@@ -61,6 +65,8 @@ export function App() {
         {route.name === "home" && <HomePage />}
         {route.name === "session" && <SessionPage key={route.code} code={route.code} />}
         {route.name === "arena" && <ArenaPage key={`${route.game ?? ""}/${route.id ?? ""}`} game={route.game} id={route.id} />}
+        {route.name === "confidence" && <ConfidencePage />}
+        {route.name === "socratic" && <SocraticPage key={route.lesson ?? ""} lesson={route.lesson} />}
         {route.name === "class" && <ClassPage />}
         {route.name === "interview" && <InterviewPage />}
         {route.name === "coach" && <CoachPage agent={route.agent} />}
