@@ -2,22 +2,28 @@ import { ConversationProvider, useConversation } from "@elevenlabs/react";
 import { api } from "../api";
 import { ErrorNote, useAction } from "./ui";
 
-export default function VoiceTutorPanel({ variables }: { variables: Record<string, string> }) {
+interface Props {
+  code: string;
+  userId: string;
+  variables: Record<string, string>;
+}
+
+export default function VoiceTutorPanel(props: Props) {
   return (
     <ConversationProvider>
-      <VoiceTutor variables={variables} />
+      <VoiceTutor {...props} />
     </ConversationProvider>
   );
 }
 
-function VoiceTutor({ variables }: { variables: Record<string, string> }) {
+function VoiceTutor({ code, userId, variables }: Props) {
   const convo = useConversation();
   const { busy, error, run } = useAction();
   const live = convo.status === "connected" || convo.status === "connecting";
 
   const start = () => run(async () => {
     await navigator.mediaDevices.getUserMedia({ audio: true });
-    const { signed_url } = await api.tutorSignedUrl();
+    const { signed_url } = await api.tutorSignedUrl(code, userId);
     convo.startSession({ signedUrl: signed_url, dynamicVariables: variables });
   });
 
