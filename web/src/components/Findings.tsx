@@ -67,7 +67,7 @@ export function Findings({ session, dna, onDna }: { session: ChainSession; dna: 
         )}
         <form className="row wrap" onSubmit={submit}>
           <input className="grow auto" value={question} onChange={(e) => setQuestion(e.target.value)} aria-label="Question" maxLength={500} />
-          <button className="btn" disabled={ask.busy || !question.trim()}>{ask.busy ? "Asking…" : "Ask the guide"}</button>
+          <button className="btn" disabled={ask.busy || !question.trim()}>{ask.busy ? "Asking…" : "Ask the tutor"}</button>
         </form>
         {reply && (
           <div className="quote">

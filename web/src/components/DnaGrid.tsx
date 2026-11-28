@@ -57,7 +57,7 @@ export function DnaGrid({ dna }: { dna: Dna }) {
         <span className="pill s-distorted first">D</span> first change. Accurate paraphrases count as retained.
       </p>
 
-      <h3>Where each idea first wandered off</h3>
+      <h3>Where each idea first changed</h3>
       <ul className="changes">
         {dna.key_points.map((k) => (
           <li key={k.key_point_id}>
@@ -84,7 +84,7 @@ export function DnaGrid({ dna }: { dna: Dna }) {
                 )}
               </div>
             ) : (
-              <div className="muted">Made it to the summit intact.</div>
+              <div className="muted">Reached the end intact.</div>
             )}
           </li>
         ))}

@@ -71,7 +71,7 @@ export function SpokenInputForm({
           {rec.state === "denied" && <p className="note note-error">Microphone access was blocked. Allow it in your browser, or type instead.</p>}
           {rec.state === "unsupported" && <p className="muted small">This browser can't record audio. Type instead.</p>}
           {!voiceAvailable && rec.blob && (
-            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="What you said (fallback transcript)" />
+            <textarea dir="auto" value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="What you said (fallback transcript)" />
           )}
           <label className="check">
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
@@ -79,7 +79,7 @@ export function SpokenInputForm({
           </label>
         </div>
       ) : (
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder={placeholder} />
+        <textarea dir="auto" value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder={placeholder} />
       )}
 
       <button className="btn primary" disabled={!canSubmit}>{busy ? "Sending…" : submitLabel}</button>

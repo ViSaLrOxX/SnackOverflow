@@ -127,7 +127,7 @@ function Facilitator({ session, dna, onDna, onChange }: Props) {
   return (
     <Card title="Live facilitator">
       <p className="muted small">
-        A spoken guide from ElevenLabs. While it is on, the trace, the transcripts and the group's voices go to ElevenLabs.
+        A spoken facilitator from ElevenLabs. While it is on, the trace, the transcripts and the group's voices go to ElevenLabs.
       </p>
       {live ? (
         <>

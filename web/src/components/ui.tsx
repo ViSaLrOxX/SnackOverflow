@@ -66,8 +66,8 @@ export function useAction() {
 }
 
 export const statusLabel: Record<string, string> = {
-  reference_pending: "At the trailhead",
-  active: "On the trail",
+  reference_pending: "Setting up",
+  active: "In progress",
   repair: "Regrouping (repair)",
-  complete: "Back at camp",
+  complete: "Finished",
 };

@@ -134,7 +134,7 @@ export function AgentChat({ agent, scope = "main", context, compact = false }: {
     <div className={`chat ${compact ? "chat-compact" : ""}`}>
       <div className="chat-head">
         <div>
-          <strong>{meta.name}</strong> <span className="muted small">· Mastra guide</span>
+          <strong>{meta.name}</strong> <span className="muted small">· Mastra assistant</span>
         </div>
         <button className="link small" onClick={newChat} disabled={busy}>New chat</button>
       </div>
