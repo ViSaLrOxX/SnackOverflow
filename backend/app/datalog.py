@@ -69,7 +69,7 @@ def cloud_allowed(service: str | None = None) -> bool:
     if settings.offline_only or _scope.get()[1]:
         return False
     if settings.require_cloud_consent and service is not None:
-        return service in _consent.get(_scope.get()[0], ())
+        return service in _consent.get(_scope.get()[0].removeprefix("user:"), ())
     return True
 
 
@@ -82,6 +82,6 @@ async def record(service: str, purpose: str, size: int) -> None:
         log.warning("Could not write the data log: %s", e)
 
 
-async def entries(db, name: str) -> list[dict]:
-    rows = await db.scalars(select(EgressLog).where(EgressLog.scope == name).order_by(EgressLog.created_at))
+async def entries(db, *names: str) -> list[dict]:
+    rows = await db.scalars(select(EgressLog).where(EgressLog.scope.in_(names)).order_by(EgressLog.created_at))
     return [{"service": r.service, "purpose": r.purpose, "bytes": r.bytes, "at": r.created_at.isoformat()} for r in rows]

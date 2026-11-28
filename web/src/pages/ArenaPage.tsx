@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 import { useIdentity } from "../auth";
+import { CalibrationNote, ConfidenceGate } from "../components/Confidence";
 import { BossBattle, Daily, DuelCard } from "../components/Games";
 import { Card, ErrorNote, Spinner, useAction, XPToast } from "../components/ui";
 import type { DetectiveCase, DetectiveVerdict, LeaderRow, Profile } from "../types";
@@ -47,9 +48,9 @@ function Detective() {
     setKase(await api.newDetective(me.id, topic.trim() || undefined, fact.trim() || undefined));
   });
 
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent, confidence: number | null) => {
     e.preventDefault();
-    void solve.run(async () => setVerdict(await api.answerDetective(kase!.id, me.id, answer.trim())));
+    void solve.run(async () => setVerdict(await api.answerDetective(kase!.id, me.id, answer.trim(), confidence)));
   };
 
   return (
@@ -69,11 +70,15 @@ function Detective() {
           <blockquote className="suspect">“{kase.statement}”</blockquote>
           <p>{kase.prompt}</p>
           {!verdict ? (
-            <form className="form" onSubmit={submit}>
-              <textarea rows={4} value={answer} onChange={(e) => setAnswer(e.target.value)}
-                placeholder="What's wrong, why, and what's actually true?" />
-              <button className="btn primary" disabled={solve.busy || answer.trim().length < 5}>{solve.busy ? "Checking…" : "Submit my explanation"}</button>
-            </form>
+            <ConfidenceGate key={kase.id}>
+              {(confidence) => (
+                <form className="form" onSubmit={(e) => submit(e, confidence)}>
+                  <textarea rows={4} value={answer} onChange={(e) => setAnswer(e.target.value)}
+                    placeholder="What's wrong, why, and what's actually true?" />
+                  <button className="btn primary" disabled={solve.busy || answer.trim().length < 5}>{solve.busy ? "Checking…" : "Submit my explanation"}</button>
+                </form>
+              )}
+            </ConfidenceGate>
           ) : (
             <div className={`note ${verdict.found_error && verdict.explained_correctly ? "note-ok" : ""}`}>
               <strong>
@@ -83,6 +88,7 @@ function Detective() {
               <p>{verdict.feedback}</p>
               <p><strong>The error:</strong> {verdict.error_explanation}</p>
               <p><strong>What's true:</strong> {verdict.correct_fact}</p>
+              <CalibrationNote result={verdict.calibration} />
               <XPToast awards={verdict.xp_awarded} />
             </div>
           )}

@@ -10,10 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import datalog
 from ..db import Interview, InterviewTurn, get_db, new_id
 from ..services import interview as engine
-from ..services import xp
+from ..services import confidence as calibration, xp
 from .common import actor, get_user, read_input
 
 router = APIRouter(prefix="/api/interviews", tags=["interviews"])
+SCORED_MODES = ("technical", "viva")
 
 
 class StartInterview(BaseModel):
@@ -56,7 +57,7 @@ async def start(body: StartInterview, db: AsyncSession = Depends(get_db)) -> dic
     iv = Interview(id=new_id(), user_id=body.user_id, mode=body.mode, topic=topic or "your degree subject",
                    target_gap=gap, pressure=body.pressure, offline=offline)
     iv.turns = []
-    with datalog.scope(f"interview:{iv.id}", offline=offline):
+    with datalog.scope(f"user:{iv.user_id}", offline=offline):
         iv.turns.append(InterviewTurn(id=new_id(), idx=0, question=await engine.next_question(iv)))
     db.add(iv)
     await db.commit()
@@ -66,18 +67,25 @@ async def start(body: StartInterview, db: AsyncSession = Depends(get_db)) -> dic
 @router.post("/{interview_id}/answer")
 async def answer(interview_id: str, user_id: str = Form(...), text: str | None = Form(None),
                  audio: UploadFile | None = File(None), consent: bool = Form(False),
-                 db: AsyncSession = Depends(get_db)) -> dict:
+                 confidence: int | None = Form(None, ge=0, le=100), db: AsyncSession = Depends(get_db)) -> dict:
     iv = await load(db, interview_id, user_id)
     if iv.status != "active":
         raise HTTPException(409, "Interview has ended")
     current = iv.turns[-1]
-    with datalog.scope(f"interview:{iv.id}", offline=iv.offline):
+    with datalog.scope(f"user:{iv.user_id}", offline=iv.offline):
         spoken = await read_input(f"interview-{iv.id}", text, audio, consent)
         current.answer = spoken.text
         current.feedback = await engine.feedback(iv, current.question, spoken.text)
         iv.turns.append(InterviewTurn(id=new_id(), idx=len(iv.turns), question=await engine.next_question(iv)))
+    outcome = None
+    if iv.mode in SCORED_MODES:
+        topic = "Interview practice" if iv.topic == engine.NO_TOPIC else iv.topic
+        outcome = await calibration.record(
+            db, iv.user_id, topic=topic, source="interview", confidence=confidence,
+            accuracy=25.0 * (current.feedback["technical_accuracy"] - 1), question=current.question,
+            marked_by=current.feedback.get("marked_by", "rules"), ref_id=current.id, offline=iv.offline)
     await db.commit()
-    return {"feedback": current.feedback, "next_question": iv.turns[-1].question}
+    return {"feedback": current.feedback, "next_question": iv.turns[-1].question, "calibration": outcome}
 
 
 class SetPressure(BaseModel):

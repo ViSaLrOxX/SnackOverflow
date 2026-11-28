@@ -1,6 +1,3 @@
-# Run from hs11-ben-whisperchain/backend with the project venv active:
-#   python /path/to/repro_oxygen_release.py
-# No server, no network, no files written. Does not edit the project.
 import sys
 sys.path.insert(0, ".")
 from app.services.heuristics import judge_key_point

@@ -80,9 +80,9 @@ async def feedback(interview: Interview, question: str, answer: str) -> dict:
     system = FEEDBACK_SYSTEM.format(pressure=PRESSURE if interview.pressure else "")
     prompt = (f"MODE: {MODES[interview.mode]}\nTOPIC: {interview.topic}\n"
               f"TARGET GAP: {interview.target_gap or 'none'}\n\nQUESTION: {question}\nANSWER: {answer}")
-    result, _ = await structured("interview", system, prompt, InterviewFeedback)
+    result, provider = await structured("interview", system, prompt, InterviewFeedback)
     if result:
-        marked = result.model_dump()
+        marked = {**result.model_dump(), "marked_by": provider or "ai"}
         for key in ("clarity", "relevance", "reasoning", "technical_accuracy"):
             marked[key] = min(5, max(1, marked[key]))
         return marked

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
@@ -11,6 +14,7 @@ from ..wc.socratic_lessons import LESSONS
 from .common import get_user
 
 router = APIRouter(prefix="/api/socratic", tags=["socratic"])
+_locks: dict[str, asyncio.Lock] = {}
 
 
 class Start(BaseModel):
@@ -61,17 +65,22 @@ async def start(body: Start, db: AsyncSession = Depends(get_db)) -> dict:
 
 @router.post("/{talk_id}/reply")
 async def reply(talk_id: str, body: Reply, db: AsyncSession = Depends(get_db)) -> dict:
-    talk = await load(db, talk_id, body.user_id)
-    if talk.status == "complete":
-        raise HTTPException(409, "This conversation is finished")
-    result = socratic.respond(talk.lesson, talk.step, talk.attempts, body.message)
-    talk.messages = [*talk.messages, {"role": "student", "text": body.message.strip()},
-                     {"role": "tutor", "text": result["tutor"]}]
-    talk.step, talk.attempts = result["step"], result["attempts"]
-    if result["done"]:
-        talk.status = "complete"
-    await db.commit()
-    return view(talk)
+    await load(db, talk_id, body.user_id)
+    async with _locks.setdefault(talk_id, asyncio.Lock()):
+        talk = await db.scalar(select(SocraticTalk).where(SocraticTalk.id == talk_id)
+                               .with_for_update().execution_options(populate_existing=True))
+        if talk is None:
+            raise HTTPException(404, "Conversation not found")
+        if talk.status == "complete":
+            raise HTTPException(409, "This conversation is finished")
+        result = socratic.respond(talk.lesson, talk.step, talk.attempts, body.message)
+        talk.messages = [*talk.messages, {"role": "student", "text": body.message.strip()},
+                         {"role": "tutor", "text": result["tutor"]}]
+        talk.step, talk.attempts = result["step"], result["attempts"]
+        if result["done"]:
+            talk.status = "complete"
+        await db.commit()
+        return view(talk)
 
 
 @router.get("/{talk_id}")

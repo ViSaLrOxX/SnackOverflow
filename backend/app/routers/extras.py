@@ -16,7 +16,7 @@ from ..wc import drift, uploadscan
 from ..wc.judge import parse_key_point
 from ..wc.sample import SAMPLE
 from .common import actor, get_user
-from .sessions import add_turn, session_view
+from .sessions import add_turn, clean_course, session_view
 
 router = APIRouter(prefix="/api", tags=["extras"])
 
@@ -32,6 +32,7 @@ class Lecture(BaseModel):
     students: int = Field(3, ge=2, le=5)
     points: int = Field(4, ge=2, le=5)
     offline: bool = False
+    course: str | None = Field(None, max_length=80)
 
 
 def _new_session(owner_id: str, topic: str, turns: int, offline: bool, key_points: list[tuple[str, list[str]]],
@@ -70,6 +71,7 @@ async def lecture_to_chain(body: Lecture, db: AsyncSession = Depends(get_db)) ->
         raise HTTPException(422, str(e)) from e
     session = _new_session(user.id, body.title.strip() or "Lecture notes", body.students, body.offline,
                            [(s.rstrip(".!?"), []) for s in sentences], " ".join(sentences))
+    session.course = clean_course(body.course)
     db.add(session)
     await db.commit()
     previous = session.reference_text or ""
@@ -154,4 +156,4 @@ async def scan_upload(user_id: str = Form(...), file: UploadFile = File(...), we
 async def my_data_log(user_id: str | None = None, db: AsyncSession = Depends(get_db)) -> list[dict]:
     user_id = await actor(db, user_id)
     user = await get_user(db, user_id)
-    return await datalog.entries(db, f"user:{user.id}")
+    return await datalog.entries(db, user.id, f"user:{user.id}")

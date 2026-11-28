@@ -5,7 +5,9 @@ points. Students pass it along the chain, each hearing only the previous recordi
 transcribes every turn and builds a **Knowledge DNA** showing how each key point survives each link
 (retained, partial, omitted or distorted), and where it first changed. It then narrates a voiced replay
 of those changes, checks the group's repair, and turns each learner's gaps into detective challenges
-and interview questions.
+and interview questions. Learners can rate their confidence before answering and see how it compares with
+their accuracy, and work through an idea with a Socratic tutor by typing or by voice. Lecturers get a
+dashboard of what the class as a whole misunderstands.
 
 ## Run it locally
 
@@ -97,6 +99,173 @@ needs HTTPS.
 5. When the chain finishes you get the **Trail log (Knowledge DNA)**, the replay and the repair step. Question
    any finding, record a group verdict, summon a boss from the lost ideas, or download the report.
 6. Also try **Arena** (detective, daily challenge, boss battle, duel), **Interview**, **Class** and **Guides**.
+7. **Confidence:** pick a question under **Check yourself**, rate how sure you are, then answer. A confident miss
+   appears under **Targeted revision**.
+8. **Class:** press **Show example class** to see the lecturer dashboard filled with made-up Thermodynamics data.
+   To try sharing, get a module code there, then join it from **Confidence** as three other users.
+9. **Tutor:** pick the resistor question and answer `Because the resistor consumes current.` The tutor replies
+   with questions until you reach the idea yourself.
+
+## Lecturer intelligence dashboard
+
+Open **Class**. The dashboard adds up your own finished chains, plus the practice that students choose to share
+with your modules: how many students took part, how many different misconceptions appeared, the repair rate, the
+most misunderstood concepts, confidence against accuracy, mistakes that several students share, explanations that
+may be confusing, and a recommendation for the next lecture.
+
+Give rooms a **module** (such as Thermodynamics) when you create them, or later under **Group rooms into
+modules**, then filter by it. Rooms that use the same key point wording are added together.
+
+### Practice, games and interviews
+
+1. On **Class**, under **Collect practice, game and interview results**, name a module and press **Get a module
+   code**. Use the same name as your rooms to see both together.
+2. A student opens **Confidence**, enters the code under **Share with a module**, ticks the agreement and joins.
+3. From then on their checks, tutor questions, daily challenges, boss battles, duels, detective cases and
+   technical or viva interviews count in that module, with the confidence rating where they gave one.
+
+Earlier results stay private. A student in several modules picks which one receives new results, or none. Leaving
+a module, or the lecturer pressing **Stop collecting**, removes those results from the totals; the student keeps
+their own history. Behavioural and graduate interviews have no accuracy score, so they are not counted.
+
+| Figure | How it is worked out |
+|---|---|
+| Students | people with a turn in a counted (finished) chain or a shared practice result. Your own turns and results are left out |
+| AI participants | left out unless you tick **Include AI participants**. The screen then says Participants and warns that the figures do not describe a real class |
+| Misunderstood | share of the students assessed on a concept who changed its meaning. In a chain, a student is assessed only if they heard the concept intact |
+| Misconceptions | different (concept, mistake) pairs. A mistake gets its own name when it matches a `\| wrong: …` phrase on the key point; the rest, including the built-in questions, count once per concept |
+| Repair rate | of the ideas lost in chains, the share recovered in a repair attempt, over chains that tried one |
+| Practice accuracy | per topic, each student's average, then the average of those |
+| Confidence and Raters' accuracy | the same averages over students who rated that topic |
+| Sure but wrong | of the students who rated a topic, the share with at least one answer at 70% confidence or more and accuracy under 60% |
+| Recurring misconceptions | named or unnamed mistakes shared by at least the minimum number of students |
+| Teaching materials | per lecturer explanation in chains, the share of ideas lost at the first listen and overall |
+| Recommendation | built-in rules from the top concept and topic. With an AI key, **Ask AI for a recommendation** has a model write one |
+
+Concept rows use only ideas written by you or built into the app: your rooms' key points, the built-in questions,
+the daily challenge and the built-in boss. Ideas that students typed (own topics, duels, detective cases) and
+questions made by a model count towards the topic figures only.
+
+- **Privacy:** totals only, never names, answers or per-student results. Nothing is shown until 3 students have
+  results, and each concept, topic, confidence figure, shared mistake and material needs 3 students of its own.
+  Raise this with `INSIGHTS_MIN_STUDENTS`; it cannot go below 3. A topic name that a student typed appears once
+  3 students share it. Small groups can still give things away: 100% of 3 students means all three, and someone
+  who watches the totals while one student joins or leaves could work out that student's result. The existing
+  room pages still show the guide each turn with the speaker's name.
+- **AI recommendation:** sends only concept wording, counts, percentages, the common mistake you listed, and
+  topic figures for your own or built-in material. No student words or names, and nothing from offline rooms or
+  offline practice. An answer that quotes a percentage which is not in the results is discarded and the built-in
+  rules are shown. That check covers percentages only, so read the advice before acting on it. With
+  `REQUIRE_CLOUD_CONSENT=1` your own consent is needed.
+- **Check it with your key:** `python -m app.check recommendation` (in `backend/`) sends the made-up example class
+  to the first configured provider, prints the answer, and fails if the reply is unreadable or invents a
+  percentage. It sends no real data.
+- **Show example class** is made-up data (48 students, 12 misconceptions, 83% repair rate) run through the same
+  calculation. It is labelled on screen and nothing is saved.
+- **Limits:** accuracy depends on how each answer was marked, so check the source before acting on a surprising
+  figure. The latest 200 rooms are counted. In named-seat rooms players are names without accounts, so someone
+  who also practises is counted twice. Anyone with a module code can join it.
+
+## Organisations and billing
+
+**Class → Open organisation** lets lecturers group together.
+
+- The person who creates an organisation is its admin and shares an invite code. A lecturer belongs to one
+  organisation. Admins can issue a new code, remove people and make other admins.
+- Each lecturer decides which of their modules to share. Members then see one row per shared module (lecturer,
+  students, misconceptions, repair rate, top concept, sure but wrong) and totals. A module under the minimum
+  group size shows no figures and is left out of the totals. Leaving takes your modules with you.
+- The free plan has 3 lecturer seats and the institution plan 100 (`FREE_SEATS` and `PAID_SEATS` in
+  `backend/app/routers/orgs.py`). Seats are the only paid limit. If a subscription lapses, members stay and new
+  joins stop at the free limit.
+
+Billing uses Stripe Checkout and the Stripe customer portal. No price is set in the code. Start in Stripe test mode:
+
+1. Create a recurring price, and turn on the customer portal in the Stripe dashboard.
+2. Add a webhook to `https://your-server/api/billing/webhook` with the events `checkout.session.completed`,
+   `checkout.session.async_payment_succeeded`, `customer.subscription.updated` and
+   `customer.subscription.deleted`. On your own computer, `stripe listen --forward-to
+   localhost:8000/api/billing/webhook` prints the signing secret.
+3. Set `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET` and `WHISPER_BASE_URL` in `backend/.env`.
+4. Run `python -m app.check billing`. It reads the price and makes no checkout or charge.
+5. Upgrade from the organisation page, pay with a Stripe test card, then press **Refresh**.
+
+The plan changes only when a correctly signed event arrives. Card details are entered on Stripe's pages and never
+reach this app, which sends the price id, the organisation id and, once there is one, the Stripe customer id.
+**This has been tested with a mocked Stripe and locally signed events, never against a Stripe account.** Not
+handled here: invoices, tax, refunds, and two admins paying separate checkouts (cancel the extra one in Stripe).
+Use sign-in (Auth0) before taking real payments, because without it anyone who knows a user id can act as them.
+
+## Confidence vs competence
+
+Before an answer, the learner rates their confidence from 0 to 100%. The answer is then marked, and the two
+numbers are compared. Nothing is guessed from voice, tone or typing behaviour.
+
+| Result | Rule |
+|---|---|
+| Overconfident | confidence is at least 15 points above accuracy |
+| Underconfident | accuracy is at least 15 points above confidence |
+| Well calibrated | the two are less than 15 points apart |
+| Flagged for revision | confidence 70% or more and accuracy under 60% on a question |
+
+For example, Thermodynamics at 95% confidence and 40% accuracy is overconfident and flagged, Electronics at
+50% and 90% is underconfident, and Mechanics at 85% and 85% is well calibrated.
+
+- **Accuracy** is the share of the key ideas the answer got right (a partly covered idea counts half). The
+  detective gives 50% for finding the error and 50% for explaining it. Interviews use the technical accuracy
+  score, mapped from 1-5 to 0-100%.
+- **Per topic** figures are the average of the last 5 rated answers. A revision item stays until your latest
+  rated answer to that question is no longer a confident miss.
+- **Where the rating is asked:** Check yourself (required), the tutor, detective, daily challenge, boss battle,
+  duel, and technical or viva interviews (all optional, with **Answer without rating**). Chain turns and
+  behavioural or graduate interviews are not rated.
+- The daily challenge counts only your first try of the day. A duel counts once both people have explained. The
+  tutor compares your rating with your first, unaided answer.
+- Check yourself hides the missed ideas, so you can still work them out. **Work it out with the tutor** opens
+  the missed question in the tutor.
+- Results are visible on your own Confidence page. If you join a module there, later results also count in that
+  module's totals (see Lecturer intelligence dashboard). Results from offline rooms are not shared with the chat
+  agents, and deleting a room deletes its results.
+
+## AI Socratic tutor
+
+Open **Tutor**, choose a built-in question (two each for Electronics, Thermodynamics and Mechanics) or your own
+topic, and answer by typing or by voice. From a chain, **Guide me to it** starts the tutor on the ideas your
+turn missed.
+
+```
+Tutor:  Why do you think current decreases after passing through a resistor?
+You:    Because the resistor consumes current.
+Tutor:  If less charge leaves the resistor than enters it, where would the remaining charge accumulate?
+You:    It would accumulate inside the resistor. That doesn't make sense in a steady-state circuit.
+Tutor:  Exactly. So what does the resistor actually dissipate?
+You:    Energy, as heat.
+Tutor:  Exactly. You worked that out yourself.
+```
+
+- The tutor asks instead of telling. The answer can be revealed only after 3 tries.
+- **Without an AI key** the built-in questions use written probes and hints, and answers are marked by wording
+  rules. Your own topic then also needs the correct idea, optionally as `idea | wrong: common mistake`. The
+  hints for your own topic are generic.
+- **With an AI key** (`INTERVIEW_PROVIDER` for the questions, `ANALYSIS_PROVIDER` for marking) the model writes
+  the guiding questions and can make a question for any topic. A reply that gives an unreached idea away is
+  replaced with a built-in question. The wording then differs from the example above.
+
+### Voice conversation (ElevenLabs)
+
+1. Set `ELEVENLABS_API_KEY` in `backend/.env`.
+2. From `backend/`, run `python -m app.socratic_agent` once, then restart the backend. This creates the agent
+   and its two tools and saves the ID in `backend/socratic_agent.json`. To use an agent made earlier, set
+   `ELEVENLABS_SOCRATIC_AGENT_ID` instead. Add `--recreate` to build a fresh one.
+3. In **Tutor**, start a question, rate your confidence (or skip), and press **Talk it through (voice)**. Allow
+   the microphone.
+
+The agent speaks the questions and sends each answer to the backend (`check_answer`), which marks it and returns
+the next question, so the screen and the conversation stay in step. The agent is not sent the answers in advance
+and is told never to comment on how you sound. Voice recording is turned off in its settings. With
+`REQUIRE_CLOUD_CONSENT=1`, tick ElevenLabs in the consent box on the Tutor or Confidence page (or on the room
+page for a chain turn). Offline questions and offline rooms never connect. Each connection appears in the data
+log. A single conversation question accepts at most 30 answers.
 
 ## Project layout
 
@@ -120,21 +289,28 @@ backend/   Python FastAPI: data, scoring and the rules (agents only see what it 
   app/
     main.py            app setup, health, media, voice tutor URL
     config.py          env settings
+    socratic_agent.py  python -m app.socratic_agent: creates the Socratic voice agent
     db.py              SQLAlchemy models (SQLite locally, Tiger Data/Postgres in production)
     datalog.py         offline rooms, cloud consent and the log of what left the server
     check_db.py        python -m app.check_db: which database was reached
-    check.py           one-call live check of a provider key
+    check.py           live checks: provider keys, storage, the AI recommendation, Stripe
     ai/                structured outputs routed per task, and the JSON schemas models must return
-    services/          knowledge_dna, participants, interview, detective, tutor, xp, voice, storage,
-                       heuristics, realtime
-    routers/           users, sessions, interviews, arena, games (daily, boss, duels), extras
-                       (sample, lecture-to-chain, dashboard, upload check)
+    services/          knowledge_dna, participants, interview, detective, tutor, socratic, calibration,
+                       courses, insights, billing, xp, voice, storage, heuristics, realtime
+    routers/           users, sessions, interviews, arena, games (daily, boss, duels), learning
+                       (confidence and Socratic tutor), insights (lecturer dashboard), modules (sharing),
+                       orgs (organisations and billing), extras (sample, lecture-to-chain, drift table,
+                       upload check)
     wc/                the Whisper Chain engine: meaning-flip rules, translation glossary, upload check,
-                       question bank, game content, sample voices
+                       question bank, Socratic questions, game content, sample voices, example class
   smoke_test.py        the demo flow end to end, offline
   auth_test.py         sign-in and cross-user rules
   merge_test.py        scoring rules, class tools, games and upload check
   consent_test.py      consent, offline switch, data log, database fallback, provider calls against a fake server
+  learning_test.py     confidence comparison, Socratic tutor, voice setup and consent
+  insights_test.py     lecturer dashboard figures, privacy rules, modules, AI recommendation
+  sharing_test.py      module sharing, practice figures, AI participants, the recommendation check
+  orgs_test.py         organisations, seats, shared modules, Stripe checkout and webhook
 
 standalone/ Whisper Chain v4.6.1 (stdlib Python, plain JS front end), kept whole, with its own tests
 test.sh     runs every test, the web build and the Mastra typecheck
@@ -158,21 +334,29 @@ Also built:
 - **Data log:** each cloud call the backend makes (service, purpose, size, never content). Download it with the
   chain report.
 - **Read aloud:** the browser's own voice reads handoffs and replays when there is no cloud narration.
+- **Confidence vs competence:** a rating before answers, per-topic comparison and targeted revision.
+- **AI Socratic tutor:** guided questions by text or ElevenLabs voice.
+- **Lecturer intelligence dashboard:** class totals, misunderstood concepts, confidence against accuracy and a
+  teaching recommendation, with opt-in sharing from students.
+- **Organisations:** shared module totals across lecturers, with Stripe subscription billing (not yet run against
+  Stripe).
+
+The last four are in the main app (`backend/` and `web/`) only, not in `standalone/` or the Mastra chat agents.
 
 Not done yet: membership checks on `/api/media` (it does require sign-in when Auth0 is on), retention
 limits, and restricting Mastra memory threads to their owner (thread ids are random, but any signed-in user
 who knew one could read it).
 
-## Confidence vs competence
+## Confidence quiz
 
-Open **Confidence** in the top bar. Pick Thermodynamics, Electronics or Mechanics (five multiple-choice questions each).
+Open **Quiz** in the top bar (`#/quiz`). It is a separate multiple-choice check next to the Confidence page above. Pick Thermodynamics, Electronics or Mechanics (five multiple-choice questions each).
 Before each answer the student sets a confidence slider from 0 to 100. The backend grades the answer and keeps the
 confidence and the result together, then compares average confidence with accuracy for each topic once three
 answers are in.
 
 | Reading | Rule |
 |---|---|
-| Possible misconception | Confidence 70% or more with accuracy 50% or less. The topic gets a button into the Socratic tutor for targeted revision |
+| Possible misconception | Confidence 70% or more with accuracy 50% or less. The topic gets a button into the scripted lessons for targeted revision |
 | Overconfident | Confidence at least 20 points above accuracy |
 | Underconfident | Confidence at least 20 points below accuracy |
 | Well calibrated | Anything closer than that |
@@ -186,9 +370,30 @@ API: `GET /api/calibration/topics`, `GET /api/calibration/questions?topic=`, `PO
 `GET /api/calibration/report`, `DELETE /api/calibration/answers`. Questions live in `backend/app/wc/calibration_bank.py`,
 the rules in `backend/app/services/calibration.py`. Students only ever see their own results, and they can clear them.
 
-## Socratic tutor
+## Lecturer practice insights
 
-Open **Socratic tutor** in the top bar and pick a conversation (current through a resistor, heat and cold, force and
+The chain-based class dashboard sits at the top of **Class** (see Lecturer intelligence dashboard above). In addition, lecturer accounts get a **Practice insights** item in the top bar (`#/insights`), which also draws on duels, boss fights and the confidence ratings and quiz answers of the lecturer's students. Students who open the address see a short refusal.
+
+For each topic the page shows how many students took part, how many misconceptions surfaced and the repair rate, then a ranked bar list of the most misunderstood concepts with the percentage of students affected, and a short teaching recommendation for the next lecture.
+
+- Cohort: students in chain sessions the lecturer owns, the lecturer's finished duels, boss fights played in those sessions, and the confidence answers of those students.
+- A misconception is one student and one concept with a distorted or confidently wrong event. It counts as repaired when a later event on that concept is correct, or the last repair attempt was retained.
+- Privacy: only aggregates are returned, never names or ids. Any topic or concept with fewer than 3 students is hidden.
+- The recommendation comes from rules, and is reworded by the AI model when a key is configured. The panel says which one produced it.
+- With no real data yet, the page shows a card labelled **Example data** (Thermodynamics, 48 students, 12 misconceptions, 83% repair). Once real results exist, the example is behind a checkbox.
+
+Both dashboards refuse student accounts (403). The Class dashboard API is `/api/insights`. API: `GET /api/lecturer/insights?user_id=` (403 for non-lecturers). Code: `backend/app/services/insight.py`, `backend/app/routers/insight.py`, `web/src/pages/InsightsPage.tsx`.
+
+## Fixes in this round
+
+- Socratic matching checks the common mistakes before the good answers, works clause by clause, and understands negation and direction ("heat does not flow hot to cold" is no longer praised). Covered for every lesson and step in `backend/calibration_socratic_test.py`.
+- Two replies sent at once no longer lose a turn: turn storage is locked per conversation and the row is read with a database lock.
+- Confidence checks count each question once, using the latest attempt, and need three distinct questions before giving a verdict. Boolean, float and string values for confidence and choice are rejected.
+- An unfinished scripted lesson is restored after a reload. "Go again" starts a new one.
+
+## Scripted Socratic lessons
+
+Open **Lessons** in the top bar (`#/socratic`). This is the offline, keyless tutor with ready-made conversations next to the AI tutor above. Pick a conversation (current through a resistor, heat and cold, force and
 constant speed). The tutor asks a question, listens to the answer, and replies with another question that tests the
 reasoning instead of handing over the answer. A wrong idea is challenged until the student sees the problem, and a
 stuck student gets a hint and, after three tries on one step, a short worked step so the conversation always finishes.
@@ -270,13 +475,16 @@ good for demos but weak on subtle paraphrases.
 | Either, as an alternative | Claude, Groq, Mistral, OpenRouter, Cloudflare | `ANTHROPIC_*`, `GROQ_*`, `MISTRAL_*`, `OPENROUTER_*`, `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` |
 | Paraphrase check for the offline comparison | off | `COHERE_API_KEY`, `COHERE_THRESHOLD` |
 | Speech-to-text | ElevenLabs, then Gemini | `ELEVENLABS_API_KEY` |
-| Voiced replay, voice tutor, Socratic tutor voice | ElevenLabs | `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_VOICE_ID` |
+| Socratic voice tutor | ElevenLabs | `ELEVENLABS_API_KEY`, `ELEVENLABS_SOCRATIC_AGENT_ID` (or `python -m app.socratic_agent`) |
+| Voiced replay, voice tutor, scripted lessons voice | ElevenLabs | `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_VOICE_ID` |
 
 If the preferred provider has no key or fails, the next configured one is tried, then the offline rules.
 Set the model variables to models your keys can use, and check a key with one tiny call:
 
 ```bash
 python -m app.check gemini     # or openai, anthropic, groq, mistral, openrouter, cloudflare, cohere, elevenlabs
+python -m app.check recommendation   # the AI teaching recommendation, on the made-up example class
+python -m app.check billing          # reads your Stripe price, charges nothing
 ```
 
 Live status of these integrations: in earlier Whisper Chain testing Gemini, Groq, Cohere and OpenRouter
@@ -344,6 +552,22 @@ legal clearance.
 | Duel | `POST /api/duels {user_id, topic, key_points}`, `/api/duels/{id}/submit` |
 | Detective (defaults to your latest gap) | `POST /api/challenges/detective {user_id}`, then `POST /api/challenges/{id}/answer` |
 | Interview (defaults to your latest gap) | `POST /api/interviews {user_id, mode, pressure}`, `POST /api/interviews/{id}/answer`, `/end` |
+| Lecturer dashboard | `GET /api/insights?user_id=&course=&include_ai=`, `/api/insights/example` |
+| Teaching recommendation | `POST /api/insights/advice {user_id, course, example, include_ai}` |
+| Module sharing | `GET`, `POST /api/modules {user_id, name}`, `DELETE /api/modules/{id}?user_id=` |
+| Join, choose, leave | `POST /api/modules/join {user_id, code, agree}`, `PUT /api/modules/current {user_id, module_id}`, `DELETE /api/modules/{id}/membership?user_id=` |
+| Organisations | `GET`, `POST /api/orgs {user_id, name}`, `POST /api/orgs/join {user_id, code}`, `/api/orgs/{id}/invite-code` |
+| Members and shared modules | `PUT`, `DELETE /api/orgs/{id}/members/{member_id}`, `PUT /api/orgs/{id}/modules/{module_id} {user_id, shared}` |
+| Organisation totals | `GET /api/orgs/{id}/insights?user_id=` |
+| Billing | `POST /api/orgs/{id}/billing/checkout`, `/billing/portal {user_id}`; Stripe calls `POST /api/billing/webhook` |
+| Set a room's module | `course` when creating, or `PUT /api/sessions/{code}/course {user_id, course}` |
+| Confidence report | `GET /api/confidence?user_id=` |
+| Rate a game answer | add `confidence` (0-100) to the detective, daily, boss, duel or interview answer |
+| Built-in questions | `GET /api/practice/questions` |
+| Start a check or tutor question | `POST /api/practice {user_id, mode: check|tutor, bank_id}` (or `topic` + `fact`, `record_id`, `session_code` + `turn_id`; `offline`) |
+| Rate, then answer a check | `PUT /api/practice/{id}/confidence`, `POST /api/practice/{id}/answer {user_id, text}` |
+| Talk to the tutor | `POST /api/practice/{id}/reply {user_id, text}`, `/reveal` |
+| Voice conversation | `POST /api/practice/{id}/voice {user_id}` → signed URL and agent variables |
 | Leaderboards | `GET /api/leaderboard?scope=individual|group&days=7` (individual is opt-in: `PATCH /api/users/{id} {leaderboard_opt_in: true}`) |
 | Delete a room and its recordings | `DELETE /api/sessions/{code}?user_id=` |
 
@@ -367,8 +591,10 @@ Badges mark the first time you earn each kind of XP.
 
 ## ElevenLabs tutor agent
 
-Create a Conversational AI agent and put its ID in `ELEVENLABS_AGENT_ID`. Turn on authentication so only
-signed URLs from `GET /api/tutor/signed-url` work. The tutor endpoint returns `agent_variables` to pass as
+This is the tutor on a chain's results page (the Socratic tutor above has its own agent). Create a
+Conversational AI agent and put its ID in `ELEVENLABS_AGENT_ID`. Turn on authentication so only signed URLs from
+`GET /api/tutor/signed-url?user_id=&code=` work. With `code` the room's consent applies and offline rooms are
+refused; without it your own consent applies. The tutor endpoint returns `agent_variables` to pass as
 dynamic variables: `student_name`, `topic`, `student_claim`, `correct_fact`, `misconception_summary`,
 `lecture_source`.
 
@@ -388,6 +614,16 @@ python smoke_test.py
 python auth_test.py
 python merge_test.py
 python consent_test.py
+python signin_test.py
+python features_test.py
+python input_rules_test.py
+python repro_oxygen_release_test.py
+python negation_test.py
+python negated_claim_test.py
+python learning_test.py
+python insights_test.py
+python sharing_test.py
+python orgs_test.py
 ```
 Or run `./test.sh` from the top folder.
 Type checks: `npm run build` in `web/`, `npm run typecheck` in `mastra/`.
@@ -402,7 +638,8 @@ taskkill /PID <OwningProcess> /T /F
 ```
 
 To reset all data, stop the backend and delete `backend/whisper.db`, `backend/storage/` and
-`backend/scan_libraries/`. They're recreated on the next start.
+`backend/scan_libraries/`. They're recreated on the next start. An existing database gains the two new tables
+(`confidence_records`, `practice_items`) and the room `course` column on startup, with nothing to migrate by hand.
 
 ## Troubleshooting
 
@@ -414,6 +651,8 @@ To reset all data, stop the backend and delete `backend/whisper.db`, `backend/st
 | Agent says a room is offline-only | Expected: use the app's own screens for that room |
 | `ModuleNotFoundError` when starting the backend | Activate the virtual environment, then run `pip install -r requirements.txt` again |
 | "Found another Vite dev process" or "port in use" | An old server is still running. See **Stopping and resetting** |
+| "The voice tutor isn't set up" | Set `ELEVENLABS_API_KEY`, run `python -m app.socratic_agent` in `backend/`, restart |
+| Voice tutor asks for consent | Tick ElevenLabs in the consent box on that page, or on the room page |
 | Microphone doesn't work | Allow mic access in the browser. Anywhere other than `localhost` the site must use HTTPS |
 
 ## Deploying (Vultr and Tiger Data)
@@ -455,12 +694,15 @@ Copy `backend/.env.example` to `backend/.env`, `web/.env.example` to `web/.env.l
 | `VITE_MASTRA_URL` | web | The Mastra server, default `http://localhost:4111` |
 | `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID` | web | An Auth0 Single Page Application. Leave empty to run with local dev sign-in |
 | `VITE_AUTH0_AUDIENCE` | web | The Auth0 API that the backend and Mastra both trust, the same value as their `AUTH0_AUDIENCE` |
+| `ELEVENLABS_SOCRATIC_AGENT_ID` | backend | Optional. An existing Socratic voice agent; otherwise the one saved by `python -m app.socratic_agent` is used |
+| `INSIGHTS_MIN_STUDENTS` | backend | Smallest group the lecturer dashboard will show, default and minimum 3 |
+| `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET` | backend | All three turn organisation billing on. See Organisations and billing |
 | `WHISPER_API_URL` | mastra | The Python backend, start it first, default `http://localhost:8000` |
 | `MASTRA_MODEL` | mastra | `provider/model` for the conversational agents. `google/gemini-3.8-flash` needs `GOOGLE_GENERATIVE_AI_API_KEY`, `openai/gpt-6.1-sol` needs `OPENAI_API_KEY`, `anthropic/claude-opus-5.5` needs `ANTHROPIC_API_KEY` |
 
 ## Consent and the data log
 
-With `REQUIRE_CLOUD_CONSENT=1`, the backend refuses to send anything to a provider until consent is recorded. On a session page the owner enters who agreed and ticks the providers they agreed to, and can withdraw at any time. Individual use has the same thing at `/api/consent`. Each call that does leave the server is logged with the provider, a short purpose and the number of bytes, never the content, and the owner and the people in the room can read it on the session page (`GET /api/sessions/{code}/data-log`).
+With `REQUIRE_CLOUD_CONSENT=1`, the backend refuses to send anything to a provider until consent is recorded. On a session page the owner enters who agreed and ticks the providers they agreed to, and can withdraw at any time. Individual use (Arena, interviews, the tutor) has the same thing at `/api/consent`, with a consent box on the Tutor and Confidence pages. Each call that does leave the server is logged with the provider, a short purpose and the number of bytes, never the content, and the owner and the people in the room can read it on the session page (`GET /api/sessions/{code}/data-log`).
 
 | Provider | What is sent |
 |---|---|
@@ -468,6 +710,7 @@ With `REQUIRE_CLOUD_CONSENT=1`, the backend refuses to send anything to a provid
 | Cohere | key points and transcript sentences, for the paraphrase check |
 | ElevenLabs | audio to transcribe, or the text to be spoken |
 | YouTube | the topic, to look for tutor videos |
+| Stripe | the price id, organisation id and customer id, only when an admin opens checkout or billing. It is logged but is not covered by the AI consent box |
 
 `WHISPER_OFFLINE_ONLY=1` blocks all of it. Offline rooms are blocked the same way for that room. `/api/health` reports both switches.
 
@@ -500,6 +743,28 @@ If asked what happens when the AI is wrong: replay the recording and let the gro
 
 ## What is tested and what is not
 
+**Confidence and Socratic tutor.** `learning_test.py` covers the comparison rules, 36 sample answers to the six
+built-in questions, the dialogue above, reveal, own topics, every rated game, offline rooms, consent, the data
+log and room deletion. The AI path is tested with a fake model and the ElevenLabs calls with a mocked server.
+The web screens and the voice conversation were walked through in Chrome against a stand-in ElevenLabs
+websocket. **No live ElevenLabs conversation and no live AI model was run**, so how natural the voice sounds and
+how well a real agent follows its instructions still need checking with your keys. Offline marking matches
+wording: it can mark a correct answer wrong or accept a wrong one, especially outside the sample phrasings, and
+treats a very short answer cautiously. Its figures are an early signal, not a grade.
+
+**Lecturer dashboard.** `insights_test.py` and `sharing_test.py` cover the figures from chains and from every
+kind of practice, opting in and out, the minimum group size, module filtering, ownership, offline rooms and
+practice, AI participants, consent, what is sent to a model, the invented-percentage check and room deletion. The
+screens were walked through in Chrome, and 48 simulated students submitting at once ran without errors on SQLite
+and Postgres. The AI recommendation is tested with a fake model only: run `python -m app.check recommendation`
+with your key. **The dashboard has not been tried with a real class**, and a simulation cannot stand in for one.
+
+**Organisations and billing.** `orgs_test.py` covers roles, seats, sharing, hidden small groups, what checkout
+sends, webhook signatures, event order and downgrades. Stripe is mocked. **No Stripe account, test mode included,
+has been used.**
+
+**The rest of the app.**
+
 The ElevenLabs flows, Auth0 sign-in, Gemini, OpenAI, Claude, Tiger Data and Vultr were not exercised against the real services in this merge. The Groq, Mistral, OpenRouter, Cloudflare and Cohere calls, the consent rules and the data log are tested against a local fake server. In an earlier standalone build, Gemini, Groq, Cohere and OpenRouter were called live. ElevenLabs was refused for "unusual activity", Mistral answered HTTP 402 for billing, and the Cloudflare token was rejected. Check the ElevenLabs voice and agent IDs on first use.
 
 The offline comparison is word matching. It misses paraphrases that keep the meaning and can miss a wrong idea that reuses the same words, so treat it as a fallback and a second opinion. There is no local speech recognition, so offline transcripts are typed. Chrome's MediaRecorder is the only recording path tested.
@@ -514,7 +779,8 @@ The offline comparison is word matching. It misses paraphrases that keep the mea
 - Audio uploads require `consent=true`. Owners can delete a room with all its recordings.
 - Transcription doubts are reported separately (`transcription_concerns`) from conceptual errors.
 - Knowledge gaps are visible only on the learner's own profile. Leaderboards rank XP, never errors.
-- The class dashboard counts drift per idea, never per person.
+- The class dashboard counts drift per idea, never per person. Practice reaches a lecturer only after the student
+  agrees, and only as group totals.
 - Upload fingerprints are stored per user, as hashes, outside the folder that serves recordings.
 - Model output is fallible: lecturers approve the key points, and the DNA shows the evidence quote for each judgement.
 
@@ -527,3 +793,12 @@ The offline comparison is word matching. It misses paraphrases that keep the mea
 - **Mastra compare-chain workflow:** judges every turn against every key point with the offline rules and no model call. `npm test` in `mastra/` checks the port against saved Python results.
 
 None of these were run against real Auth0 or ElevenLabs. The tests use test keys and mocked responses.
+
+## Merged build notes
+
+This build merges two independent implementations of the same two features. The Confidence page, the AI tutor (**Tutor**), confidence ratings inside the Arena games and interviews, the Targeted revision list, per-user cloud consent and the ElevenLabs tutor agent (`python -m app.socratic_agent`) come from one side. The multiple-choice **Quiz**, the scripted **Lessons** with the negation-aware matcher, the Lecturer practice insights page and the concurrency fixes come from the other. The chain-based Lecturer intelligence dashboard on the Class page (module filter, recurring mistakes, materials, advice with consent) is from the first side, and the practice insights page adds duels, boss fights and confidence data. Both sets of routes are live (`/api/confidence`, `/api/practice` and `/api/calibration`, `/api/socratic`) and the lecturer dashboard reads from all of them.
+
+## Round notes
+
+- The scripted Socratic lessons now recognise "Heat flows from hot to cold" and an explicit denial such as "It is false that resistors use up current", while wrong ideas such as "Cold flows into the drink" or "False, resistors use up current" are still challenged. Traps can carry an `except` list of phrases that mean the heat-flow idea is being stated correctly.
+- The top bar wraps onto a second row below 1520px wide, and wraps its links onto more rows whenever they would not fit, so every link, including the lecturer ones, stays visible.

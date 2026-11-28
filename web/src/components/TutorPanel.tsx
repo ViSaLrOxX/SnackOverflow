@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import { api } from "../api";
+import { go } from "../hooks/useRoute";
 import type { TutorPack } from "../types";
 import { AgentChat } from "./AgentChat";
 import { ErrorNote, Spinner, useAction } from "./ui";
@@ -14,11 +15,19 @@ export function TutorPanel({ code, turnId, userId, topic, offline = false }: {
   const { busy, error, run } = useAction();
 
   const open = () => run(async () => setPack(await api.tutor(code, turnId, userId)));
+  const guide = () => run(async () => {
+    const item = await api.newPractice({ user_id: userId, mode: "tutor", session_code: code, turn_id: turnId });
+    go(`#/tutor/${item.id}`);
+  });
 
   if (!pack) {
     return (
       <div className="tutor">
-        <button className="btn" onClick={open} disabled={busy}>{busy ? <Spinner label="Preparing" /> : "Open the tutor for my turn"}</button>
+        <div className="row wrap">
+          <button className="btn primary" onClick={guide} disabled={busy}>Guide me to it</button>
+          <button className="btn" onClick={open} disabled={busy}>{busy ? <Spinner label="Preparing" /> : "Open the tutor for my turn"}</button>
+        </div>
+        <p className="muted small">"Guide me to it" asks questions until you reach the idea yourself. The other button shows notes with the answer.</p>
         <ErrorNote error={error} />
       </div>
     );
@@ -61,7 +70,7 @@ export function TutorPanel({ code, turnId, userId, topic, offline = false }: {
       )}
       {tab === "voice" && (
         <Suspense fallback={<Spinner label="Loading voice" />}>
-          <VoiceTutorPanel variables={pack.agent_variables} />
+          <VoiceTutorPanel code={code} userId={userId} variables={pack.agent_variables} />
         </Suspense>
       )}
     </div>

@@ -21,6 +21,10 @@ def _env(name: str, default: str = "") -> str:
     return os.getenv(name, "").strip() or default
 
 
+def _at_least(raw: str, floor: int) -> int:
+    return max(floor, int(raw)) if raw.isdigit() else floor
+
+
 def _db_url(raw: str) -> str:
     for prefix in ("postgres://", "postgresql://"):
         if raw.startswith(prefix):
@@ -97,12 +101,17 @@ class Settings:
     offline_only: bool = (_env("WHISPER_OFFLINE_ONLY", "") or _env("OFFLINE_ONLY", "")).lower() in ("1", "true", "yes")
     elevenlabs_facilitator_agent_id: str = _env("ELEVENLABS_FACILITATOR_AGENT_ID")
     elevenlabs_agent_llm: str = _env("ELEVENLABS_AGENT_LLM", "gemini-3.1-flash-lite")
+    elevenlabs_socratic_agent_id: str = _env("ELEVENLABS_SOCRATIC_AGENT_ID")
     auth0_client_id: str = _env("AUTH0_CLIENT_ID")
     auth0_client_secret: str = _env("AUTH0_CLIENT_SECRET")
     auth0_allowed_emails: frozenset[str] = frozenset(v.lower() for v in _csv(_env("AUTH0_ALLOWED_EMAILS")))
     session_secret: str = _env("WHISPER_SESSION_SECRET") or secrets.token_hex(32)
     base_url: str = _env("WHISPER_BASE_URL", "http://localhost:5173").rstrip("/")
     require_cloud_consent: bool = _env("REQUIRE_CLOUD_CONSENT", "").lower() in ("1", "true", "yes")
+    insights_min_students: int = _at_least(_env("INSIGHTS_MIN_STUDENTS"), 3)
+    stripe_secret_key: str = _env("STRIPE_SECRET_KEY")
+    stripe_price_id: str = _env("STRIPE_PRICE_ID")
+    stripe_webhook_secret: str = _env("STRIPE_WEBHOOK_SECRET")
 
     elevenlabs_api_key: str = _env("ELEVENLABS_API_KEY")
     elevenlabs_agent_id: str = _env("ELEVENLABS_AGENT_ID")

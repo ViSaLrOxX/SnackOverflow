@@ -112,5 +112,5 @@ async def user_egress(user_id: str | None = None, db: AsyncSession = Depends(get
     user_id = await actor(db, user_id)
     if not user_id:
         raise HTTPException(400, "user_id is required")
-    rows = await datalog.entries(db, user_id)
+    rows = await datalog.entries(db, user_id, f"user:{user_id}")
     return {"entries": rows, "total_bytes": sum(r["bytes"] for r in rows)}

@@ -1,166 +1,165 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 import { useIdentity } from "../auth";
+import { calibrationLabel, CalibrationNote, Compare, ConfidenceGate } from "../components/Confidence";
+import { QuestionPicker } from "../components/QuestionPicker";
+import { ShareWithModule } from "../components/ShareModule";
+import { UserConsent } from "../components/UserConsent";
 import { Card, ErrorNote, Spinner, useAction } from "../components/ui";
-import type { CalibrationQuestion, CalibrationReport, CalibrationResult, CalibrationTopic } from "../types";
+import { go } from "../hooks/useRoute";
+import type { ConfidenceReport, Practice } from "../types";
 
-const VERDICT: Record<string, string> = {
-  collecting: "Collecting answers",
-  calibrated: "Well calibrated",
-  overconfident: "Overconfident",
-  underconfident: "Underconfident",
-  misconception_risk: "Possible misconception",
+const SOURCES: Record<string, string> = {
+  check: "Check yourself", detective: "Detective", daily: "Daily challenge", boss: "Boss battle", duel: "Duel",
+  interview: "Interview", socratic: "Socratic tutor",
 };
-
-function TopicRow({ t }: { t: CalibrationTopic }) {
-  return (
-    <div className={`calib ${t.verdict}`}>
-      <div className="row wrap between">
-        <h3>{t.topic}</h3>
-        <span className={`tag verdict-${t.verdict}`}>{VERDICT[t.verdict]}</span>
-      </div>
-      <div className="calib-bars">
-        <span className="small">Confidence {t.confidence}%</span>
-        <div className="bar" aria-hidden><span style={{ width: `${t.confidence}%` }} /></div>
-        <span className="small">Accuracy {t.accuracy}%</span>
-        <div className="bar acc" aria-hidden><span style={{ width: `${t.accuracy}%` }} /></div>
-      </div>
-      <p>{t.message}</p>
-      {t.confident_errors && t.confident_errors.length > 0 && (
-        <p className="small muted">Sure but wrong: {t.confident_errors.join(" / ")}</p>
-      )}
-      {(t.verdict === "misconception_risk" || t.verdict === "overconfident") && t.lesson && (
-        <a className="btn" href={`#/socratic/${t.lesson}`}>Revise with the Socratic tutor</a>
-      )}
-    </div>
-  );
-}
 
 export function ConfidencePage() {
   const { user } = useIdentity();
   const me = user!;
-  const [topics, setTopics] = useState<string[]>([]);
-  const [example, setExample] = useState<CalibrationTopic[]>([]);
-  const [report, setReport] = useState<CalibrationReport | null>(null);
-  const [topic, setTopic] = useState<string | null>(null);
-  const [queue, setQueue] = useState<CalibrationQuestion[]>([]);
-  const [confidence, setConfidence] = useState(50);
-  const [result, setResult] = useState<CalibrationResult | null>(null);
-  const [picked, setPicked] = useState<number | null>(null);
+  const [report, setReport] = useState<ConfidenceReport | null>(null);
   const load = useAction();
-  const start = useAction();
-  const answer = useAction();
+  const tutor = useAction();
+  const run = load.run;
 
-  useEffect(() => {
-    void load.run(async () => {
-      const [t, r] = await Promise.all([api.calibrationTopics(), api.calibrationReport(me.id)]);
-      setTopics(t.topics);
-      setExample(t.example);
-      setReport(r);
-    });
-  }, [me.id]);
+  const refresh = useCallback(() => {
+    void run(async () => setReport(await api.confidenceReport(me.id)));
+  }, [me.id, run]);
+  useEffect(refresh, [refresh]);
 
-  const begin = (name: string) => start.run(async () => {
-    const { questions } = await api.calibrationQuestions(me.id, name);
-    setTopic(name);
-    setQueue(questions);
-    setResult(null);
-    setPicked(null);
-    setConfidence(50);
+  const revise = (recordId: string) => tutor.run(async () => {
+    const item = await api.newPractice({ user_id: me.id, mode: "tutor", record_id: recordId });
+    go(`#/tutor/${item.id}`);
   });
-
-  const choose = (index: number) => {
-    const q = queue[0];
-    if (!q || result) return;
-    setPicked(index);
-    void answer.run(async () => {
-      const r = await api.calibrationAnswer({ user_id: me.id, question_id: q.id, choice: index, confidence });
-      setResult(r);
-      setReport(r.report);
-    });
-  };
-
-  const next = () => {
-    setQueue((q) => q.slice(1));
-    setResult(null);
-    setPicked(null);
-    setConfidence(50);
-  };
-
-  const current = queue[0];
 
   return (
     <div className="stack">
       <header className="page-head">
         <div>
           <p className="eyebrow">Confidence vs competence</p>
-          <h1>How sure are you, and how right are you?</h1>
-          <p className="lede">Say how confident you are before each answer. The tutor then compares that with what you actually got right. A big gap in either direction shows where to look. Nothing here reads emotion from your voice.</p>
+          <h1>Do you know what you know?</h1>
+          <p className="lede">Rate your confidence before you answer. Afterwards it is compared with how accurate the answer was. Nothing is guessed from your voice or how you sound.</p>
         </div>
       </header>
 
-      {topic && current ? (
-        <Card title={`${topic}: question ${5 - queue.length + 1} of 5`}>
-          <p className="question">{current.question}</p>
-          <label className="conf-slider">
-            How confident are you that you can answer this? <strong>{confidence}%</strong>
-            <input type="range" min={0} max={100} step={5} value={confidence} disabled={!!result}
-              onChange={(e) => setConfidence(Number(e.target.value))} aria-label="Confidence" />
-          </label>
-          <div className="choices">
-            {current.choices.map((c, i) => {
-              const state = result
-                ? i === result.correct_choice ? "right" : i === picked ? "wrong" : ""
-                : "";
-              return (
-                <button key={c} className={`choice ${state}`} disabled={!!result || answer.busy} onClick={() => choose(i)}>{c}</button>
-              );
-            })}
-          </div>
-          {result && (
-            <div className={`note ${result.correct ? "note-ok" : ""}`} role="status">
-              <p><strong>{result.correct ? "Correct." : "Not quite."}</strong> {result.explanation}</p>
-              {result.confident_error && <p>You were sure about this one, which is worth revising properly.</p>}
-              <button className="btn primary" onClick={next}>{queue.length > 1 ? "Next question" : "See my results"}</button>
-            </div>
-          )}
-          <ErrorNote error={answer.error} />
-        </Card>
-      ) : (
-        <Card title="Pick a topic">
-          {load.busy ? <Spinner label="Loading" /> : (
-            <div className="lesson-list">
-              {topics.map((t) => (
-                <button key={t} className="lesson" onClick={() => begin(t)} disabled={start.busy}>
-                  <strong>{t}</strong>
-                  <span className="muted small">5 questions</span>
-                </button>
-              ))}
-            </div>
-          )}
-          <ErrorNote error={load.error ?? start.error} />
-        </Card>
-      )}
+      <CheckYourself onAnswered={refresh} />
+      <ShareWithModule />
 
-      <Card title="Your results">
-        {report && report.topics.length > 0 ? (
-          <div className="stack">{report.topics.map((t) => <TopicRow key={t.topic} t={t} />)}</div>
+      <Card title="Your topics" aside={report?.overall && <span className="muted small">{report.overall.answers} rated answer(s)</span>}>
+        {!report ? (load.error ? <ErrorNote error={load.error} /> : <Spinner />) : report.topics.length === 0 ? (
+          <p className="muted">Nothing yet. Answer a question above, or rate your confidence in the Arena, the tutor or a technical interview.</p>
         ) : (
-          <p className="muted">Answer a few questions and your confidence and accuracy appear here, topic by topic.</p>
-        )}
-        {report && report.answered > 0 && (
-          <button className="link small" onClick={() => void api.calibrationReset(me.id).then(async () => setReport(await api.calibrationReport(me.id)))}>
-            Clear my results
-          </button>
+          <>
+            <ul className="topics">
+              {report.topics.map((t) => (
+                <li key={t.topic} className={`cal cal-${t.calibration}`}>
+                  <h3>
+                    {t.topic}
+                    <span className={`tag cal cal-${t.calibration}`}>{calibrationLabel[t.calibration]}</span>
+                    {t.revise && <span className="tag s-distorted">Revise</span>}
+                  </h3>
+                  <Compare confidence={t.confidence} accuracy={t.accuracy} />
+                  <p className="muted small">Average of the last {t.counted} of {t.answers} answer(s).</p>
+                </li>
+              ))}
+            </ul>
+            <p className="muted small">
+              A gap of {report.rules.gap} points or more counts as over or underconfident. Confidence of {report.rules.high_confidence}% or
+              more with accuracy under {report.rules.low_accuracy}% is flagged for revision. A few answers are an early signal, not a verdict.
+            </p>
+          </>
         )}
       </Card>
 
-      {example.length > 0 && (
-        <Card title="What the readings look like">
-          <p className="muted small">Example results, not yours.</p>
-          <div className="stack">{example.map((t) => <TopicRow key={t.topic} t={t} />)}</div>
+      {report && report.revision.length > 0 && (
+        <Card title="Targeted revision">
+          <p className="muted">You were confident here but the answer missed. The tutor will lead you there with questions.</p>
+          <ul className="topics">
+            {report.revision.map((r) => (
+              <li key={r.record_id} className="cal cal-overconfident">
+                <h3>{r.topic}<span className="tag">{SOURCES[r.source] ?? r.source}</span></h3>
+                <p>{r.question}</p>
+                <p className="muted small">Confidence {r.confidence}% · accuracy {r.accuracy}%</p>
+                {r.can_tutor ? (
+                  <button className="btn primary" disabled={tutor.busy} onClick={() => revise(r.record_id)}>Work it out with the tutor</button>
+                ) : (
+                  <p className="muted small">Add the correct idea for this topic on the Tutor page to revise it without an AI provider.</p>
+                )}
+              </li>
+            ))}
+          </ul>
+          <ErrorNote error={tutor.error} />
         </Card>
       )}
+      <UserConsent />
     </div>
+  );
+}
+
+function CheckYourself({ onAnswered }: { onAnswered: () => void }) {
+  const { user } = useIdentity();
+  const me = user!;
+  const [item, setItem] = useState<Practice | null>(null);
+  const [text, setText] = useState("");
+  const start = useAction();
+  const rate = useAction();
+  const answer = useAction();
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void answer.run(async () => {
+      setItem(await api.answerPractice(item!.id, me.id, text.trim()));
+      onAnswered();
+    });
+  };
+
+  const guide = () => start.run(async () => {
+    const next = await api.newPractice({ user_id: me.id, mode: "tutor", record_id: item!.result!.record_id });
+    go(`#/tutor/${next.id}`);
+  });
+
+  return (
+    <Card title="Check yourself">
+      {!item ? (
+        <QuestionPicker action="Show me the question" busy={start.busy} onPick={(choice) => start.run(async () => {
+          setText("");
+          setItem(await api.newPractice({ user_id: me.id, mode: "check", ...choice }));
+        })} />
+      ) : (
+        <div className="form">
+          <p className="eyebrow">{item.topic}</p>
+          <p className="question">{item.question}</p>
+          {!item.result ? (
+            <ConfidenceGate key={item.id} required busy={rate.busy}
+              onLock={async (value) => !!(await rate.run(() => api.ratePractice(item.id, me.id, value)))}>
+              {() => (
+                <form className="form" onSubmit={submit}>
+                  <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="Your answer, with the reason…" />
+                  <button className="btn primary" disabled={answer.busy || !text.trim()}>{answer.busy ? "Checking…" : "Submit answer"}</button>
+                </form>
+              )}
+            </ConfidenceGate>
+          ) : (
+            <>
+              <CalibrationNote result={item.result} />
+              <ul>{item.result.rows?.map((r, i) => <li key={i}><span className={`tag s-${r.status}`}>{r.status}</span> {r.point}</li>)}</ul>
+              <p className="muted small">
+                {item.result.marked_by === "rules"
+                  ? "Marked by the offline rules, which match key ideas and known mistakes and can misread unusual wording."
+                  : `Marked by ${item.result.marked_by}. Automatic marking can be wrong.`}
+              </p>
+              <div className="row wrap">
+                {item.result.accuracy < 100 && (
+                  <button className="btn primary" disabled={start.busy} onClick={guide}>Work it out with the tutor</button>
+                )}
+                <button className="btn ghost" onClick={() => setItem(null)}>Another question</button>
+              </div>
+            </>
+          )}
+          {!item.result && <button type="button" className="link small" onClick={() => setItem(null)}>Choose a different question</button>}
+        </div>
+      )}
+      <ErrorNote error={start.error ?? rate.error ?? answer.error} />
+    </Card>
   );
 }

@@ -15,6 +15,11 @@ cd "$root/backend"
 "$PY" negation_test.py
 "$PY" negated_claim_test.py
 "$PY" calibration_socratic_test.py
+"$PY" concurrency_insight_test.py
+"$PY" learning_test.py
+"$PY" insights_test.py
+"$PY" sharing_test.py
+"$PY" orgs_test.py
 cd "$root/web"
 npm run build
 cd "$root/mastra"

@@ -22,14 +22,14 @@ async def new_case(topic: str, fact: str) -> tuple[str, str]:
 
 
 async def judge(topic: str, fact: str, planted: str, explanation: str, answer: str) -> dict:
-    result, _ = await structured(
+    result, provider = await structured(
         "interview", VERDICT_SYSTEM,
         f"TOPIC: {topic}\nCORRECT FACT: {fact}\nPLANTED STATEMENT: {planted}\n"
         f"ERROR EXPLANATION: {explanation}\n\nLEARNER ANSWER: {answer}",
         DetectiveVerdict,
     )
     if result:
-        return result.model_dump()
+        return {**result.model_dump(), "marked_by": provider or "ai"}
 
     swaps = heuristics.flips(fact, planted)
     words = heuristics.tokens(answer)

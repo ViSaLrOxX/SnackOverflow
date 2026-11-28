@@ -3,6 +3,7 @@ import { api } from "../api";
 import { useIdentity } from "../auth";
 import { go } from "../hooks/useRoute";
 import type { Boss, DailyCase, DailyVerdict, Duel } from "../types";
+import { CalibrationNote, ConfidenceGate } from "./Confidence";
 import { Card, ErrorNote, Spinner, useAction, XPToast } from "./ui";
 
 function ShareId({ id }: { id: string }) {
@@ -38,6 +39,7 @@ export function Daily() {
   const [kase, setKase] = useState<DailyCase | null>(null);
   const [verdict, setVerdict] = useState<DailyVerdict | null>(null);
   const [text, setText] = useState("");
+  const [first, setFirst] = useState<DailyVerdict["calibration"]>(null);
   const load = useAction();
   const solve = useAction();
   const run = load.run;
@@ -46,19 +48,31 @@ export function Daily() {
     void run(async () => setKase(await api.daily()));
   }, [run]);
 
+  const submit = (e: FormEvent, confidence: number | null) => {
+    e.preventDefault();
+    void solve.run(async () => {
+      const next = await api.answerDaily(user!.id, text.trim(), confidence);
+      setVerdict(next);
+      if (next.calibration) setFirst(next.calibration);
+    });
+  };
+
   return (
     <Card title="Today's challenge" aside={kase && <span className="muted small">{kase.day}</span>}>
       {!kase ? (load.error ? <ErrorNote error={load.error} /> : <Spinner />) : (
-        <form className="form" onSubmit={(e) => {
-          e.preventDefault();
-          void solve.run(async () => setVerdict(await api.answerDaily(user!.id, text.trim())));
-        }}>
+        <div className="form">
           <blockquote className="suspect">“{kase.statement}”</blockquote>
           <p>{kase.task}</p>
-          <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="Your correction…" />
-          <button className="btn primary" disabled={solve.busy || text.trim().length < 5}>
-            {solve.busy ? "Checking…" : "Submit"}
-          </button>
+          <ConfidenceGate key={kase.id} note="Only your first try today counts towards your confidence record.">
+            {(confidence) => (
+              <form className="form" onSubmit={(e) => submit(e, verdict ? null : confidence)}>
+                <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="Your correction…" />
+                <button className="btn primary" disabled={solve.busy || text.trim().length < 5}>
+                  {solve.busy ? "Checking…" : "Submit"}
+                </button>
+              </form>
+            )}
+          </ConfidenceGate>
           {verdict && (
             <div className={`note ${verdict.correct ? "note-ok" : ""}`}>
               <strong>{verdict.correct ? "Solved." : "Not all of it yet. Try again."}</strong>
@@ -66,8 +80,9 @@ export function Daily() {
               <XPToast awards={verdict.xp_awarded} />
             </div>
           )}
+          <CalibrationNote result={first} />
           <ErrorNote error={solve.error} />
-        </form>
+        </div>
       )}
     </Card>
   );
@@ -78,6 +93,8 @@ export function BossBattle({ id }: { id?: string }) {
   const me = user!;
   const [boss, setBoss] = useState<Boss | null>(null);
   const [text, setText] = useState("");
+  const [attacks, setAttacks] = useState(0);
+  const [last, setLast] = useState<Boss["calibration"]>(null);
   const { busy, error, run } = useAction();
 
   const refresh = useCallback(() => {
@@ -114,14 +131,25 @@ export function BossBattle({ id }: { id?: string }) {
               Join this battle
             </button>
           ) : (
-            <form className="form" onSubmit={(e) => {
-              e.preventDefault();
-              void run(async () => { setBoss(await api.attackBoss(boss.id, me.id, text.trim())); setText(""); });
-            }}>
-              <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="Explain it…" />
-              <button className="btn primary" disabled={busy || !text.trim()}>{busy ? "Striking…" : "Attack"}</button>
-            </form>
+            <ConfidenceGate key={attacks}>
+              {(confidence) => (
+                <form className="form" onSubmit={(e) => {
+                  e.preventDefault();
+                  void run(async () => {
+                    const next = await api.attackBoss(boss.id, me.id, text.trim(), confidence);
+                    setBoss(next);
+                    setLast(next.calibration ?? null);
+                    setAttacks((n) => n + 1);
+                    setText("");
+                  });
+                }}>
+                  <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="Explain it…" />
+                  <button className="btn primary" disabled={busy || !text.trim()}>{busy ? "Striking…" : "Attack"}</button>
+                </form>
+              )}
+            </ConfidenceGate>
           )}
+          <CalibrationNote result={last} />
           <XPToast awards={boss.xp_awarded?.filter((a) => a.user_id === me.id)} />
           {boss.turns.length > 0 && (
             <ol className="turn-log">
@@ -185,19 +213,26 @@ export function DuelCard({ id }: { id?: string }) {
           <h3>{duel.topic}</h3>
           <p className="small muted">{duel.players.length ? `Answered: ${duel.players.join(", ")}` : "Nobody has answered yet."}</p>
           {!duel.you && !duel.done && (
-            <form className="form" onSubmit={(e) => {
-              e.preventDefault();
-              void run(async () => setDuel(await api.submitDuel(duel.id, me.id, text.trim())));
-            }}>
-              <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="Your explanation…" />
-              <button className="btn primary" disabled={busy || !text.trim()}>Submit my explanation</button>
-            </form>
+            <ConfidenceGate key={duel.id}>
+              {(confidence) => (
+                <form className="form" onSubmit={(e) => {
+                  e.preventDefault();
+                  void run(async () => setDuel(await api.submitDuel(duel.id, me.id, text.trim(), confidence)));
+                }}>
+                  <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="Your explanation…" />
+                  <button className="btn primary" disabled={busy || !text.trim()}>Submit my explanation</button>
+                </form>
+              )}
+            </ConfidenceGate>
           )}
           {duel.you && !duel.done && <p className="note">Saved. Send your opponent the ID; results appear when they answer.</p>}
           {duel.feedback && duel.you && (
             <div className="note note-ok">
               <strong>{duel.feedback.summary}{duel.you.improved ? " Better than your last duel on this topic." : ""}</strong>
               <ul>{duel.you.rows.map((r, i) => <li key={i}><span className={`tag s-${r.status}`}>{r.status}</span> {r.point}</li>)}</ul>
+              {duel.you.confidence !== null && duel.you.confidence !== undefined && (
+                <p className="small">You rated your confidence {duel.you.confidence}% and scored {Math.round(duel.you.score * 100)}%.</p>
+              )}
               {duel.feedback.ask_your_opponent_about.length > 0 && (
                 <p>Ask your opponent about: {duel.feedback.ask_your_opponent_about.join("; ")}</p>
               )}

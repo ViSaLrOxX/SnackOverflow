@@ -1,22 +1,32 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 import { useIdentity } from "../auth";
+import { LecturerInsights } from "../components/Insights";
 import { UploadScan } from "../components/UploadScan";
 import { Card, ErrorNote, Spinner, useAction } from "../components/ui";
 import { go } from "../hooks/useRoute";
 import type { Dashboard } from "../types";
 
 export function ClassPage() {
+  const { user } = useIdentity();
   return (
     <div className="stack">
       <header className="page-head">
-        
         <div>
           <p className="eyebrow">Guide's desk</p>
           <h1>Class tools</h1>
-          <p className="lede">Turn your notes into a practice chain, and see which ideas keep wandering off across your own chains. It measures ideas, never people.</p>
+          <p className="lede">See what your class misunderstands, turn your notes into a practice chain, and follow which ideas keep wandering off. It measures ideas, never people.</p>
         </div>
       </header>
+      {user!.role === "educator" && (
+        <>
+          <LecturerInsights />
+          <Card title="Organisation">
+            <p className="muted">Invite other lecturers and see totals across the modules you each choose to share.</p>
+            <a className="btn" href="#/org">Open organisation</a>
+          </Card>
+        </>
+      )}
       <LectureToChain />
       <ClassDashboard />
     </div>
@@ -30,13 +40,14 @@ function LectureToChain() {
   const [students, setStudents] = useState(3);
   const [points, setPoints] = useState(4);
   const [offline, setOffline] = useState(false);
+  const [course, setCourse] = useState("");
   const { busy, error, run } = useAction();
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
       const s = await api.lecture({
-        user_id: user!.id, title: title.trim() || "Lecture notes", notes: notes.trim(), students, points, offline,
+        user_id: user!.id, title: title.trim() || "Lecture notes", notes: notes.trim(), students, points, offline, course,
       });
       go(`#/s/${s.code}`);
     });
@@ -46,6 +57,7 @@ function LectureToChain() {
     <Card title="Lecture to chain">
       <form className="form" onSubmit={submit}>
         <label>Title<input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="How heat pumps work" /></label>
+        <label>Module (optional)<input value={course} onChange={(e) => setCourse(e.target.value)} maxLength={80} placeholder="Thermodynamics" /></label>
         <label>Notes
           <textarea rows={6} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={12000}
             placeholder="Paste a few full sentences from your lecture…" />
