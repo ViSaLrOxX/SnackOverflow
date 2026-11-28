@@ -1,0 +1,13 @@
+.env
+.venv/
+__pycache__/
+node_modules/
+dist/
+backend/whisper.db
+backend/storage/
+mastra/.mastra/
+mastra/**/mastra.db*
+web/.env.local
+web/dist/
+backend/scan_libraries/
+backend/models/
