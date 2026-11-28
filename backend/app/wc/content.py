@@ -1,19 +1,19 @@
 from __future__ import annotations
 
 DETECTIVE = [
-    {"id": "d1", "statement": "Resistors consume current in a series circuit.",
+    {"id": "d1", "topic": "Electronics", "statement": "Resistors consume current in a series circuit.",
      "points": "Current is conserved around a series circuit | wrong: consume current, use up current, current is used up\n"
                "Resistors dissipate energy as heat"},
-    {"id": "d2", "statement": "A heat pump creates heat from electricity, so it can never be more than 100 percent efficient.",
+    {"id": "d2", "topic": "Thermodynamics", "statement": "A heat pump creates heat from electricity, so it can never be more than 100 percent efficient.",
      "points": "A heat pump moves existing heat | wrong: creates heat, makes heat, generates heat\n"
                "The heat delivered can exceed the electrical work put in\nCoefficient of performance can be above one"},
-    {"id": "d3", "statement": "Heavier objects fall faster in a vacuum.",
+    {"id": "d3", "topic": "Mechanics", "statement": "Heavier objects fall faster in a vacuum.",
      "points": "In a vacuum all objects fall with the same acceleration | wrong: heavier falls faster, heavy objects fall faster\n"
                "Air resistance causes the difference seen in air"},
 ]
 
 BOSS_ENTROPY = {
-    "name": "Entropy Dragon", "hp": 100,
+    "name": "Entropy Dragon", "topic": "Thermodynamics", "hp": 100,
     "question": "Why can a heat pump have a coefficient of performance above one?",
     "points": "A heat pump moves heat instead of converting work directly into heat | wrong: creates heat, makes heat, converts electricity into heat\n"
               "The heat delivered equals the work input plus the heat taken from the cold source\n"
