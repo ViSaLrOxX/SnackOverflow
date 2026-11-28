@@ -18,7 +18,7 @@ from ..db import (
 )
 from ..services import knowledge_dna, participants, storage, voice, xp
 from ..wc.judge import parse_key_point
-from ..wc.translate import guess_language
+from ..wc.translate import guess_language, looks_english
 from ..services.realtime import hub
 from ..services.tutor import tutor_pack
 from .common import actor, get_user, read_input
@@ -146,9 +146,15 @@ async def add_turn(db: AsyncSession, session: ChainSession, *, text: str, displa
     detected = ""
     if lang == "en" and (guess := guess_language(text)) != "en":
         lang, detected = guess, f"Detected as {guess} although English was selected."
+    elif lang != "en" and (guess := guess_language(text)) not in ("en", lang):
+        lang, detected = guess, f"Detected as {guess} although {lang} was selected."
+    elif lang != "en" and looks_english(text):
+        lang, detected = "en", f"Detected as English although {lang} was selected."
     if lang != "en":
         translation, review = await knowledge_dna.translate(text, lang)
         review = " ".join(p for p in (review, detected) if p)
+    if lang == "en" and detected:
+        review = detected
     results, concerns, summary, analysed_by = await knowledge_dna.analyse_text(
         session.topic, session.key_points, previous, translation or text, session.reference_text or "")
     concerns = " ".join(c for c in (review, concerns) if c)
@@ -256,12 +262,10 @@ async def handoff(code: str, db: AsyncSession = Depends(get_db)) -> dict:
         raise HTTPException(409, f"Session is {session.status}")
     if session.turns:
         last = session.turns[-1]
-        # A turn given in another language reaches the next person in English only: the translation,
-        # never the original recording or transcript, so the chain doesn't carry on in that language.
         translated = bool(last.translation)
         return {"turn_index": len(session.turns), "from": last.display_name, "is_ai": last.is_ai,
                 "audio_url": None if translated else storage.media_url(last.audio_path),
-                "transcript": knowledge_dna.english(last), "lang": "en",
+                "transcript": knowledge_dna.english(last), "lang": last.lang if translated and last.translation == last.transcript else "en",
                 "translated_from": last.lang if translated else None}
     return {"turn_index": 0, "from": "Lecturer", "is_ai": False,
             "audio_url": storage.media_url(session.reference_audio), "transcript": session.reference_text}
@@ -270,7 +274,7 @@ async def handoff(code: str, db: AsyncSession = Depends(get_db)) -> dict:
 @router.post("/{code}/turns")
 async def submit_turn(code: str, user_id: str = Form(...), text: str | None = Form(None),
                       audio: UploadFile | None = File(None), consent: bool = Form(False),
-                      lang: Literal["en", "es", "fr", "de"] = Form("en"),
+                      lang: Literal["en", "es", "fr", "de", "zh", "hi", "ar", "bn", "pt", "ru", "ur"] = Form("en"),
                       db: AsyncSession = Depends(get_db)) -> dict:
     user = await get_user(db, user_id)
     async with hub.lock(code.upper()):
