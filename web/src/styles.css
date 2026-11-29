@@ -446,3 +446,10 @@ label.inline select { width: auto; }
 .shared { border: 0; padding: 0; margin: 0 0 1rem; display: grid; gap: .5rem; }
 .shared legend { font-weight: 600; margin-bottom: .4rem; padding: 0; }
 .join-code { font-size: 1.05rem; letter-spacing: .12em; padding: .1rem .45rem; border-radius: 6px; background: var(--surface-2); user-select: all; }
+
+.picks { list-style: none; padding: 0; margin: 0; display: grid; gap: .55rem; }
+.picks li { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 12px; padding: .6rem .85rem; }
+.picks .grow { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.hearts { color: var(--danger); font-size: 1.1rem; letter-spacing: .1em; }
+.hearts .spent { color: var(--muted); }
+.code-chip { flex-wrap: wrap; }
