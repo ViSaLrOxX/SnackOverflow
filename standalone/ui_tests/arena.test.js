@@ -94,6 +94,28 @@ describe("player", () => {
 });
 
 describe("group room", () => {
+  const keys = () => JSON.parse(localStorage.getItem("wc-host-keys"));
+
+  test("keeps the host key of each room made here and shows it", async () => {
+    const { server } = await arena({ "POST /api/rooms": room({ host_key: "first-key" }), "GET /api/rooms/ABC234/turn": turn() });
+    fill("a-r-kp", "Heat moves");
+    click("a-r-create");
+    await shows("a-room-out", "Host key: first-key. Keep it.");
+    server.routes["POST /api/rooms"] = room({ host_key: "second-key" });
+    click("a-r-create");
+    await shows("a-room-out", "second-key");
+    expect(keys()).toEqual(["second-key", "first-key"]);
+  });
+
+  test("still shows the host key when storage is blocked", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+    await arena({ "POST /api/rooms": room({ host_key: "only-key" }), "GET /api/rooms/ABC234/turn": turn() });
+    fill("a-r-kp", "Heat moves");
+    click("a-r-create");
+    await shows("a-room-out", "Host key: only-key.");
+    expect(keys()).toBeNull();
+  });
+
   test("creates a room and takes a turn", async () => {
     const { server } = await arena({
       "POST /api/rooms": room(),

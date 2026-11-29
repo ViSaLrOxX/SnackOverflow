@@ -285,6 +285,8 @@ describe("repair, questions and data", () => {
     expect(text("ask-out")).toContain("no speech recognition");
     window.SpeechRecognition = Recognition;
     click("ask-mic");
+    Recognition.all.at(-1).onerror();
+    expect(text("ask-out")).toBe("Could not hear that. Type the question instead.");
     Recognition.all.at(-1).hear("And why now?");
     await until(() => expect(server.last("POST", "/api/sessions/s1/ask").body.question).toBe("And why now?"));
     server.routes["POST /api/sessions/s1/ask"] = refuse("Compare first.");
@@ -372,6 +374,25 @@ describe("repair, questions and data", () => {
     expect(text("voice-msg")).toBe("Run the comparison first.");
   });
 
+  test("says why a debrief or the sample could not be played", async () => {
+    const { server } = await open(session({ sample: true }), { "POST /api/sessions/s1/narrate": refuse("Voice is switched off.") });
+    click("debrief");
+    await shows("voice-msg", "Voice is switched off.");
+    server.routes["GET /sample/debrief.wav"] = refuse("gone", 404);
+    click("sample-debrief");
+    await shows("voice-msg", "Could not play the sample debrief.");
+    expect(Player.all).toHaveLength(0);
+  });
+
+  test("lets go of the sound it has finished with", async () => {
+    await open(session({ sample: true }), { "GET /sample/debrief.wav": audio() });
+    click("sample-debrief");
+    await flush();
+    click("sample-debrief");
+    await flush();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:sound");
+  });
+
   test("plays the recorded sample debrief", async () => {
     await open(session({ sample: true }), { "GET /sample/debrief.wav": audio() });
     click("sample-debrief");
@@ -396,6 +417,55 @@ describe("repair, questions and data", () => {
     vi.stubGlobal("prompt", vi.fn(() => "Dr Rao"));
     click("wipe");
     await shows("wipe-msg", "only the host");
+  });
+
+  const KEY = "abcdefghij_ABCDEFGHIJ-12";
+  const deletes = (server) => server.calls.filter((c) => c.method === "DELETE");
+
+  async function room(answer, typed = null) {
+    localStorage.clear();
+    const out = await open(session({ private: true }), { "DELETE /api/sessions/s1": answer, "DELETE /api/sessions/s1?host=Dr%20Rao": answer });
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    vi.stubGlobal("prompt", vi.fn(() => typed));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    return out;
+  }
+
+  test("sends a typed host key in a header and never in the address", async () => {
+    const { server } = await room({ deleted: true }, `  ${KEY} `);
+    click("wipe");
+    await flush();
+    expect(deletes(server).map((c) => [c.url, c.headers["X-Host-Key"]])).toEqual([["/api/sessions/s1", KEY]]);
+  });
+
+  test("uses the host keys kept in this browser", async () => {
+    const { server } = await room({ deleted: true });
+    localStorage.setItem("wc-host-keys", JSON.stringify([KEY, "other"]));
+    click("wipe");
+    await flush();
+    expect(deletes(server)[0].headers["X-Host-Key"]).toBe(`${KEY},other`);
+    expect(prompt).not.toHaveBeenCalled();
+  });
+
+  test("asks for the key when the kept ones are refused, but not after other failures", async () => {
+    const { server } = await room(refuse("a room chain can only be removed with the room's host key", 403));
+    localStorage.setItem("wc-host-keys", JSON.stringify([KEY]));
+    click("wipe");
+    await shows("wipe-msg", "host key");
+    expect(prompt).toHaveBeenCalledTimes(1);
+    server.routes["DELETE /api/sessions/s1"] = refuse("the database cannot be reached", 503);
+    click("wipe");
+    await shows("wipe-msg", "database");
+    expect(prompt).toHaveBeenCalledTimes(1);
+  });
+
+  test("asks for the key when the kept ones cannot be read", async () => {
+    const { server } = await room({ deleted: true });
+    localStorage.setItem("wc-host-keys", "not json");
+    click("wipe");
+    await flush();
+    expect(prompt).toHaveBeenCalledTimes(1);
+    expect(deletes(server)).toHaveLength(0);
   });
 
   test("downloads the report and clears the chain after asking", async () => {
