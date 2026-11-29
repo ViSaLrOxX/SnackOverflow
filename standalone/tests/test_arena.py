@@ -158,6 +158,35 @@ class Dna(ArenaBase):
         self.assertEqual(self.call("GET", "/api/sessions/%s/dna" % sid)[0], 400)
 
 
+class RoomRepairs(ArenaBase):
+    def test_only_people_with_a_seat_can_rebuild_a_room_chain(self):
+        code = self.room()
+        self.call("POST", "/api/rooms/%s/join" % code, {"name": "Ana"})
+        self.say(code, "Dr Rao", 0, LECT)
+        self.say(code, "Ana", 1, "A heat pump makes heat.")
+        self.call("POST", "/api/rooms/%s/doppelganger" % code, {"name": "Dr Rao", "fill_all": True})
+        _, rev = self.call("GET", "/api/rooms/%s/reveal" % code)
+        url = "/api/sessions/%s/reverse" % rev["session"]
+        good = "A heat pump moves heat from a cold place to a warm place. It needs electricity to move heat against its natural direction. Heat naturally flows from hot to cold without help."
+        status, error = self.call("POST", url, {"text": good, "name": "Eve"})
+        self.assertEqual(status, 403)
+        self.assertIn("no seat", error["error"])
+        _, eve = self.call("GET", "/api/arena/profile/eve")
+        self.assertEqual(eve["xp"], 0)
+        self.assertEqual(self.call("POST", url, {"text": good})[0], 403)
+        status, ana = self.call("POST", url, {"text": good, "name": "ana"})
+        self.assertEqual((status, ana["xp"]), (200, 50))
+
+    def test_a_private_chain_without_a_room_still_scores(self):
+        sid = self.make()
+        self.call("POST", "/api/sessions/%s/analyze" % sid, {})
+        doc = self.srv.app.store.get(sid)
+        doc["private"] = True
+        self.srv.app.store.save(doc)
+        status, _ = self.call("POST", "/api/sessions/%s/reverse" % sid, {"text": LECT, "name": "Ana"})
+        self.assertEqual(status, 200)
+
+
 class Multilingual(ArenaBase):
     def test_translation_and_flags(self):
         sid = self.make(fill=False)
