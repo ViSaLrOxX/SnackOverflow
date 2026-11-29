@@ -40,7 +40,7 @@ const setup = createStep({
 
 const passAlong = createStep({
   id: "pass-along-ai-chain",
-  description: "Each labelled AI participant hears only the most recent fully correct turn and paraphrases it",
+  description: "Each labelled AI participant hears only the most recent turn that got nothing wrong and paraphrases it",
   inputSchema: setup.outputSchema,
   outputSchema: z.object({ code: z.string(), userId: z.string(), turns: z.array(z.object({ style: z.string(), text: z.string() })) }),
   execute: async ({ inputData, requestContext }) => {

@@ -160,9 +160,18 @@ async def push(session: ChainSession) -> None:
                                                           "turn_count": len(session.turns)})
 
 
+def passes_on(turn: Turn) -> bool:
+    """A turn is passed on unless it gets something wrong or carries none of the key points.
+
+    Partial and omitted points are normal losses in the game (and a good paraphrase is often graded
+    partial), so only a distorted point, or a turn with nothing left, is held back."""
+    statuses = [c.status for c in turn.changes]
+    return "distorted" not in statuses and (not statuses or any(s != "omitted" for s in statuses))
+
+
 def passed_on(session: ChainSession) -> Turn | None:
-    """The turn the next person hears: the most recent one that kept every key point, or None for the lecturer."""
-    return next((t for t in reversed(session.turns) if all(c.status == "retained" for c in t.changes)), None)
+    """The turn the next person hears: the most recent one that passes on, or None for the lecturer."""
+    return next((t for t in reversed(session.turns) if passes_on(t)), None)
 
 
 def heard_text(session: ChainSession) -> str:
