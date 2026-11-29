@@ -460,10 +460,21 @@
     recorderFor(i, function () { buildCards(); }, function (m) { btn.textContent = "Record"; btn.disabled = false; status.className = "muted"; status.textContent = m; });
   }
 
+  function pickVoice(voices) {
+    var wanted = navigator.language.toLowerCase().replace(/_/g, "-");
+    var same = voices.filter(function (v) { return v.lang.toLowerCase().replace(/_/g, "-").split("-")[0] === wanted.split("-")[0]; });
+    var warm = same.filter(function (v) { return /natural|neural|enhanced|premium|online/i.test(v.name); });
+    var exact = same.filter(function (v) { return v.lang.toLowerCase().replace(/_/g, "-") === wanted; });
+    return warm[0] || exact[0] || same[0];
+  }
+
   function speakLocal(text) {
     return new Promise(function (resolve) {
       if (!window.speechSynthesis) return resolve();
       var u = new SpeechSynthesisUtterance(text); u.onend = resolve; u.onerror = resolve;
+      var voice = pickVoice(window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : []);
+      if (voice) u.voice = voice;
+      u.rate = 0.95;
       window.speechSynthesis.speak(u);
     });
   }
