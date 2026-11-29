@@ -102,7 +102,7 @@ class App:
             raise ValueError("keep each key point under 200 characters")
         try:
             students = int(body.get("students", 4))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ValueError("students must be a number from 2 to 5")
         if not 2 <= students <= 5:
             raise ValueError("students must be a number from 2 to 5")
@@ -240,7 +240,7 @@ class App:
         try:
             students = int(b.get("students", 3))
             points = int(b.get("points", 4))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ValueError("students and points must be whole numbers")
         notes = b.get("notes", "")
         if not isinstance(notes, str):
@@ -345,6 +345,7 @@ def make_handler(app, loopback_bound=True):
         def read_body(self, limit=1024 * 1024):
             raw = (self.headers.get("Content-Length") or "0").strip()
             if not re.fullmatch(r"[0-9]+", raw):
+                # read(-1) would wait for the client to hang up, so refuse and drop the connection
                 self.close_connection = True
                 raise ValueError("invalid Content-Length")
             n = int(raw)
@@ -362,7 +363,7 @@ def make_handler(app, loopback_bound=True):
                 return {}
             try:
                 data = json.loads(raw)
-            except ValueError:
+            except (ValueError, RecursionError):
                 raise ValueError("invalid json")
             if not isinstance(data, dict):
                 raise ValueError("expected an object")
@@ -663,7 +664,7 @@ def make_handler(app, loopback_bound=True):
                 if service not in ("mastra-gemini",):
                     raise ValueError("unknown service")
                 app.need_consent(doc, "gemini")
-                app.store.log_egress(sid, service, str(b.get("purpose", ""))[:120], int(b.get("bytes", 0)))
+                app.store.log_egress(sid, service, str(b.get("purpose", ""))[:120], arena.byte_count(b.get("bytes", 0)))
                 return self.send(200, {"logged": True})
             if rest == ["egress"] and method == "GET":
                 return self.send(200, {"egress": app.store.egress(sid)})

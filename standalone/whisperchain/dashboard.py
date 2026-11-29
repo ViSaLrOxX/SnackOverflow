@@ -27,4 +27,4 @@ def build(docs):
     return {"sessions": len(sessions), "points": rows,
             "steps": [{"step": s, "first_changes": n} for s, n in sorted(step_hits.items())],
             "hardest_step": hardest,
-            "titles": [{"id": d["id"], "title": d["title"]} for d in sessions[:10]]}
+            "titles": [{"id": d["id"], "title": d["title"]} for d in sessions if not d.get("private")][:10]}

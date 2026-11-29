@@ -5,6 +5,7 @@ import time
 import uuid
 
 import json
+import math
 
 from . import analysis, cloud
 from . import engine as scoring
@@ -201,6 +202,12 @@ def translate_offline(text, lang):
     return " ".join(out), unknown, len(ws)
 
 
+def byte_count(value):
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 10 ** 12:
+        raise ValueError("bytes must be a whole number of 0 or more")
+    return value
+
+
 class Arena:
     def __init__(self, app):
         self.app = app
@@ -288,9 +295,11 @@ class Arena:
                 p["badges"].append(bid)
 
     def public_profile(self, p):
+        # An event's room code and reference id open the activity they name, so neither is published.
+        recent = [{k: v for k, v in e.items() if k not in ("room", "ref")} for e in p["events"][-10:][::-1]]
         return {"name": p["name"], "xp": p["xp"], "streak": p["streak"], "best_streak": p["best_streak"],
                 "badges": [{"id": b, "label": BADGES[b][0]} for b in p["badges"]], "opt_in": p["opt_in"],
-                "recent": p["events"][-10:][::-1]}
+                "recent": recent}
 
     def leaderboard(self):
         rows = [self.public_profile(p) for p in self.store.doc_list("profile") if p["opt_in"]]
@@ -306,7 +315,9 @@ class Arena:
                     r[p["key"]] = r.get(p["key"], 0) + e["xp"]
         out = []
         for code, members in rooms.items():
-            out.append({"room": code, "members": len(members), "total_xp": sum(members.values()),
+            room = self.store.doc_get("room", code)
+            shown = code if room and room.get("visibility") == "public" else "Private room"
+            out.append({"room": shown, "members": len(members), "total_xp": sum(members.values()),
                         "xp_per_member": round(sum(members.values()) / len(members), 1)})
         out.sort(key=lambda r: -r["xp_per_member"])
         return out
@@ -659,7 +670,10 @@ class Arena:
         if diff not in LIMITS:
             raise ValueError("difficulty must be easy, medium or hard")
         qs = BANK[kind]
-        count = min(max(int(b.get("count", 3)), 1), len(qs))
+        try:
+            count = min(max(int(b.get("count", 3)), 1), len(qs))
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("count must be a whole number")
         iid = uuid.uuid4().hex[:10]
         d = {"cloud": self.cloud_flag(b), "id": iid, "name": name, "kind": kind, "difficulty": diff, "pressure": bool(b.get("pressure")), "questions": qs[:count],
              "answers": [], "done": False, "note": "Feedback is formative practice, not a prediction of hiring outcomes."}
@@ -713,13 +727,15 @@ class Arena:
                         fb["notes"] = [str(raw["notes"]).strip()[:400]] + fb["notes"][:2]
                     if str(raw.get("follow_up", "")).strip():
                         fb["follow_up"] = str(raw["follow_up"]).strip()[:300]
-                except (KeyError, TypeError, ValueError):
+                except (KeyError, TypeError, ValueError, OverflowError):
                     note = "The model reply was unusable, so the offline rules were used."
             if note:
                 fb["cloud_note"] = note
             try:
                 secs = float(b.get("seconds", 0))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
+                secs = 0.0
+            if not math.isfinite(secs):
                 secs = 0.0
             if d["pressure"] and secs > LIMITS[d["difficulty"]]:
                 fb["over_time"] = "Answered in %d seconds against a limit of %d. Pressure mode is practice, so nothing is deducted." % (secs, LIMITS[d["difficulty"]])
@@ -749,7 +765,10 @@ class Arena:
             return self.interview_view(d)
 
     def boss_new(self, b):
-        players = [str(n).strip()[:40] for n in (b.get("players") or [b.get("name", "")]) if str(n).strip()]
+        given = b.get("players") or [b.get("name", "")]
+        if not isinstance(given, list):
+            raise ValueError("players must be a list of names")
+        players = [str(n).strip()[:40] for n in given if str(n).strip()]
         if not players:
             raise ValueError("at least one player name is needed")
         if len(players) > 6:
@@ -944,7 +963,7 @@ def route(arena, method, parts, body, query):
             c = d.get("cloud") or {}
             if not (c.get("given") and c.get("gemini")) or cloud.settings()["offline_only"]:
                 raise PermissionError("no cloud consent for Gemini on this activity")
-            a.store.log_egress(aid, "mastra-gemini", str(body.get("purpose", ""))[:120], int(body.get("bytes", 0)))
+            a.store.log_egress(aid, "mastra-gemini", str(body.get("purpose", ""))[:120], byte_count(body.get("bytes", 0)))
             return 200, {"logged": True}
         if len(r) == 2 and r[0] == "egress" and method == "GET":
             return 200, {"egress": a.store.egress(r[1])}

@@ -7,6 +7,7 @@ import uuid
 
 
 def _loads(raw):
+    # Older versions could save NaN or Infinity, which browsers cannot parse.
     return json.loads(raw, parse_constant=lambda _: 0)
 
 

@@ -203,18 +203,27 @@ def build_gemini_prompt(points, transcripts):
     return GEMINI_PROMPT % (len(transcripts) - 1, kp, tr)
 
 
+def model_text(value):
+    return value if isinstance(value, str) else ""
+
+
 def from_gemini(points, transcripts, raw):
+    """Turns a model's reply into an analysis. A reply of the wrong shape raises ValueError; a field that
+    should be text and is not counts as empty."""
     data = raw if isinstance(raw, dict) else json.loads(raw)
-    by_id = {p["id"]: p for p in data.get("points", [])}
+    rows = data.get("points", []) if isinstance(data, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(p, dict) and isinstance(p.get("id"), str) for p in rows):
+        raise ValueError("the model answer has the wrong shape")
+    by_id = {p["id"]: p for p in rows}
     off = analyze_offline(points, transcripts)
     out_points = []
     for idx, p in enumerate(points):
         g = by_id.get(p["id"])
-        if not g or len(g.get("statuses", [])) != len(transcripts):
+        if not g or not isinstance(g.get("statuses"), list) or len(g["statuses"]) != len(transcripts):
             raise ValueError("incomplete model answer")
         steps = []
         for s, status in enumerate(g["statuses"]):
-            if status not in RANK:
+            if not isinstance(status, str) or status not in RANK:
                 raise ValueError("bad status")
             base = dict(off["points"][idx]["steps"][s])
             base["status"] = status
@@ -223,10 +232,12 @@ def from_gemini(points, transcripts, raw):
         fs = g.get("first_change_step")
         if isinstance(fs, int) and 1 <= fs < len(transcripts):
             first = {"step": fs, "from": steps[fs - 1]["status"], "to": steps[fs]["status"],
-                     "dropped": [g["from_phrase"]] if g.get("from_phrase") else [],
-                     "introduced": [], "to_phrase": g.get("to_phrase", ""), "explanation": g.get("explanation", ""),
-                     "test_question": g.get("test_question", ""), "expected_answer": g.get("expected_answer", "")}
-            q = str(g.get("quote", "")).strip()
+                     "dropped": [model_text(g.get("from_phrase"))] if model_text(g.get("from_phrase")) else [],
+                     "introduced": [], "to_phrase": model_text(g.get("to_phrase")),
+                     "explanation": model_text(g.get("explanation")),
+                     "test_question": model_text(g.get("test_question")),
+                     "expected_answer": model_text(g.get("expected_answer"))}
+            q = model_text(g.get("quote")).strip()
             at = transcripts[fs].lower().find(q.lower()) if q else -1
             if at >= 0:
                 first["quote"] = transcripts[fs][at:at + len(q)]
@@ -242,7 +253,7 @@ def from_gemini(points, transcripts, raw):
             first = off["points"][idx]["first_change"]
         out_points.append({"id": p["id"], "text": p["text"], "steps": steps, "first_change": first})
     step_summary, text = summarize(out_points, len(transcripts))
-    return {"engine": "gemini", "points": out_points, "steps": step_summary, "summary": str(data.get("summary") or text)}
+    return {"engine": "gemini", "points": out_points, "steps": step_summary, "summary": model_text(data.get("summary")) or text}
 
 
 def offline_challenge_reply(analysis, point_id, message):

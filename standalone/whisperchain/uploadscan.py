@@ -20,21 +20,29 @@ SHINGLE = 5
 LOCAL_FLAG = 0.5
 SOURCE_FLAG = 0.35
 NSFW_FLAG = 0.7
+MAX_FRAMES = 300
+MAX_FRAME_SECONDS = 20.0
+# the one published copy of the model that fetch_nsfw_model accepts: repository commit and file checksum
+NSFW_REVISION = "1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5"
+NSFW_SHA256 = "d9afb1e057104e6cc8616d174f0f6a8b8b0389c839eea7d5efa4bdf1a77efd27"
 BLOCKED_NOTICES = ("copyright notice", "all rights reserved")
 MAX_IMAGES = 200
 MAX_IMAGE_SECONDS = 10.0
 
 _COPIED = r"(?:copied|reproduced|redistributed|distributed|shared)"
 _FORBIDDEN = r"(?:(?:may|must|should|shall)\s+not|cannot|(?:is|are)\s+not\s+to|not\s+to)\s+be\s+" + _COPIED
+# "This slide deck may not be reproduced", "No part of these notes ..."
 NOTICE_ABOUT_DOCUMENT = (
     r"\b(?:(?:this|these)\s+(?:[\w-]+\s+){0,2}?(?:document|materials?|publication|handouts?|slides?|deck|notes|booklet|"
     r"worksheet|presentation|resource|book|paper|content|work)|(?:lecture|course|class)\s+(?:notes|slides|materials?|handouts?))"
     r"\b[^.]{0,60}?\b" + _FORBIDDEN)
+# "... must not be distributed without written permission", "... may not be reproduced in any form"
 NOTICE_WITHOUT_PERMISSION = (
     r"\b(?:(?:do|may|must|should|shall)\s+not|cannot|not\s+to)\s+(?:be\s+)?(?:copy|reproduce|redistribute|distribute|share|"
     + _COPIED + r")\b[^.]{0,60}?\b(?:without\s+(?:[\w-]+\s+){0,2}?(?:written|prior)\s+(?:written\s+)?(?:permission|consent)|"
     r"without\s+(?:the\s+)?permission\s+(?:of|from)\s+the\s+(?:author|publisher|copyright|owner)|"
     r"in\s+any\s+form|in\s+whole\s+or\s+(?:in\s+)?part)")
+# a footer such as "Not to be redistributed." or "Please do not distribute." standing as its own sentence
 NOTICE_ON_ITS_OWN = (
     r"(?:^[\W_]*|[.!?;:|]\s+)(?:please\s+)?(?:(?:not\s+to\s+be|(?:may|must)\s+not\s+be)\s+" + _COPIED +
     r"|do\s+not\s+(?:copy|reproduce|redistribute|distribute)(?:\s+(?:or|and)\s+(?:copy|reproduce|redistribute|distribute|share))?)"
@@ -357,7 +365,12 @@ def nsfw_available():
     return True, ""
 
 
-def nsfw_score(data):
+def frame_budget():
+    """How many further animation frames, and how long, one upload may spend on them."""
+    return {"frames": MAX_FRAMES, "until": time.monotonic() + MAX_FRAME_SECONDS}
+
+
+def nsfw_score(data, budget=None):
     ok, why = nsfw_available()
     if not ok:
         return None, why
@@ -368,28 +381,51 @@ def nsfw_score(data):
     if path not in _session:
         _session[path] = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
     sess = _session[path]
+    budget = budget or frame_budget()
     try:
-        im = Image.open(io.BytesIO(data)).convert("RGB").resize((224, 224), Image.BILINEAR)
+        im = Image.open(io.BytesIO(data))
+        frame = im.convert("RGB")
     except Exception:
         return None, "image could not be decoded"
-    arr = (np.asarray(im, dtype=np.float32) / 255.0 - 0.5) / 0.5
-    arr = arr.transpose(2, 0, 1)[None, ...]
-    out = sess.run(None, {sess.get_inputs()[0].name: arr})[0][0]
-    e = np.exp(out - out.max())
-    p = e / e.sum()
-    return float(p[1]), ""
+    top = 0.0
+    while True:
+        arr = (np.asarray(frame.resize((224, 224), Image.BILINEAR), dtype=np.float32) / 255.0 - 0.5) / 0.5
+        arr = arr.transpose(2, 0, 1)[None, ...]
+        out = sess.run(None, {sess.get_inputs()[0].name: arr})[0][0]
+        e = np.exp(out - out.max())
+        p = e / e.sum()
+        top = max(top, float(p[1]))
+        if top >= NSFW_FLAG:
+            return top, ""
+        # An animation is only as safe as its worst frame, so keep going while there are more.
+        try:
+            im.seek(im.tell() + 1)
+        except EOFError:
+            return top, ""
+        except Exception:
+            return None, "an animation frame could not be decoded"
+        if budget["frames"] <= 0 or time.monotonic() > budget["until"]:
+            return None, "this animation is too long to check every frame"
+        budget["frames"] -= 1
+        try:
+            frame = im.convert("RGB")
+        except Exception:
+            return None, "an animation frame could not be decoded"
 
 
 def fetch_nsfw_model(dest=None):
     dest = dest or nsfw_model_path()
     os.makedirs(os.path.dirname(dest), exist_ok=True)
-    url = "https://huggingface.co/onnx-community/nsfw_image_detection-ONNX/resolve/main/onnx/model_quantized.onnx"
+    url = "https://huggingface.co/onnx-community/nsfw_image_detection-ONNX/resolve/%s/onnx/model_quantized.onnx" % NSFW_REVISION
     status, _, body = cloud.http(url, timeout=300)
     if status != 200 or len(body) < 10 * 1024 * 1024:
         raise RuntimeError("download failed")
+    digest = hashlib.sha256(body).hexdigest()
+    if digest != NSFW_SHA256:
+        raise RuntimeError("the downloaded file does not match the expected checksum, so it was not saved")
     with open(dest, "wb") as f:
         f.write(body)
-    return dest, hashlib.sha256(body).hexdigest()
+    return dest, digest
 
 
 def sentences_for_search(text, limit=3):
@@ -573,8 +609,9 @@ def scan(filename, data, library=(), crawl_allowed=False, log=None, crawl_blocke
 
     images = []
     ok, why = nsfw_available() if doc["images"] else (True, "")
+    budget = frame_budget()
     for name, img in doc["images"]:
-        score, err = nsfw_score(img) if ok else (None, why)
+        score, err = nsfw_score(img, budget) if ok else (None, why)
         item = {"name": name, "nsfw_score": None if score is None else round(score, 3), "note": err}
         images.append(item)
         if score is not None and score >= NSFW_FLAG:

@@ -105,10 +105,12 @@ def gemini_generate(parts, json_mode=True):
 
     raw = first_available()
     try:
-        data = json.loads(raw)
-        return data["candidates"][0]["content"]["parts"][0]["text"]
+        text = json.loads(raw)["candidates"][0]["content"]["parts"][0]["text"]
     except Exception:
         raise CloudError("unreadable gemini response")
+    if not isinstance(text, str):
+        raise CloudError("unreadable gemini response")
+    return text
 
 
 def gemini_json(prompt):
@@ -232,8 +234,10 @@ def cohere_embed(texts, input_type):
         vecs = json.loads(raw)["embeddings"]["float"]
     except Exception:
         raise CloudError("unreadable cohere response")
-    if len(vecs) != len(texts):
+    if not isinstance(vecs, list) or len(vecs) != len(texts):
         raise CloudError("cohere returned the wrong number of vectors")
+    if not all(isinstance(v, list) and all(isinstance(x, (int, float)) for x in v) for v in vecs):
+        raise CloudError("unreadable cohere response")
     return vecs
 
 
