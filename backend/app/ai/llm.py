@@ -160,7 +160,7 @@ async def embed(texts: list[str]) -> list[list[float]] | None:
                                         "input_type": "search_document", "embedding_types": ["float"]})
             r.raise_for_status()
             vectors = r.json()["embeddings"]["float"]
-    except (httpx.HTTPError, KeyError, TypeError, ValueError) as e:
+    except (httpx.HTTPError, KeyError, TypeError, ValueError, datalog.DataLogUnavailable) as e:
         log.warning("Cohere embeddings failed (%s)", type(e).__name__)
         return None
     return vectors if len(vectors) == len(texts) else None
