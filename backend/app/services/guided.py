@@ -54,7 +54,6 @@ def says(patterns: list[str], text: str) -> bool:
                 negative_pattern = "not" in pattern or "n'" in pattern
                 for found in re.finditer(pattern, window, re.IGNORECASE):
                     before = window[:found.start()]
-                    # The previous stretch holds this match too, with the words in front of it.
                     if part and len(before.split()) < LEAD:
                         continue
                     if negative_pattern:

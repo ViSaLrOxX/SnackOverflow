@@ -10,12 +10,17 @@ ALLOWED = {".webm", ".mp3", ".wav", ".m4a", ".ogg", ".mp4"}
 MAX_BYTES = 15 * 1024 * 1024
 
 
-def save_audio(session_id: str, data: bytes, filename: str | None) -> str:
+def audio_suffix(data: bytes, filename: str | None) -> str:
     suffix = Path(filename or "audio.webm").suffix.lower() or ".webm"
     if suffix not in ALLOWED:
         raise ValueError(f"Unsupported audio type {suffix}")
     if len(data) > MAX_BYTES:
         raise ValueError("Audio file too large (max 15 MB)")
+    return suffix
+
+
+def save_audio(session_id: str, data: bytes, filename: str | None) -> str:
+    suffix = audio_suffix(data, filename)
     folder = settings.storage_dir / session_id
     folder.mkdir(parents=True, exist_ok=True)
     name = f"{new_id()}{suffix}"
