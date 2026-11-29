@@ -3,8 +3,7 @@ import { useRecorder } from "../hooks/useRecorder";
 import type { SpokenInput } from "../types";
 
 export function SpokenInputForm({
-  submitLabel, placeholder, busy, maxSeconds = 45, minChars = 3, onSubmit, voiceAvailable = true, fill,
-  consentNote = "I consent to this recording being stored and transcribed for this session. The room owner can delete it.",
+  submitLabel, placeholder, busy, maxSeconds = 45, minChars = 3, onSubmit, voiceAvailable = true, keepAudio = true, fill,
 }: {
   submitLabel: string;
   placeholder: string;
@@ -12,6 +11,7 @@ export function SpokenInputForm({
   maxSeconds?: number;
   minChars?: number;
   voiceAvailable?: boolean;
+  keepAudio?: boolean;
   fill?: { text: string } | null;
   consentNote?: string;
   onSubmit: (input: SpokenInput) => Promise<unknown> | void;
@@ -23,12 +23,14 @@ export function SpokenInputForm({
 
   useEffect(() => {
     if (!fill) return;
+    rec.reset();
     setText(fill.text);
     setMode("text");
-  }, [fill]);
+  }, [fill, rec.reset]);
 
   const hasAudio = mode === "voice" && !!rec.blob;
-  const canSubmit = !busy && (mode === "voice" ? hasAudio && consent : text.trim().length >= minChars);
+  const hasText = text.trim().length >= minChars;
+  const canSubmit = !busy && (mode === "voice" ? hasAudio && consent && (voiceAvailable || hasText) : hasText);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -52,10 +54,7 @@ export function SpokenInputForm({
           Record
         </button>
         <button type="button" role="tab" aria-selected={mode === "text"} className={mode === "text" ? "on" : ""}
-          onClick={() => {
-            if (rec.state === "recording") rec.reset();
-            setMode("text");
-          }}>
+          onClick={() => { rec.reset(); setMode("text"); }}>
           Type
         </button>
       </div>
@@ -63,7 +62,7 @@ export function SpokenInputForm({
       {mode === "voice" ? (
         <div className="recorder">
           {!voiceAvailable && (
-            <p className="muted small">Speech-to-text isn't available here, so also type what you said below.</p>
+            <p className="muted small">Automatic transcription is unavailable here. Record, then type what you said below.</p>
           )}
           {rec.state === "recording" ? (
             <button type="button" className="btn rec-btn live" onClick={rec.stop}>
@@ -83,7 +82,10 @@ export function SpokenInputForm({
           )}
           <label className="check">
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-            {consentNote}
+            {keepAudio ? (voiceAvailable
+              ? "I consent to this recording being stored and transcribed for this session. The room owner can delete it."
+              : "I consent to saving this recording and its transcript for this session. The room owner can delete them.")
+              : "I consent to transcribing this recording for my interview. Only the transcript is saved."}
           </label>
         </div>
       ) : (

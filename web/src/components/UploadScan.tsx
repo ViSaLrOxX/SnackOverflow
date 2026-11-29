@@ -11,7 +11,9 @@ function headline(r: ScanResult): string {
   return r.text ? `${r.filename}: nothing flagged, text loaded.` : `${r.filename}: nothing flagged, but it has no text to load.`;
 }
 
-export function UploadScan({ onText, limit = 30000, offline = false }: { onText: (text: string) => void; limit?: number; offline?: boolean }) {
+export function UploadScan({ onText, limit = 30000, roomCode, offline = false }: {
+  onText: (text: string) => void; limit?: number; roomCode?: string; offline?: boolean;
+}) {
   const { user } = useIdentity();
   const [web, setWeb] = useState(false);
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -24,7 +26,7 @@ export function UploadScan({ onText, limit = 30000, offline = false }: { onText:
     if (!file) return;
     setResult(null);
     void run(async () => {
-      const r = await api.scanUpload(user!.id, file, web, offline);
+      const r = await api.scanUpload(user!.id, file, !offline && web, roomCode);
       setResult(r);
       if (r.status === "passed" && r.text) load(r);
     });
@@ -38,14 +40,10 @@ export function UploadScan({ onText, limit = 30000, offline = false }: { onText:
   return (
     <details className="upload">
       <summary>Load from a file (slides, Word, PDF, text or image)</summary>
-      {offline ? (
-        <p className="muted small">Offline room: the file is checked on this server only, with no web search.</p>
-      ) : (
-        <label className="check">
-          <input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} />
-          Also search the web for the source (sends a few short phrases from the file to a search site)
-        </label>
-      )}
+      {!offline && <label className="check">
+        <input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} />
+        Also search the web for the source (sends a few short phrases from the file to a search site)
+      </label>}
       <input type="file" aria-label="File to check" disabled={busy}
         accept=".pptx,.docx,.pdf,.txt,.md,.png,.jpg,.jpeg,.gif,.webp,.bmp"
         onChange={(e) => {
