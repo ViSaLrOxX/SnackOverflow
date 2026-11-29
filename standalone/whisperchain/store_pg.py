@@ -9,7 +9,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from .arena import merge_profile
-from .store import StorageUnavailable, Store, _loads
+from .store import MAX_STEPS, StorageUnavailable, Store, _loads
 
 
 class PgStore(Store):
@@ -94,7 +94,7 @@ class PgStore(Store):
                     self.db.execute("delete from wc_steps where session=%s", (sid,))
                     self.db.execute("delete from wc_docs where doc->>'session'=%s", (sid,))
         finally:
-            for i in range(0, 6):
+            for i in range(MAX_STEPS):
                 try:
                     os.remove(self.audio_path(sid, i))
                 except OSError:

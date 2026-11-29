@@ -7,6 +7,8 @@ import uuid
 import weakref
 from typing import Any
 
+MAX_STEPS = 6
+
 
 class StorageUnavailable(Exception):
     """The request needs data in a database that cannot be reached."""
@@ -94,7 +96,7 @@ class Store:
                         pass
                 self.db.commit()
         finally:
-            for i in range(0, 6):
+            for i in range(MAX_STEPS):
                 try:
                     os.remove(self.audio_path(sid, i))
                 except OSError:

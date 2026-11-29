@@ -19,7 +19,7 @@ from functools import partial
 from . import agent, analysis, arena, cloud
 from . import engine as scoring
 from . import dashboard, dotenv, evidence, lecture, uploadscan
-from .store import StorageUnavailable, Store
+from .store import MAX_STEPS, StorageUnavailable, Store
 
 
 def open_store(data_dir):
@@ -122,7 +122,7 @@ class App:
             students = int(body.get("students", 4))
         except (TypeError, ValueError, OverflowError):
             raise ValueError("students must be a number from 2 to 5")
-        if not 2 <= students <= 5:
+        if not 2 <= students <= MAX_STEPS - 1:
             raise ValueError("students must be a number from 2 to 5")
         doc = {"title": title, "students": students, "verdicts": [], "sample": bool(body.get("_sample")),
                "instructions": str(body.get("instructions", ""))[:400], "key_points_text": kp, "points": points,
@@ -462,7 +462,7 @@ def make_handler(app, loopback_bound=True):
                     return self.send(200, {"sessions": [{"id": d["id"], "title": d["title"]} for d in app.store.list() if not d.get("private")]})
             if parts and parts[0] in ("arena", "rooms", "duels", "interviews", "boss"):
                 if method == "POST" and parts[0] == "rooms" and (len(parts) == 1 or (len(parts) == 3 and parts[2] == "join")) and not app.attempt_allowed(
-                        "room", self.client_ip()):
+                        "create" if len(parts) == 1 else "join", self.client_ip()):
                     return self.err(429, "too many attempts to create or join rooms, wait a minute")
                 query = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
                 body = self.json_body() if method == "POST" else {}
@@ -802,7 +802,8 @@ def make_handler(app, loopback_bound=True):
             return self.client_address[0]
 
         def secure_request(self):
-            forwarded = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+            trusted = os.environ.get("WHISPER_TRUST_PROXY") == "1"
+            forwarded = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower() if trusted else ""
             origin = (self.headers.get("Origin") or "").lower()
             return forwarded == "https" or origin.startswith("https://")
 
