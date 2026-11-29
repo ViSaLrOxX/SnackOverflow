@@ -11,7 +11,7 @@ export interface Identity {
   status: "loading" | "signed-out" | "ready" | "error";
   user: User | null;
   error: string | null;
-  login: () => void;
+  login: (role?: Role) => void;
   logout: () => void;
   devSignIn: (name: string, role: Role) => Promise<void>;
   setUser: (u: User) => void;
@@ -23,6 +23,36 @@ export function useIdentity(): Identity {
   const ctx = useContext(IdentityContext);
   if (!ctx) throw new Error("useIdentity must be used inside <IdentityProvider>");
   return ctx;
+}
+
+const JOIN_ROLE_KEY = "whisper:join-role";
+
+function rememberRole(role?: Role) {
+  try {
+    if (role) sessionStorage.setItem(JOIN_ROLE_KEY, role);
+    else sessionStorage.removeItem(JOIN_ROLE_KEY);
+  } catch {
+  }
+}
+
+function chosenRole(): Role | undefined {
+  try {
+    const role = sessionStorage.getItem(JOIN_ROLE_KEY);
+    return role === "student" || role === "educator" ? role : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function linkAccount(name: string | undefined): Promise<User> {
+  try {
+    const user = await api.signIn({ name, role: chosenRole() });
+    rememberRole();
+    return user;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 403) rememberRole();
+    throw e;
+  }
 }
 
 export function IdentityProvider({ children }: { children: ReactNode }) {
@@ -67,7 +97,7 @@ function Auth0Identity({ children }: { children: ReactNode }) {
       return;
     }
     let cancelled = false;
-    api.signIn({ name: profile?.name || profile?.nickname || undefined })
+    linkAccount(profile?.name || profile?.nickname || undefined)
       .then((u) => !cancelled && setUser(u))
       .catch((e: Error) => !cancelled && setLinkError(
         e instanceof ApiError && e.status === 401
@@ -85,7 +115,10 @@ function Auth0Identity({ children }: { children: ReactNode }) {
       : isAuthenticated && user ? "ready" : "signed-out",
     user,
     error: error?.message ?? linkError,
-    login: () => loginWithRedirect({ appState: { returnTo: window.location.hash || "#/" } }),
+    login: (role) => {
+      rememberRole(role);
+      void loginWithRedirect({ appState: { returnTo: window.location.hash || "#/" } });
+    },
     logout: () => logout({ logoutParams: { returnTo: window.location.origin + window.location.pathname } }),
     devSignIn: async () => {
       throw new Error("Dev sign-in is disabled when Auth0 is configured");
@@ -114,7 +147,7 @@ function ServerIdentity({ children }: { children: ReactNode }) {
     setTokenGetter(async () => null);
     setAgentTokenGetter(() => api.serverToken().then((t) => t.access_token, () => null));
     api.serverMe()
-      .then((me) => api.signIn({ name: me.name || undefined }))
+      .then((me) => linkAccount(me.name || undefined))
       .then(setUser)
       .catch((e: Error) => !(e instanceof ApiError && e.status === 401) && setError(e.message))
       .finally(() => setChecked(true));
@@ -125,7 +158,8 @@ function ServerIdentity({ children }: { children: ReactNode }) {
     status: !checked ? "loading" : error ? "error" : user ? "ready" : "signed-out",
     user,
     error,
-    login: () => {
+    login: (role) => {
+      rememberRole(role);
       window.location.href = `${config.apiUrl}/auth/login?to=${encodeURIComponent(window.location.hash || "#/")}`;
     },
     logout: () => {
