@@ -1,4 +1,5 @@
-import json, sys
+import json
+import sys
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))))
 from whisperchain import analysis
 from whisperchain.server import SAMPLE
@@ -73,7 +74,9 @@ for hp0 in (100, 90):
                 continue
             j = analysis.judge(p, t)
             if j["status"] == "survived":
-                d["cleared"].append(p["id"]); hit.append(p["text"]); dmg += per
+                d["cleared"].append(p["id"])
+                hit.append(p["text"])
+                dmg += per
             else:
                 if j["status"] == "distorted":
                     wrong.append(p["text"])
@@ -98,6 +101,21 @@ defect_cases += [
     ("Pumps move heat\x85now | wrong: makes heat\x1c", "Pumps\x85make heat. \ufeffPumps move heat\x1cnow.", ""),
     ("\ufb01re \U0001D41A\U0001D41Bs warm", "\ufb01re warm", ""),
 ]
+creates = "A heat pump creates new heat | wrong: creates heat"
+defect_cases += [(creates, said, "") for said in (
+    "None of this means a heat pump creates new heat.",
+    "This does not mean that a heat pump creates new heat.",
+    "It is not true that a heat pump creates heat.",
+    "It's false to say that a heat pump creates new heat.",
+    "Nobody should believe that a heat pump creates new heat.",
+    "That isn\u2019t the case that a heat pump creates new heat",
+    "It is true that a heat pump creates new heat.",
+    "It's not true that pumps stop, but a heat pump creates new heat.",
+    "This does not mean it is loud. A heat pump creates new heat.",
+    "None of this means much, a heat pump creates new heat.",
+    "Caf\u00e9 owners: none of that proves heat_but pumps create heat; ThIs DoEsNt MeAn a heat pump creates new heat",
+    "None of this means \U0001D41A\U0001D41B heat pump creates new heat BUT a heat pump creates heat",
+)]
 dj = []
 for kp, text, ref in defect_cases:
     pt = analysis.parse_key_points(kp)[0]
