@@ -1,6 +1,5 @@
 import asyncio
 import os
-import sys
 import tempfile
 
 tmp = tempfile.mkdtemp(prefix="whisper-insight-")
@@ -72,7 +71,8 @@ async def main():
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
             P = c.post
-            user = lambda n, role="student": P("/api/users", json={"name": n, "role": role})
+            def user(n, role="student"):
+                return P("/api/users", json={"name": n, "role": role})
             u = (await user("U")).json()["id"]
             q = bank.QUESTIONS[0]
             wrong = (q["answer"] + 1) % len(q["choices"])

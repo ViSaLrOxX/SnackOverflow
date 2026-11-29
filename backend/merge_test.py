@@ -61,7 +61,8 @@ except ValueError:
 print("scoring rules: ok")
 
 with TestClient(app) as c:
-    user = lambda n: ok(c.post("/api/users", json={"name": n}))["id"]
+    def user(n):
+        return ok(c.post("/api/users", json={"name": n}))["id"]
     guide, amy, ben, out = (user(n) for n in ("Guide", "Amy", "Ben", "Outsider"))
 
     sample = ok(c.post("/api/sample", json={"user_id": guide}))
@@ -143,8 +144,8 @@ with TestClient(app) as c:
     wrong_go = ok(c.post("/api/daily/answer", json={"user_id": out, "text": "Nothing to add."}))
     assert not wrong_go["correct"]
     labels = [r["point"] for r in wrong_go["rows"]]
-    assert all(l.startswith("Idea ") for l in labels) and len(set(labels)) == len(labels), labels
-    assert all("haven't covered" not in l for l in labels)
+    assert all(label.startswith("Idea ") for label in labels) and len(set(labels)) == len(labels), labels
+    assert all("haven't covered" not in label for label in labels)
     nogap = c.post("/api/challenges/detective", json={"user_id": guide})
     assert nogap.status_code == 400 and "guide" in nogap.json()["detail"] and "turn" in nogap.json()["detail"], nogap.text
     print("daily challenge, badges: ok")

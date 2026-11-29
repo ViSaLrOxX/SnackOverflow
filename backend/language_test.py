@@ -79,7 +79,8 @@ check("evidence guard downgrades empty evidence", [r.status for r in results] ==
 check("summary matches the downgraded results", summary == "1 of 3 key points came through intact.")
 
 with TestClient(app) as c:
-    user = lambda n, r="student": c.post("/api/users", json={"name": n, "role": r}).json()["id"]
+    def user(n, r="student"):
+        return c.post("/api/users", json={"name": n, "role": r}).json()["id"]
     lecturer, a, b, d = user("L", "educator"), user("A"), user("B"), user("C")
     code = c.post("/api/sessions", json={"owner_id": lecturer, "topic": "Heat", "max_turns": 6}).json()["code"]
     c.post(f"/api/sessions/{code}/reference", data={"user_id": lecturer, "text": "Heat flows from hot objects to cold objects."})

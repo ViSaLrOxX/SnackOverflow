@@ -20,7 +20,8 @@ def ok(r):
 
 with TestClient(app) as c:
     print("health:", ok(c.get("/api/health")))
-    user = lambda name, role="student": ok(c.post("/api/users", json={"name": name, "role": role}))["id"]
+    def user(name, role="student"):
+        return ok(c.post("/api/users", json={"name": name, "role": role}))["id"]
     lecturer = user("Dr Lee", "educator")
     s1, s2, s3, s4 = (user(n) for n in ("Amy", "Ben", "Cal", "Dee"))
 
