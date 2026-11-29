@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import datalog
@@ -39,18 +39,29 @@ def _day(dt: datetime) -> date:
     return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).date()
 
 
+async def reserve(db: AsyncSession, user_ids: list[str]) -> None:
+    if db.get_bind().dialect.name != "postgresql":
+        return
+    for user_id in user_ids:
+        await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:user_id))"), {"user_id": user_id})
+
+
 async def award(db: AsyncSession, user_id: str | None, kind: str,
                 session_id: str | None = None, ref_id: str | None = None) -> list[XPEvent]:
     if not user_id:
         return []
+    await reserve(db, [user_id])
     if ref_id:
         exists = await db.scalar(select(XPEvent.id).where(
             XPEvent.user_id == user_id, XPEvent.kind == kind, XPEvent.ref_id == ref_id))
         if exists:
             return []
     today = _day(now())
-    made = await db.scalars(select(XPEvent.created_at).where(XPEvent.user_id == user_id, XPEvent.kind == kind))
-    if sum(_day(d) == today for d in made) >= DAILY_CAP.get(kind, DEFAULT_CAP):
+    midnight = datetime(today.year, today.month, today.day, tzinfo=timezone.utc)
+    made = await db.scalar(select(func.count()).select_from(XPEvent).where(
+        XPEvent.user_id == user_id, XPEvent.kind == kind, XPEvent.created_at >= midnight,
+        XPEvent.created_at < midnight + timedelta(days=1)))
+    if made >= DAILY_CAP.get(kind, DEFAULT_CAP):
         return []
     events = [XPEvent(user_id=user_id, session_id=session_id, kind=kind, points=XP[kind], ref_id=ref_id)]
     db.add(events[0])
@@ -68,7 +79,7 @@ async def award(db: AsyncSession, user_id: str | None, kind: str,
 
 
 async def badges(db: AsyncSession, user_id: str) -> list[dict]:
-    kinds = set(await db.scalars(select(XPEvent.kind).where(XPEvent.user_id == user_id)))
+    kinds = set(await db.scalars(select(XPEvent.kind).where(XPEvent.user_id == user_id).distinct()))
     return [{"id": bid, "label": label} for bid, (label, kind) in BADGES.items() if kind in kinds]
 
 
@@ -84,7 +95,7 @@ async def current_streak(db: AsyncSession, user_id: str) -> int:
 
 
 async def total_xp(db: AsyncSession, user_id: str) -> int:
-    return sum(await db.scalars(select(XPEvent.points).where(XPEvent.user_id == user_id)))
+    return int(await db.scalar(select(func.coalesce(func.sum(XPEvent.points), 0)).where(XPEvent.user_id == user_id)))
 
 
 async def leaderboard(db: AsyncSession, scope: str, days: int, limit: int = 20) -> list[dict]:
@@ -106,7 +117,7 @@ async def leaderboard(db: AsyncSession, scope: str, days: int, limit: int = 20) 
         board = [
             {"session_code": sessions[sid].code, "topic": sessions[sid].topic, "members": len(members[sid]),
              "xp_per_member": round(points[sid] / len(members[sid]), 1)}
-            for sid in points if sid in sessions and sessions[sid].visibility == "public"
+            for sid in points if sid in sessions and len(members[sid]) > 1 and sessions[sid].visibility == "public"
             and not (sessions[sid].offline and datalog.from_agent())
         ]
         board.sort(key=lambda r: r["xp_per_member"], reverse=True)
@@ -130,7 +141,8 @@ async def knowledge_gaps(db: AsyncSession, user_id: str, limit: int = 10) -> lis
         .join(Turn, Turn.id == ConceptChange.turn_id)
         .join(KeyPoint, KeyPoint.id == ConceptChange.key_point_id)
         .join(ChainSession, ChainSession.id == Turn.session_id)
-        .where(Turn.user_id == user_id, ConceptChange.status.in_(["distorted", "omitted"]))
+        .where(Turn.user_id == user_id, ConceptChange.status.in_(["distorted", "omitted"]),
+               or_(ChainSession.status.in_(["repair", "complete"]), ChainSession.owner_id == user_id))
         .order_by(Turn.created_at.desc())
         .limit(limit)
     )).all()

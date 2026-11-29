@@ -88,7 +88,7 @@ async def synthesize(text: str) -> bytes | None:
             )
             r.raise_for_status()
             return r.content
-    except httpx.HTTPError as e:
+    except (httpx.HTTPError, datalog.DataLogUnavailable) as e:
         log.warning("ElevenLabs TTS failed: %s", e)
         return None
 

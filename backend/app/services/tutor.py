@@ -71,7 +71,7 @@ async def search_youtube(query: str, limit: int = 3) -> list[dict]:
                 return [{"title": i["snippet"]["title"], "channel": i["snippet"].get("channelTitle"),
                          "url": f"https://www.youtube.com/watch?v={i['id']['videoId']}"}
                         for i in r.json().get("items", [])]
-        except (httpx.HTTPError, KeyError) as e:
+        except (httpx.HTTPError, KeyError, datalog.DataLogUnavailable) as e:
             log.warning("YouTube search failed: %s", e)
     return [{"title": f'Search YouTube: "{q}"', "channel": None,
              "url": f"https://www.youtube.com/results?search_query={quote_plus(q)}"}
