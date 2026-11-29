@@ -811,7 +811,14 @@
     };
     $("wipe").onclick = function () {
       if (!window.confirm("Delete this chain, its recordings and its log?")) return;
-      api("DELETE", "/api/sessions/" + sid()).then(function () { window.location.reload(); });
+      var url = "/api/sessions/" + sid();
+      if (STATE.doc.private) {
+        var host = window.prompt("This chain belongs to a room. Type the host's name to delete it and its room.");
+        if (!host) return;
+        url += "?host=" + encodeURIComponent(host);
+      }
+      say("wipe-msg", "");
+      api("DELETE", url).then(function () { window.location.reload(); }).catch(function (e) { say("wipe-msg", e.message, true); });
     };
   } sampleSection(); askSection(); setupSection(); consentSection(); resultsSection(); repairSection(); dataSection(); focusMode();
   $("live-check").onclick = runLiveCheck;

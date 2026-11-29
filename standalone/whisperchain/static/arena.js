@@ -52,7 +52,9 @@
     var o = document.getElementById("a-profile");
     guard(o, function () {
       var n = me();
-      api("POST", "/api/arena/profile", { name: n, opt_in: document.getElementById("a-optin").checked }).then(renderProfile).catch(function (e) { fail(o, e); });
+      var box = document.getElementById("a-optin"), body = { name: n };
+      if (box.checked !== (box.dataset.saved === "1")) body.opt_in = box.checked;
+      api("POST", "/api/arena/profile", body).then(function (p) { box.checked = !!p.opt_in; box.dataset.saved = p.opt_in ? "1" : ""; renderProfile(p); }).catch(function (e) { fail(o, e); });
     });
   }
   function loadBoard() {
