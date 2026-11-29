@@ -147,6 +147,7 @@ def test_agents_never_see_offline_rooms_in_lists(client, make_user):
     owner, speaker = make_user("Lee", "educator"), make_user("Ann")
     code, base = open_room(client, owner, offline=True, visibility="public")
     ok(say(client, base, speaker))
+    ok(say(client, base, make_user("Bo")))
     listed = lambda **kw: [s["code"] for s in ok(client.get("/api/sessions", **kw))]
     ranked = lambda **kw: [s["session_code"] for s in ok(client.get("/api/leaderboard?scope=group&days=1", **kw))]
     assert code in listed() and code not in listed(headers=AGENT)

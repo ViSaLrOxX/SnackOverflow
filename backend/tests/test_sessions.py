@@ -31,7 +31,7 @@ def test_setting_up_a_room(client, make_user):
     assert client.get("/api/sessions/NOPE0").status_code == 404
     base = f"/api/sessions/{code}"
     assert client.put(f"{base}/key-points", json={"user_id": owner, "key_points": HEAT}).status_code == 409
-    assert client.get(f"{base}/handoff").status_code == 409
+    assert client.get(f"{base}/handoff", params={"user_id": owner}).status_code == 409
     assert client.post(f"{base}/reference", data={"user_id": other, "text": RIGHT}).status_code == 403
     assert client.post(f"{base}/reference", data={"user_id": owner, "text": "short"}).status_code == 400
     assert client.post(f"{base}/reference", data={"user_id": owner}).status_code == 400
@@ -41,12 +41,14 @@ def test_setting_up_a_room(client, make_user):
     assert any(s["code"] == code for s in ok(client.get("/api/sessions")))
     assert client.put(f"{base}/course", json={"user_id": other, "course": "x"}).status_code == 403
     assert ok(client.put(f"{base}/course", json={"user_id": owner, "course": " "}))["course"] is None
-    assert ok(client.get(f"{base}/handoff"))["from"] == "Lecturer"
+    assert client.get(f"{base}/handoff").status_code == 404
+    assert ok(client.get(f"{base}/handoff", params={"user_id": other}))["from"] == "Lecturer"
     assert client.post(f"{base}/finish", json={"user_id": owner}).status_code == 409
     seen = ok(client.get(base, params={"user_id": other}))
     assert seen["reference_text"] is None and seen["key_points"] == [] and seen["seats"] is None
     ok(turn(client, code, other, RIGHT))
-    assert ok(client.get(f"{base}/handoff"))["turn_index"] == 1
+    assert client.get(f"{base}/handoff", params={"user_id": other}).status_code == 409
+    assert ok(client.get(f"{base}/handoff", params={"user_id": owner}))["turn_index"] == 1
     assert client.put(f"{base}/key-points", json={"user_id": owner, "key_points": HEAT}).status_code == 409
     assert client.post(f"{base}/reference", data={"user_id": owner, "text": RIGHT}).status_code == 409
     assert turn(client, code, other, RIGHT).status_code == 409

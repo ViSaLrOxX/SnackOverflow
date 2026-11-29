@@ -113,11 +113,14 @@ def test_practice_sources(client, make_user, db, setting, monkeypatch):
     assert new(session_code=code, turn_id="nope").status_code == 404
     assert client.post("/api/practice", json={"user_id": other, "mode": "tutor", "session_code": code,
                                               "turn_id": turn["id"]}).status_code == 403
+    assert new(session_code=code, turn_id=turn["id"]).status_code == 403
+    ok(client.post(f"/api/sessions/{code}/finish", json={"user_id": owner}))
     assert ok(new(session_code=code, turn_id=turn["id"]))["consent_scope"] == "room"
     empty = ok(client.post("/api/sessions", json={"owner_id": owner, "topic": "E"}))["code"]
 
     async def add_turn(s):
         room = await s.scalar(select(ChainSession).where(ChainSession.code == empty))
+        room.status = "repair"
         s.add(Turn(id="bare-turn", session_id=room.id, idx=0, user_id=uid, display_name="P", input_mode="text",
                    transcript="x"))
 
@@ -466,6 +469,8 @@ def test_tutor_privacy_and_offline_guide_answer(client, make_user):
     turn = ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": speaker, "text": WRONG}))
     url = f"/api/sessions/{code}/turns/{turn['id']}/tutor"
     assert client.post(url, json={"user_id": outsider}).status_code == 403
+    assert client.post(url, json={"user_id": speaker}).status_code == 403
+    ok(client.post(f"/api/sessions/{code}/finish", json={"user_id": owner}))
     ok(client.post(url, json={"user_id": speaker}))
     answer = sessions.offline_answer({"first_change": {"turn_index": 0, "status": "omitted", "quote": "", "note": ""}})
     assert answer.startswith("The first change is at turn 1, marked omitted. This is an automated reading")

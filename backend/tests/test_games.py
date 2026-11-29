@@ -157,6 +157,8 @@ def test_detective_cases(client, make_user, db):
     owner = make_user("Lee", "educator")
     code = chain(client, owner, offline=True)
     ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": WRONG}))
+    assert client.post("/api/challenges/detective", json={"user_id": uid}).status_code == 400
+    ok(client.post(f"/api/sessions/{code}/finish", json={"user_id": owner}))
     gap = ok(client.post("/api/challenges/detective", json={"user_id": uid}))
     assert gap["topic"] == "Heat pumps"
     head = {"x-whisper-client": "agent"}
@@ -274,6 +276,7 @@ def test_offline_gap_interview(client, make_user):
     owner, uid = make_user("Lee", "educator"), make_user("Gap")
     code = chain(client, owner, offline=True)
     ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": WRONG}))
+    ok(client.post(f"/api/sessions/{code}/finish", json={"user_id": owner}))
     iv = ok(client.post("/api/interviews", json={"user_id": uid}))
     assert iv["target_gap"] and iv["turns"][0]["question"].startswith("Explain")
     ok(client.post(f"/api/interviews/{iv['id']}/answer", data={"user_id": uid, "text": "It moves heat"}))
@@ -358,8 +361,16 @@ def test_leaderboard(client, make_user, db):
     db(earn)
     people = ok(client.get("/api/leaderboard"))
     assert any(r["user_id"] == a and r["xp"] >= 50 for r in people)
-    groups = ok(client.get("/api/leaderboard", params={"scope": "group"}))
-    assert any(r["session_code"] == code and r["members"] == 1 for r in groups)
+    ranked = lambda: [r for r in ok(client.get("/api/leaderboard", params={"scope": "group"}))
+                      if r["session_code"] == code]
+    assert ranked() == []
+    b = make_user("Second")
+
+    async def join(s):
+        await xp.award(s, b, "knowledge_repair", session_id=session["id"], ref_id="lb")
+
+    db(join)
+    assert [r["members"] for r in ranked()] == [2]
 
 
 def test_upload_scan_route(client, make_user, setting, monkeypatch):
@@ -374,7 +385,9 @@ def test_upload_scan_route(client, make_user, setting, monkeypatch):
     assert send(b"%PDF-broken", "a.pdf").status_code == 400
     text = b"Photosynthesis lets plants turn light energy into chemical energy stored in sugars every day. " * 4
     first = ok(send(text))
-    assert first["text"].startswith("Photosynthesis")
+    assert first["text"].startswith("Photosynthesis") and first["truncated"] is False
+    long = ok(send(b"word " * 7000, "long.txt"))
+    assert len(long["text"]) == extras.TEXT_LIMIT and long["truncated"]
     assert ok(send(text, "copy.txt"))
     setting(offline_only=True)
     assert "Offline only" in str(ok(send(text, "b.txt", web_consent="true")))
@@ -382,7 +395,7 @@ def test_upload_scan_route(client, make_user, setting, monkeypatch):
 
     def scan(name, data, library, allowed, log, reason):
         log("web", "search", 3)
-        return {"flagged": True}
+        return {"flagged": True, "text": "withheld"}
 
     monkeypatch.setattr(extras.uploadscan, "scan", scan)
     assert ok(send(text, web_consent="true")) == {"flagged": True}
