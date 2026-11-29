@@ -160,6 +160,16 @@ class Settings:
         return bool(self.auth0_domain and self.auth0_audience) or self.server_sign_in
 
     @property
+    def auth_problem(self) -> str:
+        """Why the Auth0 settings cannot be used: some are set, but not enough to turn sign-in on."""
+        given = (self.auth0_domain, self.auth0_audience, self.auth0_client_id, self.auth0_client_secret,
+                 self.auth0_allowed_emails, self.auth0_lecturer_emails)
+        if self.auth_enabled or not any(given):
+            return ""
+        return ("Sign-in is only partly set up, so it would be off. Set AUTH0_DOMAIN with AUTH0_AUDIENCE, or with "
+                "AUTH0_CLIENT_ID and AUTH0_CLIENT_SECRET, or leave every AUTH0_ setting empty.")
+
+    @property
     def elevenlabs_enabled(self) -> bool:
         return bool(self.elevenlabs_api_key) and not self.offline_only
 

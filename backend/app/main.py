@@ -26,6 +26,8 @@ logging.basicConfig(level=logging.INFO)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    if settings.auth_problem:
+        raise RuntimeError(settings.auth_problem)
     settings.storage_dir.mkdir(parents=True, exist_ok=True)
     with single_instance(settings.storage_dir):
         await init_db()
@@ -115,6 +117,7 @@ async def tutor_signed_url(code: str | None = None, user_id: str | None = None) 
             if not user_id:
                 raise HTTPException(400, "user_id is required")
             sessions.require_part(session, user_id)
+            sessions.require_revealed(session, user_id, "The tutor opens when the chain finishes")
             scope, offline = session.id, session.offline
         elif user_id:
             scope = user_id
