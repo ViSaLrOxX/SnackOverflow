@@ -15,6 +15,9 @@ function chainReplies(call: Call) {
   const path = call.url.slice(21);
   if (path === "/api/sessions") return { body: { code: "AB12C" } };
   if (path.endsWith("/reference")) return { body: { key_points: [{ text: "Heat moves" }] } };
+  if (path.endsWith("/key-points")) {
+    return { body: { turns: [{ ai_style: "jargon", transcript: "Thermal flux." }, { ai_style: null }] } };
+  }
   if (path.endsWith("/ai-turns")) {
     return { body: (call.body as { style: string }).style === "omit" ? {} : { transcript: "Heat moves." } };
   }
@@ -34,7 +37,8 @@ test("a solo chain runs from set-up to Knowledge DNA", async (t) => {
   assert.equal(out.status, "success");
   assert.deepEqual(out.result, {
     code: "AB12C",
-    chain: [{ style: "faithful", text: "Heat moves." }, { style: "omit", text: "" }],
+    chain: [{ style: "jargon", text: "Thermal flux." }, { style: "opening", text: "" },
+      { style: "faithful", text: "Heat moves." }, { style: "omit", text: "" }],
     firstChanges: [
       { keyPoint: "Heat moves", turn: 2, status: "omitted", before: "a", after: "b", note: "n" },
       { keyPoint: "It needs work", turn: null, status: "retained throughout", before: null, after: null, note: null },
