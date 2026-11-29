@@ -55,6 +55,8 @@ at http://localhost:8000/docs.
 
 Run `uvicorn` from inside `backend/`. Running `python app/main.py` breaks the relative imports.
 
+Run one backend process only. Don't use `--workers` above 1 or set `WEB_CONCURRENCY`: see "one process" below.
+
 ### 2. Mastra (agent server)
 
 In a second terminal:
@@ -562,6 +564,8 @@ copyright-risk and image screening, not a verdict. Each file ends in one of four
 Overlap with an earlier upload by the same person under another file name is shown as a notice and no longer flags the
 file. Only the first 30,000 characters are returned (12,000 on **Class**), and the screen says when text was cut.
 Pictures inside Word, PowerPoint and PDF files are looked at, up to 200 per file and 10 seconds of PDF extraction.
+Every frame of an animated picture is scored, up to 300 extra frames and 20 seconds per file. A longer animation counts
+as unchecked unless a frame is flagged first.
 
 Text that is typed or transcribed (the lecturer's explanation, turns, repairs and lecture notes) is refused when it
 carries a "copyright ... year" or "all rights reserved" notice without an open licence. That also refuses honest text
@@ -574,6 +578,8 @@ Pictures are only checked if you install the optional local model (Falconsai ViT
 pip install onnxruntime numpy
 python -m app.wc.fetch_nsfw
 ```
+
+The command downloads one fixed revision of the model and saves it only if its SHA-256 matches the expected value.
 
 Its limits: on a small set of author-written cases the local checks flagged all 26 that should be flagged, passed all
 16 clean ones and noted all 5 light rewordings of an earlier upload, but on harder cases they missed copied text with
@@ -822,7 +828,10 @@ With `REQUIRE_CLOUD_CONSENT=1`, the backend refuses to send anything to a provid
 Without `REQUIRE_CLOUD_CONSENT`, a log entry that cannot be written is only reported in the server output. With it, the
 cloud call is not made: the feature falls back to its offline behaviour where it has one, and otherwise answers 503.
 
-The consent record is kept in memory as well as the database, so run the backend as a single process (the Dockerfile does).
+The backend runs as one process (the Dockerfile does), because room locks, the consent record, live updates and rate
+limits are held in memory. It locks `.server.lock` in `STORAGE_DIR`, and a second process using the same folder fails to
+start with a message saying so. Asked for several workers, uvicorn stops altogether. The lock cannot see a copy on
+another machine, or one with a different storage folder, so never point two backends at one database.
 
 ## Judge demo, about six minutes
 
@@ -953,8 +962,11 @@ This build merges two independent implementations of the same two features. The 
 - Reading a private room's results, adding an AI turn, repairing, replaying a chain and opening a tutor need the caller to be in the room, and only the person who may speak next gets the handoff. See "Who can do what in a room".
 - A rejected turn or explanation leaves no recording behind, a replaced explanation's recording is deleted, and a room's files are removed only after the room is deleted from the database.
 - A live-update listener that stops reading is dropped after 3 seconds, so it does not hold up the others.
-- Turns, repairs, finishing, deleting and setting up a room are handled one at a time per room, and so are the answers to one interview or detective case. The locks live in the server process.
+- Turns, repairs, finishing, deleting and setting up a room are handled one at a time per room, and so are the answers to one interview or detective case. The locks live in the server process, so only one may run.
 - Stripe events: a different subscription cannot replace a live one (it is accepted only once the current one has ended), older events by event time are ignored, and ids over 64 characters are refused instead of cut short.
+
+Typed text limits: 30,000 characters for explanations, turns and notes, 500 for each key point, 1,000 for a detective
+fact and 4,000 for a detective answer.
 
 ## Role dashboards
 
