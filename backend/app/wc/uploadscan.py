@@ -383,9 +383,9 @@ def nsfw_available():
     if not os.path.exists(path):
         return False, "The NSFW model file is not installed. Run: python -m app.wc.fetch_nsfw"
     try:
-        import numpy  # noqa: F401
-        import onnxruntime  # noqa: F401
-        from PIL import Image  # noqa: F401
+        import numpy
+        import onnxruntime
+        from PIL import Image
     except ImportError:
         return False, "The NSFW check needs onnxruntime, numpy and Pillow. Run: python3 -m pip install onnxruntime numpy pillow"
     return True, ""
@@ -567,7 +567,7 @@ def checked_connection(base, req):
     netloc = urllib.parse.urlparse(req.full_url).netloc.lower()
     exempt = netloc in trusted_hosts()
 
-    class Checked(base):  # type: ignore[valid-type, misc]
+    class Checked(base):
         def connect(self):
             super().connect()
             if not exempt and not ipaddress.ip_address(self.sock.getpeername()[0].split("%")[0]).is_global:
@@ -594,7 +594,7 @@ class CheckedHTTP(urllib.request.HTTPHandler):
 
 class CheckedHTTPS(urllib.request.HTTPSHandler):
     def https_open(self, req):
-        return self.do_open(checked_connection(http.client.HTTPSConnection, req), req, context=self._context)  # type: ignore[attr-defined]
+        return self.do_open(checked_connection(http.client.HTTPSConnection, req), req, context=self._context)
 
 
 def safe_get(url, timeout=15):
