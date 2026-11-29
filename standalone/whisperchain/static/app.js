@@ -288,16 +288,23 @@
 
   function showScan(d) {
     var box = $("scan-result"); box.hidden = false;
-    $("scan-head").textContent = d.flagged ? "Flagged for review" : "Nothing flagged";
+    var heads = { flagged: "Flagged for review", partial: "Partly checked", unchecked: "Images not checked" };
+    $("scan-head").textContent = heads[d.status] || "Nothing flagged";
     $("scan-text").textContent = d.message;
     var list = $("scan-list"); list.textContent = "";
-    d.flags.forEach(function (f) { list.appendChild(el("li", "", f.detail)); });
+    d.flags.concat(d.notices || []).forEach(function (f) { list.appendChild(el("li", "", f.detail)); });
     $("scan-stages").textContent = d.stages.map(function (s) {
       if (s.stage === "web search") return "Web search: " + (s.done ? "done. " : "skipped. ") + (s.note || "");
       if (s.stage === "local scan") return "Local scan: done." + (s.nsfw_note ? " " + s.nsfw_note : "");
       return "Final scan: " + s.result + ".";
     }).join(" ");
     $("scan-caveat").textContent = d.caveat;
+  }
+
+  function loadText(d) {
+    $("lecture-notes").value = d.text;
+    var cut = d.truncated ? " Only the first 30000 characters were loaded." : "";
+    say("lecture-msg", "The text is in the box above, check it and build a chain." + cut);
   }
 
   function uploadSection() {
@@ -309,9 +316,17 @@
         return api("POST", "/api/scan", { filename: f.name, data: data, web_consent: $("upload-web").checked });
       }).then(function (d) {
         showScan(d);
-        if (d.flagged) { say("lecture-msg", "This upload was not loaded. " + d.message, true); return; }
-        if (d.text) { $("lecture-notes").value = d.text; say("lecture-msg", "Nothing flagged. The text is in the box above, check it and build a chain."); }
-        else say("lecture-msg", "Nothing flagged. This file has no text to build a chain from.");
+        var kept = $("lecture-notes").value ? " The text already in the box has not changed." : "";
+        $("upload-anyway").hidden = true;
+        if (d.flagged) { say("lecture-msg", "This upload was not loaded. " + d.message + kept, true); return; }
+        if (d.status === "partial" || d.status === "unchecked") {
+          $("upload-anyway").hidden = !d.text;
+          $("upload-anyway").onclick = function () { $("upload-anyway").hidden = true; loadText(d); };
+          say("lecture-msg", "This upload has not passed, so nothing was loaded. " + d.message + kept, true);
+          return;
+        }
+        if (d.text) loadText(d);
+        else say("lecture-msg", "Nothing flagged. This file has no text to build a chain from." + kept);
       }).catch(function (e) { say("lecture-msg", e.message, true); });
     };
   }
