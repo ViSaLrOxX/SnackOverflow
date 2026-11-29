@@ -48,12 +48,15 @@ class PointResult:
     note: str
 
 
+KEY_POINT_LIMIT = 500
+
+
 async def extract_key_points(topic: str, reference: str) -> tuple[list[str], str]:
     result, provider = await structured(
         "analysis", EXTRACT_SYSTEM, f"TOPIC: {topic}\n\nEXPLANATION:\n{reference}", ExtractedKeyPoints)
     if result and result.key_points:
-        return result.key_points[:8], provider or "llm"
-    return heuristics.split_key_points(reference), "heuristic"
+        return [p[:KEY_POINT_LIMIT] for p in result.key_points[:8]], provider or "llm"
+    return [p[:KEY_POINT_LIMIT] for p in heuristics.split_key_points(reference)], "heuristic"
 
 
 TRANSLATE_SYSTEM = """Translate a transcript of a student's explanation into English, keeping the meaning \
