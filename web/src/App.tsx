@@ -21,7 +21,6 @@ export function App() {
   const identity = useIdentity();
   const route = useRoute();
   const page = identity.status === "ready" && identity.user ? route.name : null;
-  // A new page starts at the top instead of wherever the last one, or the sign-in screen, was scrolled to.
   useEffect(() => {
     if (page) window.scrollTo(0, 0);
   }, [page]);
