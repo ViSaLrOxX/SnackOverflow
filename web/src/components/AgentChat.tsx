@@ -64,7 +64,6 @@ export function AgentChat({ agent, scope = "main", context, compact = false }: {
     };
   }, [agent, thread]);
 
-  // Only the message list scrolls: scrolling an element into view would move the whole page as well.
   useEffect(() => {
     const list = log.current!;
     list.scrollTop = list.scrollHeight;
