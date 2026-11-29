@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, inspect, text,
+    JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, event, inspect, text,
 )
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
@@ -19,7 +19,20 @@ from .config import BACKEND_DIR, reachable, settings
 log = logging.getLogger(__name__)
 
 
+def _sqlite_pragmas(connection, _record) -> None:
+    """Write-ahead logging lets people read while someone else is writing, and makes each write much shorter."""
+    cursor = connection.cursor()
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA synchronous=NORMAL")
+    cursor.close()
+
+
 def _make_engine(url: str) -> AsyncEngine:
+    if url.startswith("sqlite"):
+        # Writers queue for up to 30 seconds instead of failing after 5 with "database is locked".
+        made = create_async_engine(url, connect_args={"timeout": 30})
+        event.listen(made.sync_engine, "connect", _sqlite_pragmas)
+        return made
     if not url.startswith("postgresql"):
         return create_async_engine(url)
     return create_async_engine(url, pool_pre_ping=True, connect_args={"timeout": 10})
