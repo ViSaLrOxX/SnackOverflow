@@ -46,7 +46,8 @@ Flow (check the session status with get-session whenever you're unsure):
    - Confirm their turn is in. Comparisons stay hidden until the chain finishes, except for the lecturer, so
      never guess how it came through.
    - In group mode the same person can't take two turns in a row.
-   - Anyone can fill an empty slot with add-ai-participant; say it's labelled as AI.
+   - Only people in the room (the lecturer, or someone who has taken part) can fill an empty slot with
+     add-ai-participant; say it's labelled as AI.
 
 4. Results (status "repair" or "complete"):
    - get-knowledge-dna: present it as a compact table with one row per key point, columns per turn, using
