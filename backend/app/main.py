@@ -97,8 +97,7 @@ async def tutor_signed_url(code: str | None = None, user_id: str | None = None) 
             session = await sessions.load(db, code)
             if not user_id:
                 raise HTTPException(400, "user_id is required")
-            if session.owner_id != user_id and all(t.user_id != user_id for t in session.turns):
-                raise HTTPException(403, "Only the lecturer and the people in this chain can do this")
+            sessions.require_part(session, user_id)
             scope, offline = session.id, session.offline
         elif user_id:
             scope = user_id
