@@ -30,6 +30,19 @@ def test_environment_helpers():
     assert config._csv(" a, ,b ") == ["a", "b"]
 
 
+def test_voice_tuning_values(monkeypatch):
+    monkeypatch.delenv("ELEVENLABS_STABILITY", raising=False)
+    assert config._unit("ELEVENLABS_STABILITY", 0.4) == 0.4
+    monkeypatch.setenv("ELEVENLABS_STABILITY", "0.55")
+    assert config._unit("ELEVENLABS_STABILITY", 0.4) == 0.55
+    monkeypatch.setenv("ELEVENLABS_STABILITY", "7")
+    assert config._unit("ELEVENLABS_STABILITY", 0.4) == 1.0
+    monkeypatch.setenv("ELEVENLABS_STABILITY", "loud")
+    assert config._unit("ELEVENLABS_STABILITY", 0.4) == 0.4
+    monkeypatch.setenv("ELEVENLABS_SPEED", "0.1")
+    assert config._unit("ELEVENLABS_SPEED", 1.0, 0.7, 1.2) == 0.7
+
+
 def test_reachable(monkeypatch):
     assert config.reachable("sqlite:///x")
 
@@ -519,6 +532,8 @@ def test_voice_agent_setup(module, run, setting, web, capsys):
     assert run(module._main, False) == 1
     setting(elevenlabs_api_key="e")
     assert module.agent_id() is None and not module.available()
+    tts = module.payload([])["conversation_config"]["tts"]
+    assert (tts["stability"], tts["similarity_boost"], tts["speed"]) == (0.4, 0.75, 1.0)
     web.on("/v1/convai/tools", body={"id": "tool"})
     web.on("/v1/convai/agents/create", body={"agent_id": "agent-1"})
     web.on("get-signed-url", body={"signed_url": "wss://x"})
@@ -526,6 +541,11 @@ def test_voice_agent_setup(module, run, setting, web, capsys):
     assert module.agent_id() == "agent-1" and module.available()
     created = len(web.calls)
     assert run(module._main, False) == 0 and len(web.calls) == created + 1
+    setting(elevenlabs_stability=0.9, elevenlabs_speed=1.1)
+    assert module.agent_id() == "agent-1" and module.available()
+    setting(elevenlabs_voice_id="another-voice")
+    assert module.agent_id() is None
+    setting(elevenlabs_stability=0.4, elevenlabs_speed=1.0, elevenlabs_voice_id="JBFqnCBsd6RMkjVDRZzb")
     setting(elevenlabs_api_key="another")
     assert module.agent_id() is None
     module._saved_path().write_text("not json")

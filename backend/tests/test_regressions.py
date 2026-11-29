@@ -1,3 +1,4 @@
+import asyncio
 import dataclasses
 import os
 import sys
@@ -11,6 +12,7 @@ from app import main
 from app.ai import llm, schemas
 from app.config import settings
 from app.db import CalibrationAnswer, GameDoc, new_id
+from app.nesting import MAX_DEPTH, RefuseDeepJson, depth
 from app.routers import sessions
 from app.services import insight, knowledge_dna, single_instance, voice
 from app.wc import calibration_bank as bank
@@ -342,6 +344,58 @@ def test_suggested_key_points_fit_the_limit(run, monkeypatch):
 def test_deeply_nested_requests_are_refused(client, raw):
     reply = client.post("/api/lecture", content=raw, headers={"content-type": "application/json"})
     assert (reply.status_code, reply.json()) == (422, {"detail": "the request body is nested too deeply"})
+
+
+def asgi(scope, *chunks):
+    sent, seen = [], []
+
+    async def inner(scope, receive, send):
+        seen.append([await receive(), await receive()])
+        await send({"type": "http.response.start", "status": 204, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    queue = list(chunks)
+
+    async def receive():
+        return queue.pop(0) if queue else {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    asyncio.run(RefuseDeepJson(inner)(scope, receive, send))
+    return sent, seen
+
+
+def request(chunk, more=False):
+    return {"type": "http.request", "body": chunk, "more_body": more}
+
+
+JSON = [(b"content-type", b"application/json")]
+
+
+def test_nesting_depth_counts_brackets_outside_strings():
+    assert depth(b"") == 0 and depth(b'{"a": [1, {"b": 2}]}') == 3
+    assert depth(b'{"a": "[[[[ \\" ]]]]"}') == 1
+    assert depth(b"[" * MAX_DEPTH + b"]" * MAX_DEPTH) == MAX_DEPTH
+
+
+def test_the_guard_replays_a_body_that_arrives_in_pieces():
+    sent, seen = asgi({"type": "http", "headers": JSON}, request(b'{"a":', True), request(b"1}"))
+    assert sent[0]["status"] == 204
+    assert [m["body"] for m in seen[0]] == [b'{"a":', b"1}"]
+
+
+def test_the_guard_refuses_deep_json_without_reading_further():
+    sent, _ = asgi({"type": "http", "headers": JSON}, request(b"[" * 100 + b"]" * 100))
+    assert sent[0]["status"] == 422 and b"nested too deeply" in sent[1]["body"]
+
+
+def test_the_guard_ignores_other_traffic():
+    deep = request(b"[" * 100 + b"]" * 100)
+    assert asgi({"type": "http", "headers": [(b"content-type", b"text/plain")]}, deep)[0][0]["status"] == 204
+    assert asgi({"type": "http", "headers": []}, deep)[0][0]["status"] == 204
+    assert asgi({"type": "websocket", "headers": JSON}, deep)[0][0]["status"] == 204
+    assert asgi({"type": "http", "headers": JSON}, {"type": "http.disconnect"})[0][0]["status"] == 204
 
 
 def test_an_interview_gap_is_limited(client, make_user):

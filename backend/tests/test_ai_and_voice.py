@@ -202,6 +202,11 @@ def test_speech_and_signed_urls(run, setting, web, consent):
     setting(elevenlabs_api_key="e", elevenlabs_agent_id="agent")
     web.on("text-to-speech", content=b"mp3")
     assert run(voice.synthesize, "hi") == b"mp3"
+    sent = web.sent(-1)["voice_settings"]
+    assert sent == {"stability": 0.4, "similarity_boost": 0.75, "style": 0.3, "use_speaker_boost": True, "speed": 1.0}
+    setting(elevenlabs_stability=0.9, elevenlabs_speed=1.1)
+    assert run(voice.synthesize, "hi") == b"mp3"
+    assert web.sent(-1)["voice_settings"]["stability"] == 0.9 and web.sent(-1)["voice_settings"]["speed"] == 1.1
     web.on("text-to-speech", status=401, content=b"no")
     assert run(voice.synthesize, "hi") is None
     web.on("get-signed-url", body={"signed_url": "wss://x"})
