@@ -686,7 +686,8 @@ separately.
 This is the tutor on a chain's results page (the Socratic tutor above has its own agent). Create a
 Conversational AI agent and put its ID in `ELEVENLABS_AGENT_ID`. Turn on authentication so only signed URLs from
 `GET /api/tutor/signed-url?user_id=&code=` work. With `code` the room's consent applies and offline rooms are
-refused; without it your own consent applies. The tutor endpoint returns `agent_variables` to pass as
+refused; without it your own consent applies. With `code` the signed URL is given once the chain has finished (the room
+owner can have it at any time). The tutor endpoint returns `agent_variables` to pass as
 dynamic variables: `student_name`, `topic`, `student_claim`, `correct_fact`, `misconception_summary`,
 `lecture_source`.
 
@@ -701,8 +702,8 @@ Help them find the difference themselves, one short question at a time. Never sh
 ## Tests
 
 `./test.sh` from the top folder runs everything and fails if any part drops below 100% coverage. At the last run the
-backend had 208 pytest tests plus the 18 scripts, the web app 409 tests, `mastra/` 57, the standalone Python 491
-(8 of them skipped without `psycopg`), its TypeScript 74 and its page scripts 105. The scripts have been run on Linux
+backend had 231 pytest tests plus the 18 scripts, the web app 420 tests, `mastra/` 59, the standalone Python 508
+(1 skipped with `psycopg` installed, 8 without it), its TypeScript 75 and its page scripts 107. The scripts have been run on Linux
 only. On Windows, try them from Git Bash with the virtual environment active.
 
 Set up once (Python 3.11 or newer, Node.js 22.13 or newer):
@@ -796,7 +797,7 @@ Copy `backend/.env.example` to `backend/.env`, `web/.env.example` to `web/.env.l
 | `*_API_KEY`, `*_MODEL` | backend | Per provider, see AI and voice providers. Defaults are the models tested live in Whisper Chain v4.6.1 |
 | `CORS_ORIGINS` | backend | Allowed web origins, default `http://localhost:5173` |
 | `YOUTUBE_API_KEY` | backend | YouTube Data API v3 for tutor videos, with search links as the fallback |
-| `AUTH0_DOMAIN`, `AUTH0_AUDIENCE` | backend and mastra | Your tenant, for example `whisper-chain.us.auth0.com`, and the Auth0 API identifier. When both are set, every `/api` route except `/api/health` needs a valid Auth0 access token. Mastra reads the same values, requires a token for every call and forwards it to the backend so the agents act as the signed-in user |
+| `AUTH0_DOMAIN`, `AUTH0_AUDIENCE` | backend and mastra | Your tenant, for example `whisper-chain.us.auth0.com`, and the Auth0 API identifier. When both are set, every `/api` route except `/api/health` needs a valid Auth0 access token. Mastra reads the same values, requires a token for every call and forwards it to the backend so the agents act as the signed-in user. A partly filled-in set of `AUTH0_` settings stops the server at start-up instead of running with sign-in off |
 | `WHISPER_OFFLINE_ONLY` | backend | Set to `1` (`OFFLINE_ONLY` also works) to block every cloud call, whatever consent says |
 | `REQUIRE_CLOUD_CONSENT` | backend | Set to `1` so that no provider is called for a session or user until consent for it is recorded, and nothing is sent if the data log cannot be written |
 | `AUTH0_ALLOWED_EMAILS` | backend and mastra | Optional. Only these verified addresses can sign in |
@@ -939,7 +940,7 @@ The offline comparison is word matching. It misses paraphrases that keep the mea
 - **Named seats:** pick Named seats when creating a room. Each turn belongs to a named seat, taken from its own device or by passing one laptop round. Only the person in a seat, or the lecturer, can speak for it. The lecturer can fill every empty seat with AI participants. API: `POST /api/sessions/{code}/seats {user_id, name}`, `DELETE /api/sessions/{code}/seats/{index}?user_id=`, `POST /api/sessions/{code}/fill-ai {user_id}`.
 - **Live voice facilitator:** run `python -m app.facilitator` once in `backend/` to create the ElevenLabs agent, or set `ELEVENLABS_FACILITATOR_AGENT_ID`. It needs `ELEVENLABS_API_KEY` and the room's cloud consent for ElevenLabs. Offline rooms and non-members are refused. API: `POST /api/sessions/{code}/facilitator {user_id}`, `GET /api/sessions/{code}/brief?user_id=`.
 - **Server-side Auth0 sign-in:** set `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` and `WHISPER_SESSION_SECRET` in `backend/.env`, with a Regular Web Application in Auth0 whose callback is `http://localhost:5173/auth/callback`. The session lives in an HttpOnly cookie and cross-site writes are refused.
-- **Email allowlist:** set `AUTH0_ALLOWED_EMAILS=ada@example.ac.uk,bo@example.ac.uk` in `backend/.env` and `mastra/.env`. Only those accounts, with an email Auth0 has verified, get in, for cookies and bearer tokens alike.
+- **Email allowlist:** set `AUTH0_ALLOWED_EMAILS=ada@example.ac.uk,bo@example.ac.uk` in `backend/.env` and `mastra/.env`. Only those accounts, with an email Auth0 has verified, get in, for cookies and bearer tokens alike. When Mastra has the list, it lets someone in only if the backend says it is applying one too (`GET /api/me/access`).
 - **Mastra compare-chain workflow:** judges every turn against every key point with the offline rules and no model call. `npm test` in `mastra/` checks the port against saved Python results.
 
 None of these were run against real Auth0 or ElevenLabs. The tests use test keys and mocked responses.
@@ -960,10 +961,16 @@ This build merges two independent implementations of the same two features. The 
 - The per-address limit uses the address the backend sees. Behind a reverse proxy everyone shares the proxy's address unless uvicorn is told to trust it: set `FORWARDED_ALLOW_IPS` to the proxy's IP. In development the Vite proxy makes every browser look like the same address.
 - A person chooses student or lecturer when signing up. With Auth0, `AUTH0_LECTURER_EMAILS` limits who can choose lecturer; without it, and in dev mode, the lecturer-only checks separate the two roles but do not prove anyone is a lecturer. In local mode `POST /api/users` creates educator accounts with no check at all, so set the list before a real deployment.
 - Reading a private room's results, adding an AI turn, repairing, replaying a chain and opening a tutor need the caller to be in the room, and only the person who may speak next gets the handoff. See "Who can do what in a room".
-- A rejected turn or explanation leaves no recording behind, a replaced explanation's recording is deleted, and a room's files are removed only after the room is deleted from the database.
+- A rejected or failed turn, explanation or repair leaves no recording behind, a replaced explanation's recording is deleted, and a room's files are removed only after the room is deleted from the database.
+- An interview keeps only the words: each answer's recording is deleted as soon as it has been transcribed. Recordings saved by earlier builds stay in `storage/interview-*` until you remove them.
 - A live-update listener that stops reading is dropped after 3 seconds, so it does not hold up the others.
 - Turns, repairs, finishing, deleting and setting up a room are handled one at a time per room, and so are the answers to one interview or detective case. The locks live in the server process, so only one may run.
 - Stripe events: a different subscription cannot replace a live one (it is accepted only once the current one has ended), older events by event time are ignored, and ids over 64 characters are refused instead of cut short.
+- JSON bodies nested deeper than 64 levels get 422 and bodies over 1 MiB get 413, before the request reaches a route.
+- A turn sent from the page says which turn it was written for. If someone else took that turn first, the server answers 409 and nothing is added, so two people shown the same handoff can no longer fill two slots. The check only runs when `turn_index` is sent, which the page always does; a script that leaves it out takes the next slot.
+- Offline rooms: the file check never offers the web search, and the recorder asks for the typed fallback transcript because offline rooms are never sent for transcription. Switching from Record to Type stops the microphone.
+- Interview recordings are transcribed and then deleted, even if transcription fails, and ending an interview clears any that are left. Only the transcript is kept. `POST /api/scan` takes an `offline` field from the caller: it can only switch the web search off, and the server cannot tell which room a loose upload belongs to.
+- Standalone: a room's chain is closed to the generic session routes while the room runs, and once it is done its voices can be read, but its voices, consent and analysis cannot be rewritten.
 
 Typed text limits: 30,000 characters for explanations, turns and notes, 500 for each key point, 1,000 for a detective
 fact and 4,000 for a detective answer.
