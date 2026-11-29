@@ -21,7 +21,10 @@ const setup = createStep({
   id: "set-up-session",
   description: "Create the session, save the reference and approve key points",
   inputSchema: input,
-  outputSchema: z.object({ code: z.string(), userId: z.string(), styles: z.array(z.string()), keyPoints: z.array(z.string()) }),
+  outputSchema: z.object({
+    code: z.string(), userId: z.string(), styles: z.array(z.string()), keyPoints: z.array(z.string()),
+    opening: z.array(z.object({ style: z.string(), text: z.string() })),
+  }),
   execute: async ({ inputData, requestContext }) => {
     const { topic, explanation, keyPoints, styles } = inputData;
     const { send, sendForm, userId: resolveUser } = backend({ requestContext });
@@ -32,9 +35,12 @@ const setup = createStep({
     const ref = unwrap(await sendForm<{ key_points: { text: string }[] }>(
       `/api/sessions/${session.code}/reference`, { user_id: userId, text: explanation }), "set reference");
     const approved = keyPoints?.length ? keyPoints : ref.key_points.map((k) => k.text);
-    unwrap(await send("PUT", `/api/sessions/${session.code}/key-points`, { user_id: userId, key_points: approved }),
+    const opened = unwrap(await send<{ turns: { ai_style: string | null; transcript?: string }[] }>(
+      "PUT", `/api/sessions/${session.code}/key-points`, { user_id: userId, key_points: approved }),
       "approve key points");
-    return { code: session.code, userId, styles, keyPoints: approved };
+    // Approving the key points makes the AI participant who opens every chain take the first turn.
+    const opening = opened.turns.map((t) => ({ style: t.ai_style ?? "opening", text: t.transcript ?? "" }));
+    return { code: session.code, userId, styles, keyPoints: approved, opening };
   },
 });
 
@@ -45,7 +51,7 @@ const passAlong = createStep({
   outputSchema: z.object({ code: z.string(), userId: z.string(), turns: z.array(z.object({ style: z.string(), text: z.string() })) }),
   execute: async ({ inputData, requestContext }) => {
     const { send } = backend({ requestContext });
-    const turns = [];
+    const turns = [...inputData.opening];
     for (const style of inputData.styles) {
       const turn = unwrap(await send<{ transcript?: string }>("POST", `/api/sessions/${inputData.code}/ai-turns`,
         { user_id: inputData.userId, style }), `AI turn (${style})`);
