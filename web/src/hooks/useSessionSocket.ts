@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { socketUrl } from "../api";
+import { socketToken, socketUrl } from "../api";
 
 export function useSessionSocket(code: string, onUpdate: () => void) {
   const handler = useRef(onUpdate);
@@ -13,13 +13,15 @@ export function useSessionSocket(code: string, onUpdate: () => void) {
     let dropped = false;
 
     const connect = () => {
-      ws = new WebSocket(socketUrl(code));
-      ws.onopen = () => {
+      const socket = new WebSocket(socketUrl(code));
+      ws = socket;
+      socket.onopen = () => {
+        void socketToken().then((token) => token && socket.send(JSON.stringify({ token })), () => socket.close());
         retry = 0;
         if (dropped) handler.current();
         dropped = false;
       };
-      ws.onmessage = (e) => {
+      socket.onmessage = (e) => {
         try {
           const { event } = JSON.parse(e.data);
           if (event === "session_updated") handler.current();
@@ -27,7 +29,7 @@ export function useSessionSocket(code: string, onUpdate: () => void) {
         } catch {
         }
       };
-      ws.onclose = () => {
+      socket.onclose = () => {
         if (closed) return;
         dropped = true;
         timer = window.setTimeout(connect, Math.min(10_000, 1000 * 2 ** retry++));
