@@ -434,17 +434,19 @@ def test_lecturer_dashboard(client, make_user, db, monkeypatch, run):
     question = next(q for q in bank.QUESTIONS if q["topic"] == bank.TOPICS[0])
     wrong = (question["answer"] + 1) % len(question["choices"])
 
+    module = ok(client.post("/api/modules", json={"user_id": teacher, "name": "Heat"}))["teaching"][0]["id"]
+
     async def seed(s):
         for i, (uid, choice, confidence) in enumerate(((students[0], wrong, 95), (students[1], wrong, 10),
                                                        (students[2], question["answer"], 90))):
             s.add(CalibrationAnswer(id=new_id(), user_id=uid, topic=question["topic"], question_id=question["id"],
-                                    confidence=confidence, correct=choice == question["answer"]))
+                                    confidence=confidence, correct=choice == question["answer"], course_id=module))
         s.add(CalibrationAnswer(id=new_id(), user_id=students[0], topic="Gone", question_id="removed",
-                                confidence=50, correct=True))
+                                confidence=50, correct=True, course_id=module))
         for i, (uid, confidence, accuracy) in enumerate(((students[0], 90, 0), (students[1], 20, 0),
                                                          (students[2], 80, 100))):
             s.add(ConfidenceRecord(id=new_id(), user_id=uid, topic="Records", source="interview", question="Q",
-                                   confidence=confidence, accuracy=accuracy,
+                                   confidence=confidence, accuracy=accuracy, course_id=module,
                                    points=[{"text": "Idea"}] if i else []))
         s.add(GameDoc(id=new_id(), kind="duel", data={"owner": "someone", "done": True, "players": {}}))
 
@@ -459,8 +461,9 @@ def test_lecturer_dashboard(client, make_user, db, monkeypatch, run):
     assert ok(client.get("/api/lecturer/insights", params={"user_id": teacher}))["live"]["recommendation"] == {
         "text": "Revisit.", "source": "ai", "topic": live["recommendation"]["topic"],
         "concept": live["recommendation"]["concept"]}
-    assert run(insight._recommend, [{"topic": "T", "concepts": [{"concept": "c", "pct": 0, "students": 3}]}], {}) is None
-    assert run(insight._calibration_by_topic, None, set()) == {}
+    nothing = [{"topic": "T", "concepts": [{"concept": "c", "pct": 0, "students": 3}]}]
+    assert run(insight._recommend, nothing, {}, nothing, {}) is None
+    assert run(insight._calibration_by_topic, None, set(), []) == {}
 
 
 def test_tutor_privacy_and_offline_guide_answer(client, make_user):
