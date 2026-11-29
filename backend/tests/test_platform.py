@@ -205,7 +205,9 @@ def test_consent_routes(client, make_user):
     assert client.put(base, json={**body, "providers": ["nope"]}).status_code == 400
     assert ok(client.put(base, json=body))["providers"] == ["gemini"]
     assert ok(client.put(base, json=body))["given"]
-    assert ok(client.get(base))["names"] == ["Group"]
+    assert ok(client.get(base, params={"user_id": owner}))["names"] == ["Group"]
+    hidden = ok(client.get(base))
+    assert hidden["given"] and hidden["names"] == []
     assert ok(client.delete(base, params={"user_id": owner})) == {"given": False}
     assert ok(client.delete(base, params={"user_id": owner})) == {"given": False}
     for method, path in (("put", "/api/consent"),):

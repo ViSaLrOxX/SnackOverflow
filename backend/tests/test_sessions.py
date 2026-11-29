@@ -204,11 +204,12 @@ def test_after_the_chain(client, make_user, monkeypatch, setting, web, db):
     assert "data_log" not in ok(client.get(f"{base}/report", params={"user_id": student}))
 
     repair = lambda user, text, **data: client.post(f"{base}/repairs", data={"user_id": user, "text": text, **data})
-    poor = ok(repair(outsider, "Nothing useful here at all"))
+    assert repair(outsider, RIGHT).status_code == 403
+    poor = ok(repair(student, "Nothing useful here at all"))
     assert not poor["success"] and poor["xp_awarded"] == []
-    reverse = ok(repair(outsider, RIGHT, kind="reverse_whisper"))
+    reverse = ok(repair(student, RIGHT, kind="reverse_whisper"))
     assert reverse["success"] and reverse["session_status"] == "repair"
-    group = ok(repair(student, RIGHT))
+    group = ok(repair(owner, RIGHT))
     assert group["session_status"] == "complete" and {e["kind"] for e in group["xp_awarded"]} >= {"group_challenge"}
     assert ok(repair(student, RIGHT))["session_status"] == "complete"
     assert ok(client.get(f"{base}/dna", params={"user_id": student}))["key_points"][0]["repair_status"] == "retained"
