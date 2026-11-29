@@ -5,7 +5,7 @@ import secrets
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db import ConfidenceRecord, Course, CourseMember, new_id
+from ..db import CalibrationAnswer, ConfidenceRecord, Course, CourseMember, new_id
 
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 ONCE_SOURCES = ("daily", "socratic")
@@ -43,4 +43,8 @@ async def withdraw(db: AsyncSession, course_id: str, user_id: str | None = None)
     await db.execute(delete(ConfidenceRecord).where(
         *mine, ConfidenceRecord.confidence < 0, ConfidenceRecord.source.not_in(ONCE_SOURCES)))
     await db.execute(update(ConfidenceRecord).where(*mine).values(course_id=None, statuses=None))
+    answers = [CalibrationAnswer.course_id == course_id]
+    if user_id:
+        answers.append(CalibrationAnswer.user_id == user_id)
+    await db.execute(update(CalibrationAnswer).where(*answers).values(course_id=None))
     await db.execute(delete(CourseMember).where(*members))

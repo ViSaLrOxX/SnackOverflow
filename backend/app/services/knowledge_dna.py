@@ -176,6 +176,11 @@ def build_dna(session: ChainSession, reveal: bool) -> dict:
 
 
 async def replay_line(topic: str, key_point: str, first_change: dict) -> str:
+    return (await narration_line(topic, key_point, first_change))[0]
+
+
+async def narration_line(topic: str, key_point: str, first_change: dict) -> tuple[str, bool]:
+    """The line to read out, and whether a model wrote it (False means the built-in wording)."""
     turn_no = first_change["turn_index"] + 1
     ordinal = ORDINALS[turn_no - 1] if turn_no <= len(ORDINALS) else f"#{turn_no}"
     prompt = (f"TOPIC: {topic}\nKEY POINT: {key_point}\nRECORDING NUMBER: {ordinal}\n"
@@ -183,8 +188,8 @@ async def replay_line(topic: str, key_point: str, first_change: dict) -> str:
               f"STATUS: {first_change['status']}\nNOTE: {first_change['note']}")
     result, _ = await structured("analysis", REPLAY_SYSTEM, prompt, ReplayLine)
     if result:
-        return f"{result.narration} {result.question}"
+        return f"{result.narration} {result.question}", True
     verb = {"distorted": "changed", "partial": "lost some detail", "omitted": "disappeared"}.get(
         first_change["status"], "changed")
     return (f"At the {ordinal} recording, the idea that {key_point.rstrip('.').lower()} {verb}. "
-            f"{first_change['note'] or ''} What is the difference between the two versions?").strip()
+            f"{first_change['note'] or ''} What is the difference between the two versions?").strip(), False

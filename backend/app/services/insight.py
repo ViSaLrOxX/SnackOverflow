@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 
 from sqlalchemy import select
@@ -11,7 +11,7 @@ from ..ai.llm import structured
 from ..ai.schemas import TeachingNote
 from ..db import CalibrationAnswer, ChainSession, ConfidenceRecord, GameDoc, User
 from ..wc import calibration_bank as bank
-from . import calibration
+from . import calibration, courses
 
 MIN_COHORT = 3
 TOP_CONCEPTS = 8
@@ -52,11 +52,12 @@ class Events:
         self.rows.append((student, tk, ck, at, kind))
 
 
-async def _collect(db: AsyncSession, lecturer_id: str) -> tuple[Events, set[str], dict[str, int]]:
+async def _collect(db: AsyncSession, lecturer_id: str, modules: list[str],
+                   cloud_only: bool = False) -> tuple[Events, set[str], dict[str, int]]:
     events = Events()
     cohort: set[str] = set()
     sources = {"chains": 0, "duels": 0, "boss": 0, "answers": 0}
-    skip_offline = datalog.from_agent()
+    skip_offline = cloud_only or datalog.from_agent()
 
     sessions = (await db.scalars(select(ChainSession).where(ChainSession.owner_id == lecturer_id))).all()
     owned = {s.id: s for s in sessions}
@@ -84,7 +85,7 @@ async def _collect(db: AsyncSession, lecturer_id: str) -> tuple[Events, set[str]
     docs = (await db.scalars(select(GameDoc).order_by(GameDoc.created_at))).all()
     for doc in docs:
         d = doc.data
-        if d.get("offline") and skip_offline:
+        if skip_offline and (d.get("offline") or (d.get("session") in owned and owned[d["session"]].offline)):
             continue
         if doc.kind == "duel" and d.get("owner") == lecturer_id and d.get("done"):
             for uid, player in d["players"].items():
@@ -96,13 +97,14 @@ async def _collect(db: AsyncSession, lecturer_id: str) -> tuple[Events, set[str]
             sources["duels"] += 1
         elif doc.kind == "boss" and d.get("session") in owned:
             session = owned[d["session"]]
-            names = {p["name"]: p["id"] for p in d["players"]}
+            taken = Counter(p["name"] for p in d["players"])
+            only = {p["name"]: p["id"] for p in d["players"] if taken[p["name"]] == 1}
             texts = {p["id"]: p["text"] for p in d["points"]}
             for p in d["players"]:
                 if p["id"] != lecturer_id:
                     cohort.add(p["id"])
             for turn in d["turns"]:
-                uid = names.get(turn["player"])
+                uid = turn.get("player_id") or only.get(turn["player"])
                 if uid and uid != lecturer_id:
                     for text in turn["hit"]:
                         events.add(uid, session.topic, text, doc.created_at, "ok")
@@ -112,7 +114,8 @@ async def _collect(db: AsyncSession, lecturer_id: str) -> tuple[Events, set[str]
         rows = (await db.execute(
             select(CalibrationAnswer.user_id, CalibrationAnswer.topic, CalibrationAnswer.question_id,
                    CalibrationAnswer.confidence, CalibrationAnswer.correct, CalibrationAnswer.created_at)
-            .where(CalibrationAnswer.user_id.in_(cohort)).order_by(CalibrationAnswer.created_at))).all()
+            .where(CalibrationAnswer.user_id.in_(cohort), CalibrationAnswer.course_id.in_(modules))
+            .order_by(CalibrationAnswer.created_at))).all()
         latest = {(r[0], r[2]): r for r in rows}
         for uid, topic, qid, confidence, correct, at in latest.values():
             question = bank.BY_ID.get(qid)
@@ -126,7 +129,7 @@ async def _collect(db: AsyncSession, lecturer_id: str) -> tuple[Events, set[str]
                 kind = "gap"
             events.add(uid, topic, question["concept"], at, kind)
             sources["answers"] += 1
-        for record in await _rated(db, cohort):
+        for record in await _rated(db, cohort, modules):
             if record.accuracy > calibration.WEAK:
                 kind = "ok"
             elif record.confidence >= calibration.CONFIDENT:
@@ -139,28 +142,29 @@ async def _collect(db: AsyncSession, lecturer_id: str) -> tuple[Events, set[str]
     return events, cohort, sources
 
 
-async def _rated(db: AsyncSession, cohort: set[str]) -> list[ConfidenceRecord]:
+async def _rated(db: AsyncSession, cohort: set[str], modules: list[str]) -> list[ConfidenceRecord]:
     rows = (await db.scalars(
         select(ConfidenceRecord)
         .where(ConfidenceRecord.user_id.in_(cohort), ConfidenceRecord.confidence >= 0,
-               ConfidenceRecord.offline.is_(False))
+               ConfidenceRecord.course_id.in_(modules), ConfidenceRecord.offline.is_(False))
         .order_by(ConfidenceRecord.created_at))).all()
     latest = {(r.user_id, r.bank_id or r.question or r.ref_id): r for r in rows}
     return list(latest.values())
 
 
-async def _calibration_by_topic(db: AsyncSession, cohort: set[str]) -> dict[str, dict]:
+async def _calibration_by_topic(db: AsyncSession, cohort: set[str], modules: list[str]) -> dict[str, dict]:
     if not cohort:
         return {}
     rows = (await db.execute(
         select(CalibrationAnswer.topic, CalibrationAnswer.user_id, CalibrationAnswer.confidence,
                CalibrationAnswer.correct, CalibrationAnswer.question_id)
-        .where(CalibrationAnswer.user_id.in_(cohort)).order_by(CalibrationAnswer.created_at))).all()
+        .where(CalibrationAnswer.user_id.in_(cohort), CalibrationAnswer.course_id.in_(modules))
+        .order_by(CalibrationAnswer.created_at))).all()
     latest = {(r[1], r[4]): r for r in rows}
     grouped: dict[str, list] = defaultdict(list)
     for topic, uid, confidence, correct, _ in latest.values():
         grouped[topic].append((uid, confidence, correct))
-    for record in await _rated(db, cohort):
+    for record in await _rated(db, cohort, modules):
         grouped[record.topic].append((record.user_id, record.confidence, record.accuracy > calibration.WEAK))
     out = {}
     for topic, items in grouped.items():
@@ -218,37 +222,47 @@ def _rules_text(top: dict, topic: dict, reading: dict | None) -> str:
     return text
 
 
-async def _recommend(topics: list[dict], readings: dict[str, dict]) -> dict | None:
+def _pick(topics: list[dict], readings: dict[str, dict]) -> dict | None:
     ranked = [(c, t) for t in topics for c in t["concepts"] if c["pct"] > 0]
     if not ranked:
         return None
     top, topic = max(ranked, key=lambda p: (p[0]["pct"], p[1]["misconceptions"]))
-    reading = readings.get(topic["_key"])
-    text = _rules_text(top, topic, reading)
-    summary = "\n".join(
-        f"{t['topic']}: {t['students']} students, {t['misconceptions']} misconceptions, repair rate "
-        f"{t['repair_rate'] if t['repair_rate'] is not None else 'unknown'}%; "
-        + "; ".join(f"{c['concept']} {c['pct']}%" for c in t["concepts"][:4]) for t in topics)
-    note, _ = await structured(
-        "interview",
-        "You advise a university lecturer from class-level numbers only. Give one or two sentences on what to "
-        "revisit in the next lecture. Never mention or guess individual students.",
-        f"CLASS RESULTS:\n{summary}\nDRAFT ADVICE: {text}", TeachingNote)
-    if note and note.advice.strip():
-        return {"text": note.advice.strip(), "source": "ai", "topic": topic["topic"], "concept": top["concept"]}
-    return {"text": text, "source": "rules", "topic": topic["topic"], "concept": top["concept"]}
+    return {"text": _rules_text(top, topic, readings.get(topic["_key"])), "source": "rules",
+            "topic": topic["topic"], "concept": top["concept"]}
+
+
+async def _recommend(topics: list[dict], readings: dict[str, dict], shareable: list[dict],
+                     shared_readings: dict[str, dict]) -> dict | None:
+    """The model only ever sees the `shareable` figures, which leave out offline rooms and offline games."""
+    draft = _pick(shareable, shared_readings)
+    if draft:
+        summary = "\n".join(
+            f"{t['topic']}: {t['students']} students, {t['misconceptions']} misconceptions, repair rate "
+            f"{t['repair_rate'] if t['repair_rate'] is not None else 'unknown'}%; "
+            + "; ".join(f"{c['concept']} {c['pct']}%" for c in t["concepts"][:4]) for t in shareable)
+        note, _ = await structured(
+            "interview",
+            "You advise a university lecturer from class-level numbers only. Give one or two sentences on what to "
+            "revisit in the next lecture. Never mention or guess individual students.",
+            f"CLASS RESULTS:\n{summary}\nDRAFT ADVICE: {draft['text']}", TeachingNote)
+        if note and note.advice.strip():
+            return {**draft, "text": note.advice.strip(), "source": "ai"}
+    return _pick(topics, readings)
 
 
 async def build(db: AsyncSession, lecturer: User) -> dict:
     with datalog.scope(f"user:{lecturer.id}"):
-        events, cohort, sources = await _collect(db, lecturer.id)
+        modules = [c.id for c in await courses.owned(db, lecturer.id)]
+        events, cohort, sources = await _collect(db, lecturer.id, modules)
         topics = _aggregate(events)
-        readings = await _calibration_by_topic(db, cohort)
+        shared_events, shared_cohort, _ = await _collect(db, lecturer.id, modules, cloud_only=True)
+        readings = await _calibration_by_topic(db, cohort, modules)
         for t in topics:
             reading = readings.get(t["_key"])
             if reading:
                 t["calibration"] = reading
-        recommendation = await _recommend(topics, readings)
+        recommendation = await _recommend(topics, readings, _aggregate(shared_events),
+                                          await _calibration_by_topic(db, shared_cohort, modules))
         for t in topics:
             t.pop("_key")
     misunderstood = sorted(
