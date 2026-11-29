@@ -213,7 +213,8 @@
 
   function debriefAll() {
     if (!STATE.doc.analysis) { say("voice-msg", "Run the comparison first.", true); return; }
-    debriefLines().reduce(function (pr, l) { return pr.then(function () { return voice(l); }); }, Promise.resolve());
+    debriefLines().reduce(function (pr, l) { return pr.then(function () { return voice(l); }); }, Promise.resolve())
+      .catch(function (e) { say("voice-msg", e.message, true); });
   }
 
   function renderRepairTab() {
@@ -239,7 +240,9 @@
     $("ask-mic").onclick = function () {
       var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) { var out = $("ask-out"); out.hidden = false; out.textContent = "This browser has no speech recognition. Type the question instead."; return; }
-      var r = new SR(); r.onresult = function (e) { $("ask-text").value = e.results[0][0].transcript; ask(); }; r.start();
+      var r = new SR(); r.onresult = function (e) { $("ask-text").value = e.results[0][0].transcript; ask(); };
+      r.onerror = function () { var out = $("ask-out"); out.hidden = false; out.textContent = "Could not hear that. Type the question instead."; };
+      r.start();
     };
   }
 
@@ -388,7 +391,13 @@
   }
 
   function buildCards() {
-    var box = $("cards"); box.textContent = "";
+    var box = $("cards"), drafts = {};
+    // Rebuilding must not lose typing: keep a box that differs from what it was filled with, unless the saved text moved on.
+    if (box.dataset.session === sid()) LABELS.forEach(function (label, i) {
+      var old = $("tr-" + i);
+      if (old && old.value !== old.dataset.saved && STATE.doc.steps[i].transcript === old.dataset.saved) drafts[i] = old.value;
+    });
+    box.dataset.session = sid(); box.textContent = "";
     var tProvider = STATE.caps.gemini && STATE.doc.consent.gemini ? "gemini" : (STATE.caps.elevenlabs && STATE.doc.consent.elevenlabs ? "elevenlabs" : "");
     var canTranscribe = !!tProvider;
     LABELS.forEach(function (label, i) {
@@ -402,21 +411,24 @@
       row.appendChild(rec); row.appendChild(status); card.appendChild(row);
       if (step.has_audio) { var a = el("audio"); a.controls = true; a.id = "audio-" + i; a.src = "/api/sessions/" + sid() + "/steps/" + i + "/audio?t=" + Date.now(); card.appendChild(a); }
       var lab = el("label", "", "Transcript"); lab.htmlFor = "tr-" + i; card.appendChild(lab);
-      var ta = el("textarea"); ta.rows = 3; ta.id = "tr-" + i; ta.value = step.transcript; card.appendChild(ta);
+      var ta = el("textarea"); ta.rows = 3; ta.id = "tr-" + i; ta.dataset.saved = step.transcript;
+      ta.value = i in drafts ? drafts[i] : step.transcript; card.appendChild(ta);
+      var chain = sid();
+      function stored() { if (sid() === chain) { ta.dataset.saved = STATE.doc.steps[i].transcript; renderResults(); } }
       var row2 = el("div", "row");
       var save = el("button", "secondary", "Save transcript"); save.type = "button"; save.id = "save-" + i;
       save.onclick = function () {
-        api("PUT", "/api/sessions/" + sid() + "/steps/" + i + "/transcript", { text: ta.value }).then(refresh).then(function () { msg.textContent = "Saved"; })
+        api("PUT", "/api/sessions/" + sid() + "/steps/" + i + "/transcript", { text: ta.value }).then(refresh).then(function () { stored(); msg.textContent = "Saved"; })
           .catch(function (e) { msg.textContent = e.message; });
       };
-      var msg = el("span", "muted"); msg.id = "tm-" + i;
+      var msg = el("span", "muted", i in drafts ? "Not saved yet" : ""); msg.id = "tm-" + i;
       row2.appendChild(save);
       if (step.has_audio && canTranscribe) {
         var tx = el("button", "secondary", "Transcribe with " + (tProvider === "gemini" ? "Gemini" : "ElevenLabs")); tx.type = "button"; tx.id = "tx-" + i;
         tx.onclick = function () {
           msg.textContent = "Sending this recording to " + (tProvider === "gemini" ? "Gemini" : "ElevenLabs") + "...";
           api("POST", "/api/sessions/" + sid() + "/steps/" + i + "/transcribe", { provider: tProvider }).then(function (r) { ta.value = r.text; msg.textContent = "Transcribed"; return refresh(); })
-            .then(loadEgress).catch(function (e) { msg.textContent = e.message; });
+            .then(stored).then(loadEgress).catch(function (e) { msg.textContent = e.message; });
         };
         row2.appendChild(tx);
       }
@@ -439,7 +451,7 @@
         if (STATE.rec === mine) STATE.rec = null;
         var blob = new Blob(chunks, { type: mr.mimeType || "audio/webm" });
         api("PUT", "/api/sessions/" + session + "/steps/" + i + "/audio", undefined, { blob: blob, type: blob.type, duration: (Date.now() - started) / 1000 })
-          .then(refresh).then(function () { onDone(); }).catch(function (e) { onFail(e.message); });
+          .then(refresh).then(function () { renderResults(); onDone(); }).catch(function (e) { onFail(e.message); });
       };
       mr.start();
       timer = setTimeout(function () { if (mr.state !== "inactive") mr.stop(); }, 90000);
@@ -481,7 +493,7 @@
 
   var PLAYER = null, PLAYER_DONE = null;
 
-  function stopAudio() { if (PLAYER) { PLAYER.pause(); PLAYER = null; } if (PLAYER_DONE) { var d = PLAYER_DONE; PLAYER_DONE = null; d(); } }
+  function stopAudio() { if (PLAYER) { PLAYER.pause(); URL.revokeObjectURL(PLAYER.src); PLAYER = null; } if (PLAYER_DONE) { var d = PLAYER_DONE; PLAYER_DONE = null; d(); } }
 
   function playBlob(blob, startSec) {
     return new Promise(function (resolve) {
@@ -553,6 +565,7 @@
     tl.textContent = ""; sm.textContent = ""; $("detail").textContent = "";
     updateVisibility();
     if (!a) return;
+    if (a.stale) { var old = el("p", "say", "A transcript or recording changed after this comparison. Compare again to update it."); old.id = "stale"; sm.appendChild(old); }
     sm.appendChild(el("p", "", a.summary));
     sm.appendChild(el("p", "muted", "Engine: " + a.engine + (a.note ? ". " + a.note : "")));
     var cols = "minmax(150px, 1.6fr) repeat(" + LABELS.length + ", minmax(64px, 1fr))";
@@ -613,7 +626,7 @@
     var out = el("div", "reply"); out.id = "challenge-out"; out.hidden = true;
     go.onclick = function () {
       api("POST", "/api/sessions/" + sid() + "/challenge", { point_id: p.id, message: ta.value }).then(function (r) {
-        out.hidden = false; out.textContent = r.reply; return refresh().then(function () { var keep = out.textContent; renderResults(); showDetail(p, i); var o2 = $("challenge-out"); o2.hidden = false; o2.textContent = keep; return voice(r.reply); });
+        out.hidden = false; out.textContent = r.reply; return refresh().then(function () { var keep = out.textContent; renderResults(); showDetail(pointOf(p.id), i); var o2 = $("challenge-out"); o2.hidden = false; o2.textContent = keep; return voice(r.reply); });
       }).catch(function (e) { out.hidden = false; out.textContent = e.message; });
     };
     row2.appendChild(go);
@@ -771,7 +784,8 @@
     $("debrief").onclick = debriefAll;
     $("repair-play").onclick = debriefAll;
     $("sample-debrief").onclick = function () {
-      stopAudio(); fetch("/sample/debrief.wav").then(function (r) { return r.blob(); }).then(playBlob);
+      stopAudio(); fetch("/sample/debrief.wav").then(function (r) { if (!r.ok) throw new Error(); return r.blob(); }).then(playBlob)
+        .catch(function () { say("voice-msg", "Could not play the sample debrief.", true); });
     };
     $("analyze").onclick = function () {
       say("analyze-msg", "Comparing...");
@@ -811,16 +825,30 @@
     };
     $("wipe").onclick = function () {
       if (!window.confirm("Delete this chain, its recordings and its log?")) return;
-      var url = "/api/sessions/" + sid();
-      if (STATE.doc.private) {
-        var host = window.prompt("This chain belongs to a room. Type the host's name to delete it and its room.");
-        if (!host) return;
-        url += "?host=" + encodeURIComponent(host);
+      var url = "/api/sessions/" + sid(), held = STATE.doc.private ? hostKeys() : [];
+      function gone() { window.location.reload(); }
+      function failed(e) { say("wipe-msg", e.message, true); }
+      function askForKey() {
+        var typed = window.prompt("This chain belongs to a room. Paste the room's host key to delete it and its room. For a room made by an older version, type the host's name.");
+        if (!typed) return;
+        var key = typed.trim();
+        say("wipe-msg", "");
+        // a key goes in a header so that it never appears in an address
+        var isKey = /^[A-Za-z0-9_-]{24}$/.test(key);
+        api("DELETE", isKey ? url : url + "?host=" + encodeURIComponent(key), undefined, undefined, isKey ? { "X-Host-Key": key } : {}).then(gone).catch(failed);
       }
       say("wipe-msg", "");
-      api("DELETE", url).then(function () { window.location.reload(); }).catch(function (e) { say("wipe-msg", e.message, true); });
+      if (!STATE.doc.private) { api("DELETE", url).then(gone).catch(failed); return; }
+      if (!held.length) { askForKey(); return; }
+      api("DELETE", url, undefined, undefined, { "X-Host-Key": held.join(",") }).then(gone).catch(function (e) { failed(e); if (/host key/.test(e.message)) askForKey(); });
     };
-  } sampleSection(); askSection(); setupSection(); consentSection(); resultsSection(); repairSection(); dataSection(); focusMode();
+  }
+
+  function hostKeys() {
+    try { return [].concat(JSON.parse(localStorage.getItem("wc-host-keys")) || []); } catch (e) { return []; }
+  }
+
+  sampleSection(); askSection(); setupSection(); consentSection(); resultsSection(); repairSection(); dataSection(); focusMode();
   $("live-check").onclick = runLiveCheck;
   api("GET", "/api/config").then(function (c) { STATE.caps = c; showCaps(); });
   STATE.voiceTools = function () { return voiceTools(); };
