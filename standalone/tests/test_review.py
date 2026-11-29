@@ -37,7 +37,31 @@ class Review(Base):
         sid = self.srv.app.arena.room(code)["session"]
         st, d = self.call("DELETE", "/api/sessions/%s" % sid)
         self.assertEqual(st, 403)
+        self.assertEqual(self.srv.app.store.get(sid)["id"], sid)
+
+    def test_a_running_room_chain_is_closed_to_the_sessions_routes(self):
+        code = self.room()
+        sid = self.srv.app.arena.room(code)["session"]
+        self.assertEqual(self.call("GET", "/api/sessions/%s" % sid)[0], 403)
+        self.assertEqual(self.call("PUT", "/api/sessions/%s/steps/1/transcript" % sid, {"text": "slipped in"})[0], 403)
+        self.assertEqual(self.srv.app.store.get(sid)["steps"][1]["transcript"], "")
+        self.assertEqual(self.call("DELETE", "/api/sessions/%s" % sid)[0], 403)
+
+    def test_a_finished_room_chain_can_be_read_but_not_rewritten(self):
+        code = self.room()
+        self.call("POST", "/api/rooms/%s/seats/0" % code, {"name": "Dr Rao", "transcript": "Heat moves from cold to warm using electricity."})
+        self.call("POST", "/api/rooms/%s/doppelganger" % code, {"name": "Dr Rao", "fill_all": True})
+        sid = self.srv.app.arena.room(code)["session"]
+        self.assertTrue(self.srv.app.arena.room(code)["done"])
         self.assertEqual(self.call("GET", "/api/sessions/%s" % sid)[0], 200)
+        for i in (0, 1):
+            st, _ = self.call("PUT", "/api/sessions/%s/steps/%d/transcript" % (sid, i), {"text": "changed afterwards"})
+            self.assertEqual(st, 403)
+        self.assertNotEqual(self.srv.app.store.get(sid)["steps"][1]["transcript"], "changed afterwards")
+        self.assertEqual(self.call("DELETE", "/api/sessions/%s" % sid)[0], 403)
+        self.assertEqual(self.call("POST", "/api/sessions/%s/consent" % sid, {"names": ["x"], "gemini": True})[0], 403)
+        self.assertEqual(self.call("POST", "/api/sessions/%s/analyze" % sid, {})[0], 403)
+        self.assertFalse(self.srv.app.store.get(sid)["consent"]["given"])
 
     def test_cross_site_post_is_refused(self):
         self.assertEqual(self.raw("POST", "/api/sessions", {"title": "x", "key_points": "a b c", "students": 2}, {"Origin": "http://evil.example"}), 403)
