@@ -6,6 +6,10 @@ import time
 import uuid
 
 
+def _loads(raw):
+    return json.loads(raw, parse_constant=lambda _: 0)
+
+
 class Store:
     def __init__(self, data_dir):
         self.dir = data_dir
@@ -31,7 +35,7 @@ class Store:
     def get(self, sid):
         with self.lock:
             row = self.db.execute("select doc from sessions where id=?", (sid,)).fetchone()
-        return json.loads(row[0]) if row else None
+        return _loads(row[0]) if row else None
 
     def save(self, doc):
         with self.lock:
@@ -41,7 +45,7 @@ class Store:
     def list(self):
         with self.lock:
             rows = self.db.execute("select doc from sessions order by created desc limit 50").fetchall()
-        return [json.loads(r[0]) for r in rows]
+        return [_loads(r[0]) for r in rows]
 
     def log_egress(self, sid, service, purpose, nbytes):
         with self.lock:

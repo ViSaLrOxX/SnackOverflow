@@ -3,6 +3,7 @@ import secrets
 import base64
 import binascii
 import json
+import math
 import mimetypes
 import os
 import tempfile
@@ -32,6 +33,21 @@ def open_store(data_dir):
 SAMPLE_DIR = os.path.join(os.path.dirname(__file__), "static", "sample")
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 MAX_AUDIO = 25 * 1024 * 1024
+AUDIO_TYPES = frozenset(("audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/mp3", "audio/wav",
+                         "audio/wave", "audio/x-wav", "audio/aac", "audio/x-m4a", "audio/m4a", "audio/flac"))
+
+
+def audio_type(value):
+    """The bare media type if it is an accepted audio type, otherwise None."""
+    kind = str(value or "").split(";")[0].strip().lower()
+    return kind if kind in AUDIO_TYPES else None
+
+
+def served_audio_type(stored):
+    """Content-Type for a saved recording. Anything unexpected is served as inert bytes."""
+    if not stored:
+        return "audio/webm"
+    return audio_type(stored) or "application/octet-stream"
 
 SAMPLE = {
     "title": "How heat pumps work",
@@ -317,6 +333,7 @@ def make_handler(app, loopback_bound=True):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -326,7 +343,11 @@ def make_handler(app, loopback_bound=True):
             self.send(code, {"error": msg})
 
         def read_body(self, limit=1024 * 1024):
-            n = int(self.headers.get("Content-Length") or 0)
+            raw = (self.headers.get("Content-Length") or "0").strip()
+            if not re.fullmatch(r"[0-9]+", raw):
+                self.close_connection = True
+                raise ValueError("invalid Content-Length")
+            n = int(raw)
             if n > limit:
                 self.close_connection = True
                 raise OverflowError("body too large")
@@ -392,8 +413,8 @@ def make_handler(app, loopback_bound=True):
                     data = app.store.load_audio(obj[1], obj[2])
                     if data is None:
                         return self.err(404, "no recording for that seat")
-                    mime = (app.store.get(obj[1])["steps"][obj[2]].get("mime")) or "audio/webm"
-                    return self.send(200, data, mime)
+                    mime = app.store.get(obj[1])["steps"][obj[2]].get("mime")
+                    return self.send(200, data, served_audio_type(mime))
                 return self.send(code, obj)
             if len(parts) >= 2 and parts[0] == "sessions":
                 if app.store.get(parts[1]) is None:
@@ -435,14 +456,19 @@ def make_handler(app, loopback_bound=True):
                 data = self.read_body(MAX_AUDIO)
                 if not data:
                     raise ValueError("empty recording")
+                mime = audio_type(self.headers.get("Content-Type") or "audio/webm")
+                if mime is None:
+                    return self.err(415, "only audio recordings are accepted")
                 app.store.save_audio(sid, i, data)
                 doc["steps"][i]["has_audio"] = True
                 try:
                     dur = float(self.headers.get("X-Duration") or 0)
                 except ValueError:
                     dur = 0
+                if not math.isfinite(dur):
+                    dur = 0
                 doc["steps"][i]["duration"] = round(min(max(dur, 0), 600), 2)
-                doc["steps"][i]["mime"] = (self.headers.get("Content-Type") or "audio/webm").split(";")[0]
+                doc["steps"][i]["mime"] = mime
                 app.store.save(doc)
                 return self.send(200, {"step": i, "bytes": len(data)})
             if len(rest) == 3 and rest[0] == "steps" and rest[2] == "audio" and method == "GET":
@@ -450,7 +476,7 @@ def make_handler(app, loopback_bound=True):
                 data = app.store.load_audio(sid, i)
                 if data is None:
                     return self.err(404, "no recording")
-                return self.send(200, data, doc["steps"][i]["mime"] or "audio/webm")
+                return self.send(200, data, served_audio_type(doc["steps"][i]["mime"]))
             if len(rest) == 3 and rest[0] == "steps" and rest[2] == "transcript" and method == "PUT":
                 i = self.step_index(doc, rest[1])
                 text = str(self.json_body().get("text", "")).strip()[:4000]

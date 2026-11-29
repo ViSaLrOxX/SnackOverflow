@@ -426,7 +426,7 @@ class Arena:
         with self.lock:
             r = self.room(code)
             r["done"] = True
-            self.store.doc_put("room", code, r)
+            self.store.doc_put("room", r["code"], r)
         for s in r["seats"]:
             if s["name"] and not s["ai"]:
                 self.award(s["name"], "chain_participation", "room-%s" % r["code"], r["code"])
