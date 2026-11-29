@@ -67,16 +67,18 @@ export const getHandoff = createTool({
   id: "get-handoff",
   description:
     "What the next participant receives: ONLY the immediately preceding turn (or the lecturer's explanation " +
-    "for turn 1). Give the participant exactly this and nothing from earlier turns.",
-  inputSchema: z.object({ code }),
-  execute: async ({ code }, ctx) => backend(ctx).get(`/api/sessions/${enc(code)}/handoff`),
+    "for turn 1). Only the person who can take the next turn gets it. Give them exactly this and nothing from " +
+    "earlier turns.",
+  inputSchema: z.object({ code, userId }),
+  execute: async ({ code, userId }, ctx) =>
+    asUser(ctx, userId, (api, uid) => api.get(`/api/sessions/${enc(code)}/handoff?user_id=${enc(uid)}`)),
 });
 
 export const submitTurn = createTool({
   id: "submit-turn",
   description:
     "Submit the participant's own paraphrase, word for word as they wrote it. Never rewrite, correct or " +
-    "improve it first. Returns how each key point came through for THIS turn only.",
+    "improve it first. How the turn compared is returned only to the lecturer until the chain finishes.",
   inputSchema: z.object({ code, userId, paraphrase: z.string().min(1) }),
   execute: async ({ code, userId, paraphrase }, ctx) =>
     asUser(ctx, userId, (api, uid) =>
@@ -144,7 +146,7 @@ export const getTutorPack = createTool({
   id: "get-tutor-pack",
   description:
     "Tutor material for one turn that lost or changed key points: explanation, points to remember, a check " +
-    "question and YouTube links. During the chain a learner can only open their own turn.",
+    "question and YouTube links. Opens for people in the chain once it finishes, and for the lecturer anytime.",
   inputSchema: z.object({ code, userId, turnId: z.string() }),
   execute: async ({ code, userId, turnId }, ctx) =>
     asUser(ctx, userId, (api, uid) =>
