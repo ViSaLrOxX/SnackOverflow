@@ -701,8 +701,8 @@ Help them find the difference themselves, one short question at a time. Never sh
 ## Tests
 
 `./test.sh` from the top folder runs everything and fails if any part drops below 100% coverage. At the last run the
-backend had 163 pytest tests plus the 18 scripts, the web app 392 tests, `mastra/` 57, the standalone Python 470
-(8 of them skipped without `psycopg`), its TypeScript 72 and its page scripts 104. The scripts have been run on Linux
+backend had 208 pytest tests plus the 18 scripts, the web app 409 tests, `mastra/` 57, the standalone Python 491
+(8 of them skipped without `psycopg`), its TypeScript 74 and its page scripts 105. The scripts have been run on Linux
 only. On Windows, try them from Git Bash with the virtual environment active.
 
 Set up once (Python 3.11 or newer, Node.js 22.13 or newer):
@@ -911,7 +911,7 @@ in a solo room, the group reward, offline rooms in lists, consent removal, and r
 - The duel's "better than last time" XP can be earned by reusing a topic with easier key points.
 
 With Auth0 on, the standalone agent server asks for sign-in on its scoring routes too, so the Python app then
-scores locally. `facilitator.py` and `socratic_agent.py` in `backend/app/` repeat much of the same setup code.
+scores locally. `facilitator.py` and `socratic_agent.py` in `backend/app/` now share their setup through `voiceagent.py`.
 
 **The rest of the app.**
 
@@ -958,7 +958,7 @@ This build merges two independent implementations of the same two features. The 
 - Organisation endpoints are for lecturer accounts only, and so are opening and closing a module. Students get 403 on creating or joining an organisation, reading organisation insights and billing, but can still join a module with its code to share their results.
 - Wrong organisation and module codes are throttled in memory: 5 per user and 20 per address in 10 minutes, then 429 with Retry-After. Each attempt is counted before the code is looked up, so guesses sent all at once are limited too. The counters reset on restart and are per server process.
 - The per-address limit uses the address the backend sees. Behind a reverse proxy everyone shares the proxy's address unless uvicorn is told to trust it: set `FORWARDED_ALLOW_IPS` to the proxy's IP. In development the Vite proxy makes every browser look like the same address.
-- A person chooses student or lecturer when signing up. With Auth0, `AUTH0_LECTURER_EMAILS` limits who can choose lecturer; without it, and in dev mode, the lecturer-only checks separate the two roles but do not prove anyone is a lecturer.
+- A person chooses student or lecturer when signing up. With Auth0, `AUTH0_LECTURER_EMAILS` limits who can choose lecturer; without it, and in dev mode, the lecturer-only checks separate the two roles but do not prove anyone is a lecturer. In local mode `POST /api/users` creates educator accounts with no check at all, so set the list before a real deployment.
 - Reading a private room's results, adding an AI turn, repairing, replaying a chain and opening a tutor need the caller to be in the room, and only the person who may speak next gets the handoff. See "Who can do what in a room".
 - A rejected turn or explanation leaves no recording behind, a replaced explanation's recording is deleted, and a room's files are removed only after the room is deleted from the database.
 - A live-update listener that stops reading is dropped after 3 seconds, so it does not hold up the others.
@@ -967,6 +967,12 @@ This build merges two independent implementations of the same two features. The 
 
 Typed text limits: 30,000 characters for explanations, turns and notes, 500 for each key point, 1,000 for a detective
 fact and 4,000 for a detective answer.
+
+## Voice delivery
+
+Spoken replies are tuned to sound less like a reading machine. With an ElevenLabs key, replay and read-aloud lines are sent with voice settings: stability 0.4, similarity 0.75, style 0.3, speaker boost on, and normal speed. Change them with `ELEVENLABS_STABILITY`, `ELEVENLABS_SIMILARITY`, `ELEVENLABS_STYLE` and `ELEVENLABS_SPEED` in `backend/.env` (each between 0 and 1, speed between 0.7 and 1.2). The facilitator and the Socratic tutor use the same stability, similarity and speed, and their prompts ask for short, plain, varied spoken turns that pick up what the person just said. Changing them does not make existing agents unavailable, but the agents only pick up the new stability, similarity and speed after `python -m app.facilitator --recreate` and `python -m app.socratic_agent --recreate`.
+
+Without a key, the browser voice is used. It prefers a natural, neural, enhanced or online voice in the right language and speaks slightly slower than the default. The standalone build has the same settings through the same variable names. The voices themselves vary by browser and device, and none of this was judged by ear in this build.
 
 ## Role dashboards
 
