@@ -179,7 +179,6 @@ class Interview(Base):
     offline: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String(16), default="active")
     summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    # the room whose key point this record holds a copy of, so that deleting the room deletes it
     source_session: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
     turns: Mapped[list[InterviewTurn]] = relationship(
@@ -208,7 +207,6 @@ class Challenge(Base):
     answer: Mapped[str | None] = mapped_column(Text, nullable=True)
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     offline: Mapped[bool] = mapped_column(Boolean, default=False)
-    # the room whose key point this record holds a copy of, so that deleting the room deletes it
     source_session: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
 
@@ -254,7 +252,6 @@ class ConfidenceRecord(Base):
     offline: Mapped[bool] = mapped_column(Boolean, default=False)
     course_id: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
     statuses: Mapped[list | None] = mapped_column(JSON, nullable=True)
-    # the room whose key point this record holds a copy of, so that deleting the room deletes it
     source_session: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now, index=True)
 
@@ -316,7 +313,6 @@ class Practice(Base):
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     session_id: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
     offline: Mapped[bool] = mapped_column(Boolean, default=False)
-    # the room whose key point this record holds a copy of, so that deleting the room deletes it
     source_session: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
 
