@@ -126,8 +126,8 @@ export function InterviewPage() {
     <>
       {timer.seconds && <Countdown key={`timer-${answered}-${timer.seconds}`} seconds={timer.seconds} />}
       <SpokenInputForm
+        keepAudio={false}
         key={`answer-${answered}`}
-        consentNote="I consent to this recording being transcribed. Only the words are kept: the recording is deleted straight away."
         submitLabel="Submit answer"
         placeholder="Your answer…"
         maxSeconds={maxSeconds}

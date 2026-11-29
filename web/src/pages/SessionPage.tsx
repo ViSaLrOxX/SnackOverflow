@@ -187,14 +187,14 @@ function Setup({ session, onChange }: { session: ChainSession; onChange: (s: Cha
             <p>“{session.reference_text}”</p>
           </div>
         )}
-        <UploadScan onText={(text) => setFill({ text })} offline={session.offline} />
+        <UploadScan onText={(text) => setFill({ text })} roomCode={session.code} offline={session.offline} />
         <SpokenInputForm
           fill={fill}
           submitLabel={hasReference ? "Replace explanation" : "Save explanation"}
           placeholder="e.g. A heat pump transfers heat from a colder region to a warmer region using external work…"
           minChars={10}
           busy={busy}
-          voiceAvailable={(health?.speech_to_text ?? true) && !session.offline}
+          voiceAvailable={!session.offline && (health?.speech_to_text ?? true)}
           onSubmit={(input) => run(async () => {
             const updated = await api.setReference(session.code, user!.id, input);
             onChange(updated);
@@ -275,7 +275,10 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
             {seated && <p><strong>Pass the screen to {seat?.name}.</strong> Everyone else looks away or steps out.</p>}
             <p>You'll hear <strong>only</strong> the person before you. Listen closely, then pass it on in your own words.</p>
             <button className="btn primary" disabled={listen.busy}
-              onClick={() => listen.run(async () => setHandoff(await api.handoff(session.code, me.id)))}>
+              onClick={() => listen.run(async () => {
+                setHandoff(await api.handoff(session.code, me.id));
+                turnAction.setError(null);
+              })}>
               {listen.busy ? "Loading…" : "Hear the previous whisper"}
             </button>
             <ErrorNote error={listen.error} />
@@ -315,16 +318,19 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
               submitLabel="Pass it on "
               placeholder="Explain it in your own words…"
               busy={turnAction.busy}
-              voiceAvailable={(health?.speech_to_text ?? true) && !session.offline}
+              voiceAvailable={!session.offline && (health?.speech_to_text ?? true)}
               onSubmit={(input) => turnAction.run(async () => {
-                const t = await api.submitTurn(session.code, me.id, input, lang, handoff.turn_index);
+                const t = await api.submitTurn(session.code, me.id, input, handoff.turn_index, lang).catch((error: unknown) => {
+                  if (error instanceof ApiError && error.status === 409) onChange();
+                  throw error;
+                });
                 onChange();
                 return t;
               })}
             />
-            <ErrorNote error={turnAction.error} />
           </>
         )}
+        <ErrorNote error={turnAction.error} />
       </Card>
 
       {myTurns.map((t) => <MyTurn key={t.id} turn={t} session={session} />)}
@@ -531,7 +537,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
               placeholder="The corrected explanation…"
               minChars={10}
               busy={repairAction.busy}
-              voiceAvailable={(health?.speech_to_text ?? true) && !session.offline}
+              voiceAvailable={!session.offline && (health?.speech_to_text ?? true)}
               onSubmit={(input) => repairAction.run(async () => {
                 const r = await api.repair(session.code, me.id, kind, input);
                 setLastRepair(r);
