@@ -320,6 +320,38 @@ describe("repair, questions and data", () => {
     expect(state.audio()).toBeNull();
   });
 
+  test("reads aloud with the most natural local voice at a gentler pace", async () => {
+    const { server } = await open();
+    const heard = [];
+    const voices = [{ name: "Alex", lang: "en-US" }, { name: "Aria Online (Natural)", lang: "en_GB" }, { name: "Anna", lang: "de-DE" }];
+    vi.stubGlobal("speechSynthesis", { getVoices: () => voices, speak: (u) => { heard.push(u); u.onend(); } });
+    click("debrief");
+    await until(() => expect(heard.length).toBeGreaterThan(0));
+    expect(heard[0].voice.name).toBe("Aria Online (Natural)");
+    expect(heard[0].rate).toBe(0.95);
+    heard.length = 0;
+    voices.splice(1, 1);
+    click("debrief");
+    await until(() => expect(heard.length).toBeGreaterThan(0));
+    expect(heard[0].voice.name).toBe("Alex");
+    heard.length = 0;
+    voices.splice(0, voices.length, { name: "Daniel", lang: "en-GB" }, { name: "Sam", lang: "en_US" });
+    click("debrief");
+    await until(() => expect(heard.length).toBeGreaterThan(0));
+    expect(heard[0].voice.name).toBe("Sam");
+    heard.length = 0;
+    voices.splice(0, voices.length, { name: "Daniel", lang: "en-GB" });
+    click("debrief");
+    await until(() => expect(heard.length).toBeGreaterThan(0));
+    expect(heard[0].voice.name).toBe("Daniel");
+    heard.length = 0;
+    voices.length = 0;
+    click("debrief");
+    await until(() => expect(heard.length).toBeGreaterThan(0));
+    expect(heard[0].voice).toBeUndefined();
+    expect(server.sent("POST", "/api/sessions/s1/narrate").length).toBeGreaterThan(0);
+  });
+
   test("falls back when speech is unavailable or playback fails", async () => {
     const { server, state } = await open();
     vi.stubGlobal("speechSynthesis", undefined);
