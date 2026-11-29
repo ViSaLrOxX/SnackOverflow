@@ -217,6 +217,7 @@ class CalibrationAnswer(Base):
     question_id: Mapped[str] = mapped_column(String(16))
     confidence: Mapped[int] = mapped_column(Integer)
     correct: Mapped[bool] = mapped_column(Boolean, default=False)
+    course_id: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
 
 
@@ -347,6 +348,7 @@ ADDED_COLUMNS = {
     "interviews": {"offline": "BOOLEAN NOT NULL DEFAULT FALSE"},
     "challenges": {"offline": "BOOLEAN NOT NULL DEFAULT FALSE"},
     "confidence_records": {"course_id": "VARCHAR(16)", "statuses": "JSON"},
+    "calibration_answers": {"course_id": "VARCHAR(16)"},
 }
 
 
@@ -358,7 +360,8 @@ def _add_missing_columns(conn) -> None:
             if name not in existing:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}"))
     conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_auth_sub ON users (auth_sub)"))
-    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_confidence_records_course_id ON confidence_records (course_id)"))
+    for table in ("confidence_records", "calibration_answers"):
+        conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_course_id ON {table} (course_id)"))
 
 
 HYPERTABLES = ("egress_log", "xp_events")
