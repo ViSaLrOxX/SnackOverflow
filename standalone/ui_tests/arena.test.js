@@ -45,7 +45,7 @@ describe("player", () => {
 
   test("shows badges and recent activity", async () => {
     const { server } = await arena({ "POST /api/arena/profile": { name: "Ana", xp: 30, streak: 2, best_streak: 3, badges: [{ label: "First chain" }, { label: "Streak" }], recent: [{ xp: 10, activity: "daily_challenge" }] } });
-    $("a-optin").checked = true;
+    $("a-optin").click();
     click("a-load-profile");
     await shows("a-profile", "Badges: First chain, Streak");
     expect(text("a-profile")).toContain("+10 daily challenge");
@@ -54,6 +54,21 @@ describe("player", () => {
     server.routes["POST /api/arena/profile"] = refuse(undefined, 500);
     click("a-load-profile");
     await shows("a-profile", "request failed");
+  });
+
+  test("keeps the saved leaderboard choice unless the box is changed", async () => {
+    const saved = { name: "Ana", xp: 0, streak: 0, best_streak: 0, badges: [], recent: [], opt_in: true };
+    const { server } = await arena({ "POST /api/arena/profile": saved });
+    click("a-load-profile");
+    await until(() => expect($("a-optin").checked).toBe(true));
+    expect(server.last("POST", "/api/arena/profile").body).toEqual({ name: "Ana" });
+    server.routes["POST /api/arena/profile"] = { ...saved, opt_in: false };
+    $("a-optin").click();
+    click("a-load-profile");
+    await until(() => expect(server.last("POST", "/api/arena/profile").body).toEqual({ name: "Ana", opt_in: false }));
+    await flush();
+    click("a-load-profile");
+    await until(() => expect(server.last("POST", "/api/arena/profile").body).toEqual({ name: "Ana" }));
   });
 
   test("shows the leaderboards", async () => {

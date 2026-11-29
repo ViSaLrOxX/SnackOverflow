@@ -386,6 +386,18 @@ describe("repair, questions and data", () => {
     await shows("egress", "Gemini: analysis (42 bytes)");
   });
 
+  test("asks for the host's name before clearing a room chain, and says why it was refused", async () => {
+    const { server } = await open(session({ private: true }), { "DELETE /api/sessions/s1?host=Dr%20Rao": refuse("only the host") });
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    vi.stubGlobal("prompt", vi.fn(() => null));
+    click("wipe");
+    await flush();
+    expect(server.calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
+    vi.stubGlobal("prompt", vi.fn(() => "Dr Rao"));
+    click("wipe");
+    await shows("wipe-msg", "only the host");
+  });
+
   test("downloads the report and clears the chain after asking", async () => {
     const reload = vi.fn();
     const { server } = await open(session(), { "GET /api/sessions/s1/report": { title: "x" }, "DELETE /api/sessions/s1": {} });
