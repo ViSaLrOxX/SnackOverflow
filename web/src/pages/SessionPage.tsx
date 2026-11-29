@@ -590,7 +590,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
             <Card title="Fight what got lost">
               <p className="muted">Turn this chain's lost and distorted ideas into a boss battle for the group.</p>
               <button className="btn" disabled={boss.busy}
-                onClick={() => boss.run(async () => go(`#/arena/boss/${(await api.newBoss(me.id, session.code)).id}`))}>
+                onClick={() => boss.run(async () => go(`#/arena/boss/${(await api.newBoss(me.id, { session_code: session.code })).id}`))}>
                 Summon the boss
               </button>
               <ErrorNote error={boss.error} />

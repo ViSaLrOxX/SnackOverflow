@@ -194,7 +194,7 @@ function CreateSession() {
           <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. How a heat pump works" required maxLength={120} />
         </label>
         <label>
-          Module (optional, groups results on your dashboard)
+          Module (optional, saved with the chain)
           <input value={course} onChange={(e) => setCourse(e.target.value)} placeholder="e.g. Thermodynamics" maxLength={80} />
         </label>
         <div className="row wrap">
