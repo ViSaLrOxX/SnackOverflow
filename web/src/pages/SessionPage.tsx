@@ -304,6 +304,7 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
               {!handoff.audio_url && handoff.transcript && <ReadAloud text={handoff.transcript} lang={handoff.lang} />}
             </div>
             <h3>Your turn: pass it on</h3>
+            <p className="muted small">Say it in your own words. A turn that repeats what you heard almost word for word is sent back for you to reword.</p>
             <label className="inline">
               I'm explaining in
               <select value={lang} onChange={(e) => setLang(e.target.value as Lang)}>

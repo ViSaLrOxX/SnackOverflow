@@ -24,6 +24,7 @@ from ..db import (
 from ..services import knowledge_dna, participants, storage, voice, xp
 from ..wc.judge import parse_key_point
 from ..wc.language import Language, resolve_language
+from ..wc.textutil import needs_rewording
 from ..services.realtime import hub
 from ..services.tutor import tutor_pack
 from ..socketauth import signed_in
@@ -353,6 +354,12 @@ async def submit_turn(code: str, user_id: str = Form(...), text: str | None = Fo
                     speaker_id = None
         with datalog.scope(session.id, offline=session.offline):
             spoken = await read_input(session.id, text, audio, consent, screen=True)
+            heard = [session.turns[-1].transcript, knowledge_dna.english(session.turns[-1])] if session.turns                 else [session.reference_text or ""]
+            if any(needs_rewording(before, spoken.text) for before in heard):
+                if spoken.audio_path:
+                    storage.delete_file(spoken.audio_path)
+                raise HTTPException(422, "That's almost word for word what you heard. Put it in your own words "
+                                         "so we can see what you understood, then send it again.")
             turn = await add_turn(db, session, text=spoken.text, display_name=speaker, user_id=speaker_id,
                                   input_mode=spoken.mode, audio_path=spoken.audio_path,
                                   confidence=spoken.confidence, lang=lang)

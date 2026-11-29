@@ -39,3 +39,19 @@ def surface_map(text):
     for w, s in content(text):
         m.setdefault(s, w)
     return m
+
+
+REWORD_LIMIT = 0.75
+
+
+def wording_overlap(previous, text):
+    """How closely text repeats the wording of previous, from 0 (different) to 1 (identical)."""
+    from difflib import SequenceMatcher
+    before, after = tokens(previous or ""), tokens(text or "")
+    if not before or not after:
+        return 0.0
+    return SequenceMatcher(None, before, after, autojunk=False).ratio()
+
+
+def needs_rewording(previous, text):
+    return wording_overlap(previous, text) >= REWORD_LIMIT
