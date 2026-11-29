@@ -50,7 +50,7 @@ function Facilitator({ session, dna, onDna, onChange }: Props) {
   const play = async (step: number) => {
     const s = latest.current.session;
     const turn = step > 0 ? s.turns[step - 1] : null;
-    if (!Number.isInteger(step) || step < 0 || (step > 0 && !turn)) return "There is no recording with that number.";
+    if (!Number.isInteger(step) || step < 0 || (step > 0 && !turn)) return "There is no turn with that number.";
     const src = turn ? turn.audio_url : s.reference_audio_url;
     const text = turn ? turn.transcript : s.reference_text;
     player.current?.pause();
@@ -129,7 +129,7 @@ function Facilitator({ session, dna, onDna, onChange }: Props) {
   return (
     <Card title="Live facilitator">
       <p className="muted small">
-        A spoken facilitator from ElevenLabs. While it is on, the trace, the transcripts and the group's voices go to ElevenLabs.
+        A spoken facilitator from ElevenLabs. While it is on, the trace, the turns and the group's voices go to ElevenLabs.
       </p>
       {live ? (
         <>

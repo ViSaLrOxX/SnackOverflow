@@ -1,12 +1,13 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../api";
 import { useIdentity } from "../auth";
 import { CalibrationNote, ConfidenceGate } from "../components/Confidence";
 import { BossBattle, Daily, DuelCard } from "../components/Games";
 import { Card, ErrorNote, Spinner, useAction, XPToast } from "../components/ui";
+import type { CaseSeed } from "../hooks/useRoute";
 import type { DetectiveCase, DetectiveVerdict, LeaderRow, Profile } from "../types";
 
-export function ArenaPage({ game, id }: { game?: "boss" | "duel"; id?: string }) {
+export function ArenaPage({ game, id, seed }: { game?: "boss" | "duel"; id?: string; seed?: CaseSeed }) {
   if (game && id) {
     return <div className="stack">{game === "boss" ? <BossBattle id={id} /> : <DuelCard id={id} />}</div>;
   }
@@ -20,7 +21,7 @@ export function ArenaPage({ game, id }: { game?: "boss" | "duel"; id?: string })
           <p className="lede">A statement has an error planted in it. Find the error and explain why it is wrong. Cases target your own recent gaps.</p>
         </div>
       </header>
-      <Detective />
+      <Detective seed={seed} />
       <Daily />
       <div className="grid-2">
         <BossBattle />
@@ -31,22 +32,35 @@ export function ArenaPage({ game, id }: { game?: "boss" | "duel"; id?: string })
   );
 }
 
-function Detective() {
+function Detective({ seed }: { seed?: CaseSeed }) {
   const { user } = useIdentity();
   const me = user!;
   const [kase, setKase] = useState<DetectiveCase | null>(null);
   const [verdict, setVerdict] = useState<DetectiveVerdict | null>(null);
   const [answer, setAnswer] = useState("");
-  const [topic, setTopic] = useState("");
-  const [fact, setFact] = useState("");
+  const [topic, setTopic] = useState(seed?.topic ?? "");
+  const [fact, setFact] = useState(seed?.fact ?? "");
+  // A seeded gap from an offline chain stays offline until the student types their own case.
+  const [offline, setOffline] = useState(seed?.offline ?? false);
   const open = useAction();
   const solve = useAction();
+  const opened = useRef(false);
 
   const newCase = () => open.run(async () => {
     setVerdict(null);
     setAnswer("");
-    setKase(await api.newDetective(me.id, topic.trim() || undefined, fact.trim() || undefined));
+    setKase(await api.newDetective(me.id, topic.trim() || undefined, fact.trim() || undefined, offline && !!fact.trim()));
   });
+
+  // Arriving from "Topics to revisit": open that gap's case straight away, once, and drop the
+  // query so a refresh or the "New case" button doesn't plant the same case again.
+  useEffect(() => {
+    if (!seed || opened.current) return;
+    opened.current = true;
+    window.history.replaceState(null, "", "#/arena");
+    void newCase();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed]);
 
   const submit = (e: FormEvent, confidence: number | null) => {
     e.preventDefault();
@@ -59,8 +73,8 @@ function Detective() {
         <div className="form">
           <p className="muted">Leave these empty to get a case on your latest gap, or choose your own.</p>
           <div className="row wrap">
-            <label>Topic (optional)<input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Series circuits" /></label>
-            <label className="grow">Correct fact (optional)<input value={fact} maxLength={1000} onChange={(e) => setFact(e.target.value)} placeholder="Current is the same through every resistor in series" /></label>
+            <label>Topic (optional)<input value={topic} onChange={(e) => { setTopic(e.target.value); setOffline(false); }} placeholder="Series circuits" /></label>
+            <label className="grow">Correct fact (optional)<input value={fact} maxLength={1000} onChange={(e) => { setFact(e.target.value); setOffline(false); }} placeholder="Current is the same through every resistor in series" /></label>
           </div>
           <button className="btn primary" onClick={newCase} disabled={open.busy}>{open.busy ? <Spinner label="Planting a wrong sign" /> : "Open a case"}</button>
         </div>

@@ -70,8 +70,8 @@ describe("home page", () => {
     backend(routes);
     render(<HomePage />);
     await flush();
-    expect(body()).toContain("Welcome back, Ana.");
-    expect(body()).toContain("120XP3day streak6topics to revisit");
+    expect(body()).toContain("Ana's trail log");
+    expect(body()).toContain("120 XP3-day streak6 topics to revisit");
     expect(screen.getByRole("link", { name: /OLD01 Light/ }).getAttribute("href")).toBe("#/s/OLD01");
     expect(body()).toContain("PUB01 Tides · In progress · 1/4 turns");
     expect(body()).toContain("AI analysis (gemini, groq)");
@@ -205,8 +205,10 @@ describe("lecturer home page", () => {
     const view = render(<HomePage />);
     await flush();
     expect(server.sent("GET", "/api/dashboard")).toHaveLength(1);
-    expect(body()).toContain("Good to see you, Dr Lee.");
-    expect(body()).toContain("2finished chains3usual drift turn1ideas drifting");
+    expect(body()).toContain("Teaching desk · Dr Lee");
+    expect(body()).toContain("2 finished chainsusual drift turn 31 ideas drifting");
+    expect(body()).toContain("Early signal");
+    expect(body()).toContain("Next step: revisit “Moves heat”");
     expect(body()).toContain("turn 3");
     expect(body()).toContain("2 finished chain(s)");
     expect(screen.getByRole("row", { name: /Moves heat/ }).textContent).toBe("Moves heat1 / 250%2distorted");
@@ -216,12 +218,12 @@ describe("lecturer home page", () => {
     backend({ "GET /api/dashboard": { ...dashboard, hardest_turn: null }, "GET /api/sessions": [] });
     render(<HomePage />);
     await flush();
-    expect(body()).toContain("–usual drift turn");
+    expect(body()).toContain("usual drift turn –");
     cleanup();
     backend({ "GET /api/dashboard": fail("Down", 500), "GET /api/sessions": [] });
     render(<HomePage />);
     await flush();
-    expect(body()).toContain("Good to see you, Dr Lee.");
+    expect(body()).toContain("Teaching desk · Dr Lee");
     expect(body()).not.toContain("finished chains");
   });
 });

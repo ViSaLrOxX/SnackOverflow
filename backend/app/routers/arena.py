@@ -23,6 +23,7 @@ class NewDetective(BaseModel):
     user_id: str
     topic: str | None = Field(None, max_length=200)
     fact: str | None = Field(None, max_length=FACT_LIMIT)
+    offline: bool = False
 
 
 class DetectiveAnswer(BaseModel):
@@ -41,7 +42,7 @@ async def get_leaderboard(scope: Literal["individual", "group"] = "individual",
 @router.post("/challenges/detective")
 async def new_detective_case(body: NewDetective, db: AsyncSession = Depends(get_db)) -> dict:
     user = await get_user(db, body.user_id)
-    topic, fact, offline = body.topic, body.fact, False
+    topic, fact, offline = body.topic, body.fact, body.offline
     if not fact:
         gaps = await xp.knowledge_gaps(db, user.id, limit=1)
         if not gaps:

@@ -49,7 +49,7 @@ describe("building blocks", () => {
     expect(view.container.querySelectorAll("header")).toHaveLength(2);
     expect(body()).toContain("+15 XP · boss win, daily");
     expect(body()).toContain("Loading…");
-    expect(view.container.querySelectorAll("svg")).toHaveLength(4);
+    expect(view.container.querySelectorAll("svg")).toHaveLength(3);
   });
 
   it("tracks a slow action and its failure", async () => {
@@ -82,7 +82,7 @@ describe("read aloud", () => {
     await click("Listen");
     expect(synth.spoken[0].text).toBe("hi");
     synth.spoken.length = 0;
-    await click("■ Stop");
+    await click("Stop reading");
     expect(button("Listen")).toBeTruthy();
     await click("Listen");
     await act(async () => synth.spoken[0].onend!());
@@ -482,8 +482,8 @@ describe("typing or recording an answer", () => {
     installMicrophone({});
     const send = vi.fn(async () => ({}));
     render(<SpokenInputForm submitLabel="Send" placeholder="Say" onSubmit={send} maxSeconds={9} />);
-    await click("● Start recording (max 9s)");
-    await click("■ Stop · 0s / 9s");
+    await click("Start recording");
+    await click("Stop");
     expect(button("Send").disabled).toBe(true);
     await click(/I consent/, "checkbox");
     await submit(button("Send"));

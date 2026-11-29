@@ -5,7 +5,6 @@ import { AgentChat } from "../components/AgentChat";
 import { ConsentPanel } from "../components/ConsentPanel";
 import { DnaGrid } from "../components/DnaGrid";
 import { Findings, ReportTools } from "../components/Findings";
-import { MediaAudio } from "../components/Media";
 import { ReadAloud } from "../components/ReadAloud";
 import { SeatsCard } from "../components/Seats";
 import { UploadScan } from "../components/UploadScan";
@@ -83,18 +82,25 @@ export function SessionPage({ code }: { code: string }) {
   }
   if (!session) return <Spinner label="Loading session" />;
 
+  const myTurn = session.turns.find((t) => t.user_id === me.id);
+  const position = session.is_owner ? "Lecturer"
+    : myTurn ? `Turn ${myTurn.index + 1} of ${session.max_turns}`
+      : session.status === "active" ? `Next open: turn ${session.turns.length + 1} of ${session.max_turns}`
+        : "Observer";
+
   return (
     <div className="session">
       <header className="session-head">
         <div>
           <p className="eyebrow">{session.mode === "individual" ? "Solo study" : session.mode === "seats" ? "Named seats" : "Group session"} · {session.visibility === "public" ? "Open session" : "Private session"}</p>
           <h1>{session.topic}</h1>
-          <div className="row wrap">
+          <div className="session-meta">
             <span className={`status st-${session.status}`}>{statusLabel[session.status]}</span>
             <span className="code-chip" title="Share this code so others can join">
               Code <strong>{session.code}</strong>
               <button className="link small" onClick={() => navigator.clipboard?.writeText(session.code)}>Copy</button>
             </span>
+            <span>Your position: <b>{position}</b></span>
             {session.is_owner && <span className="muted small">You're the lecturer for this session</span>}
             {session.offline && <span className="tag" title="No cloud services are used for this room">Offline room</span>}
           </div>
@@ -162,7 +168,6 @@ function ChainProgress({ session, meId }: { session: ChainSession; meId: string 
 
 function Setup({ session, onChange }: { session: ChainSession; onChange: (s: ChainSession) => void }) {
   const { user } = useIdentity();
-  const health = useHealth();
   const { busy, error, run } = useAction();
   const [points, setPoints] = useState<string[]>([]);
   const [fill, setFill] = useState<{ text: string } | null>(null);
@@ -173,17 +178,16 @@ function Setup({ session, onChange }: { session: ChainSession; onChange: (s: Cha
   }, [savedPoints]);
 
   if (!session.is_owner) {
-    return <Card title="Waiting for the lecturer"><p className="muted">The lecturer is recording the explanation and marking its key points. This page updates automatically.</p></Card>;
+    return <Card title="Waiting for the lecturer"><p className="muted">The lecturer is writing the explanation and marking its key points. This page updates automatically.</p></Card>;
   }
 
   const hasReference = !!session.reference_text;
   return (
     <>
-      <Card title="1 · Record your explanation" aside={hasReference && <span className="tag s-retained">Saved</span>}>
+      <Card title="1 · Write your explanation" aside={hasReference && <span className="tag s-retained">Saved</span>}>
         <p className="muted">Explain the idea in about 30 seconds, as you would to a student. The chain starts from this.</p>
         {hasReference && (
           <div className="quote">
-            <MediaAudio src={session.reference_audio_url} label="Your reference recording" />
             <p>“{session.reference_text}”</p>
           </div>
         )}
@@ -194,7 +198,6 @@ function Setup({ session, onChange }: { session: ChainSession; onChange: (s: Cha
           placeholder="e.g. A heat pump transfers heat from a colder region to a warmer region using external work…"
           minChars={10}
           busy={busy}
-          voiceAvailable={health?.speech_to_text ?? true}
           onSubmit={(input) => run(async () => {
             const updated = await api.setReference(session.code, user!.id, input);
             onChange(updated);
@@ -232,9 +235,8 @@ function Setup({ session, onChange }: { session: ChainSession; onChange: (s: Cha
 function ActiveChain({ session, onChange }: { session: ChainSession; onChange: () => void }) {
   const { user } = useIdentity();
   const me = user!;
-  const health = useHealth();
   const [handoff, setHandoff] = useState<Handoff | null>(null);
-  const [showText, setShowText] = useState(false);
+  const [writing, setWriting] = useState(false);
   const [aiStyle, setAiStyle] = useState<AIStyle>("wrong_assumption");
   const [lang, setLang] = useState<Lang>("en");
   const listen = useAction();
@@ -253,7 +255,7 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
 
   useEffect(() => {
     setHandoff(null);
-    setShowText(false);
+    setWriting(false);
     setGuideView(false);
   }, [session.turns.length, seat?.name]);
 
@@ -272,16 +274,18 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
           <p className="muted">You took the last turn. Wait for someone else to go next, or fill the slot with an AI participant below.</p>
         ) : !handoff ? (
           <>
+            <p className="step-label">Step 1 of 2 · Read</p>
             {seated && <p><strong>Pass the screen to {seat?.name}.</strong> Everyone else looks away or steps out.</p>}
-            <p>You'll hear <strong>only</strong> the person before you. Listen closely, then pass it on in your own words.</p>
+            <p className="instruction">You'll see <strong>only</strong> the person before you. Read closely, then pass it on in your own words.</p>
             <button className="btn primary" disabled={listen.busy}
               onClick={() => listen.run(async () => setHandoff(await api.handoff(session.code, me.id)))}>
-              {listen.busy ? "Loading…" : "Hear the previous whisper"}
+              {listen.busy ? "Loading…" : "Read the previous whisper"}
             </button>
             <ErrorNote error={listen.error} />
           </>
-        ) : (
+        ) : !writing ? (
           <>
+            <p className="step-label">Step 1 of 2 · Read</p>
             <div className="handoff">
               <p className="eyebrow">From {handoff.is_ai ? <span className="tag ai">AI participant</span> : handoff.from}</p>
               {handoff.translated_from && (
@@ -292,31 +296,30 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
                     : " You're getting a machine translation into English, so it may not be word-perfect."}
                 </p>
               )}
-              {handoff.audio_url ? (
-                <>
-                  <MediaAudio src={handoff.audio_url} label="Previous turn" />
-                  <button className="link small" onClick={() => setShowText((v) => !v)}>{showText ? "Hide" : "Show"} transcript</button>
-                  {showText && <p className="quote" dir="auto">“{handoff.transcript}”</p>}
-                </>
-              ) : (
-                <p className="quote" dir="auto">“{handoff.transcript}”</p>
-              )}
-              {!handoff.audio_url && handoff.transcript && <ReadAloud text={handoff.transcript} lang={handoff.lang} />}
+              <p className="quote" dir="auto">“{handoff.transcript}”</p>
+              {handoff.transcript && <ReadAloud text={handoff.transcript} lang={handoff.lang} />}
             </div>
-            <h3>Your turn: pass it on</h3>
-            <p className="muted small">Say it in your own words. A turn that repeats what you heard almost word for word is sent back for you to reword.</p>
+            <button className="btn primary" onClick={() => setWriting(true)}>I've read it. Pass it on</button>
+          </>
+        ) : (
+          <>
+            <div className="row between wrap">
+              <p className="step-label">Step 2 of 2 · Pass it on</p>
+              <button className="link small" onClick={() => setWriting(false)}>Read it again</button>
+            </div>
+            <p className="instruction">Write it in your own words, as if explaining it to the next person.</p>
+            <p className="muted small">A turn that repeats what you read almost word for word is sent back for you to reword.</p>
             <label className="inline">
               I'm explaining in
               <select value={lang} onChange={(e) => setLang(e.target.value as Lang)}>
                 {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
               </select>
             </label>
-            {lang !== "en" && <p className="muted small">It's translated to English for comparison and flagged for a person to check. The next person gets the English translation, not your recording.</p>}
+            {lang !== "en" && <p className="muted small">It's translated to English for comparison and flagged for a person to check. The next person gets the English translation, not your original wording.</p>}
             <SpokenInputForm
-              submitLabel="Pass it on "
+              submitLabel="Pass it on"
               placeholder="Explain it in your own words…"
               busy={turnAction.busy}
-              voiceAvailable={health?.speech_to_text ?? true}
               onSubmit={(input) => turnAction.run(async () => {
                 const t = await api.submitTurn(session.code, me.id, input, lang);
                 onChange();
@@ -390,9 +393,6 @@ function MyTurn({ turn, session }: { turn: Turn; session: ChainSession }) {
     <Card title={turn.changes ? `How your turn (${turn.index + 1}) came through` : `Your turn (${turn.index + 1}) is in`}>
       {turn.transcript && <p className="quote" dir="auto">“{turn.transcript}”</p>}
       {turn.translation && <p className="muted small" dir="auto">Compared as: “{turn.translation}”</p>}
-      {turn.transcription_concerns && (
-        <p className="note">Possible transcription issue (not counted against you): {turn.transcription_concerns}</p>
-      )}
       {turn.changes && session.key_points.length > 0 && <ChangeList changes={turn.changes} session={session} />}
       <p className="muted small">A turn that touches at least one key point earns 30 XP.{slipped && " Something shifted. That's how the game works, and the tutor can help."}</p>
       {slipped && <TutorPanel code={session.code} turnId={turn.id} userId={user!.id} topic={session.topic} offline={session.offline} />}
@@ -409,7 +409,6 @@ function OwnerTurnLog({ session }: { session: ChainSession }) {
           <li key={t.id}>
             <strong>{t.index + 1}. {t.speaker}</strong> {t.is_ai && <span className="tag ai">AI</span>}
             {t.transcript && <p className="quote" dir="auto">“{t.transcript}”</p>}
-            {t.audio_url && <MediaAudio src={t.audio_url} />}
           </li>
         ))}
       </ol>
@@ -444,11 +443,10 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
   return (
     <>
       <Card title="Knowledge DNA">
-        {dna ? <DnaGrid dna={dna} /> : dnaAction.error ? <ErrorNote error={dnaAction.error} /> : <Spinner label="Analysing" />}
+        {dna ? <DnaGrid dna={dna} turns={session.turns} /> : dnaAction.error ? <ErrorNote error={dnaAction.error} /> : <Spinner label="Analysing" />}
         {session.reference_text && (
           <details>
             <summary>The lecturer's original explanation</summary>
-            <MediaAudio src={session.reference_audio_url} />
             <p className="quote">“{session.reference_text}”</p>
           </details>
         )}
@@ -460,8 +458,6 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
                 <strong>{t.index + 1}. {t.speaker}</strong> {t.is_ai && <span className="tag ai">AI</span>}
                 {t.transcript && <p className="quote" dir="auto">“{t.transcript}”</p>}
                 {t.translation && <p className="muted small" dir="auto">Compared as: “{t.translation}”</p>}
-                {t.audio_url && <MediaAudio src={t.audio_url} />}
-                {t.transcription_concerns && <p className="muted small">Transcription note: {t.transcription_concerns}</p>}
               </li>
             ))}
           </ol>
@@ -487,10 +483,10 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
       )}
 
       {session.is_member && (
-        <Card title="Voiced replay">
+        <Card title="Replay">
           {!replay ? (
             <>
-              <p className="muted">Hear where each idea changed, with a question to think about.</p>
+              <p className="muted">See where each idea changed, with a question to think about.</p>
               <button className="btn primary" disabled={replayAction.busy}
                 onClick={() => replayAction.run(async () => setReplay(await api.replay(session.code, me.id)))}>
                 {replayAction.busy ? <Spinner label="Narrating" /> : "Play the replay"}
@@ -503,13 +499,11 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
               {replay.items.map((r) => (
                 <li key={r.key_point_id}>
                   <p>{r.text}</p>
-                  <MediaAudio src={r.audio_url} label="Narration" />
-                  {!r.audio_url && <ReadAloud text={r.text} />}
+                  <ReadAloud text={r.text} />
                 </li>
               ))}
             </ol>
           )}
-          {replay && !replay.voiced && <p className="muted small">Cloud narration isn't available, so use your browser's voice with "Read aloud".</p>}
           <ErrorNote error={replayAction.error} />
         </Card>
       )}
@@ -532,7 +526,6 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
               placeholder="The corrected explanation…"
               minChars={10}
               busy={repairAction.busy}
-              voiceAvailable={health?.speech_to_text ?? true}
               onSubmit={(input) => repairAction.run(async () => {
                 const r = await api.repair(session.code, me.id, kind, input);
                 setLastRepair(r);
@@ -624,7 +617,7 @@ function OwnerTools({ session, onChange }: { session: ChainSession; onChange: ()
           <button className="btn ghost danger-text" onClick={() => setConfirming(true)}>Delete session…</button>
         ) : (
           <span className="row">
-            <span>Delete this room, its transcripts and every recording? This can't be undone.</span>
+            <span>Delete this room and every turn in it? This can't be undone.</span>
             <button className="btn danger" disabled={busy} onClick={() => run(async () => {
               await api.deleteSession(session.code, user!.id);
               go("#/");

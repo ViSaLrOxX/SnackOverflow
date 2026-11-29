@@ -16,8 +16,8 @@ export function SignInPage() {
           An explanation travels from one student to the next. See exactly where each idea changed, then work together to put it right.
         </p>
         <ol className="how">
-          <li><span><strong>The lecturer</strong> records a 30-second explanation and marks its key points.</span></li>
-          <li><span><strong>Each student</strong> hears only the person before them, then passes it on.</span></li>
+          <li><span><strong>The lecturer</strong> writes a short explanation and marks its key points.</span></li>
+          <li><span><strong>Each student</strong> sees only the person before them, then passes it on.</span></li>
           <li><span><strong>The Knowledge DNA</strong> report shows where each idea first changed. Then the group repairs it.</span></li>
         </ol>
         {identity.provider !== "local" ? (

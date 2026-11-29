@@ -283,6 +283,9 @@ async def approve_key_points(code: str, body: ApproveKeyPoints, db: AsyncSession
             raise HTTPException(422, "Add at least one key point")
         session.key_points.extend(KeyPoint(id=new_id(), idx=i, text=t, wrong=w or None, approved=True)
                                   for i, (t, w) in enumerate(parsed))
+        # Commit before the opening AI turn: its model calls take seconds, and an open write on SQLite
+        # blocks every other writer (sign-ups, the data log) until "database is locked".
+        await db.commit()
         session.status = "active"
         await open_with_jargon(db, session)
     return session_view(session, body.user_id)

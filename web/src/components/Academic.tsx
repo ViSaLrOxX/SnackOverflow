@@ -1,31 +1,27 @@
+// Brand mark: a pine tree with the lantern-yellow moon beside it.
 export const BrandMark = ({ size = 26 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden className="brand-mark">
-    <path d="M16 5 L30 11.5 L16 18 L2 11.5 Z" fill="var(--primary)" />
-    <path d="M8 15.5 V21.5 C8 24 12 26 16 26 C20 26 24 24 24 21.5 V15.5 L16 19.2 Z" fill="var(--primary)" opacity=".8" />
-    <path d="M28 12.5 V20" stroke="var(--secondary)" strokeWidth="1.8" strokeLinecap="round" />
+    <path d="M15 3l-6.5 8.5h3.2L6 19h3.8L5 26.5h20L20.2 19H24l-5.7-7.5h3.2z" fill="currentColor" />
+    <rect x="13.6" y="26" width="2.8" height="4" fill="currentColor" />
+    <circle cx="26" cy="7" r="2.6" fill="var(--lantern)" />
   </svg>
 );
 
-export const HeroArt = ({ size = 120 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 120 120" aria-hidden className="hero-art">
-    <rect x="18" y="82" width="84" height="14" rx="2" fill="currentColor" opacity=".9" />
-    <rect x="26" y="66" width="72" height="14" rx="2" fill="currentColor" opacity=".7" />
-    <rect x="14" y="50" width="78" height="14" rx="2" fill="currentColor" opacity=".5" />
-    <path d="M60 14 L100 32 L60 50 L20 32 Z" fill="var(--gold)" />
-    <path d="M100 34 V48" stroke="var(--gold)" strokeWidth="3" strokeLinecap="round" />
+// Retained for callers that still render it; the redesign has no hero art.
+export const HeroArt = (_props: { size?: number }) => null;
+
+// Chain start: the trailhead marker where the lecturer's account begins.
+export const BookIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden>
+    <path d="M4 15V2M4 2.5h8.5L11 5.5l1.5 3H4" fill="none" stroke="currentColor" strokeWidth="1.4"
+      strokeLinejoin="round" strokeLinecap="round" />
   </svg>
 );
 
-export const BookIcon = ({ size = 20 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
-    <path d="M3 5 C7 4 10 4.5 12 6 C14 4.5 17 4 21 5 V19 C17 18 14 18.5 12 20 C10 18.5 7 18 3 19 Z" fill="currentColor" />
-    <path d="M12 6 V20" stroke="var(--canvas)" strokeWidth="1.4" />
-  </svg>
-);
-
-export const CapIcon = ({ size = 18 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
-    <path d="M12 4 L23 9 L12 14 L1 9 Z" fill="currentColor" />
-    <path d="M6 12 V16.5 C6 18 9 19.5 12 19.5 C15 19.5 18 18 18 16.5 V12 L12 14.8 Z" fill="currentColor" opacity=".8" />
+// Chain end: the tent at camp.
+export const CapIcon = ({ size = 15 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden>
+    <path d="M1.5 13.5L8 2.5l6.5 11zM8 2.5v11M6 13.5L8 9.5l2 4" fill="none" stroke="currentColor" strokeWidth="1.3"
+      strokeLinejoin="round" strokeLinecap="round" />
   </svg>
 );

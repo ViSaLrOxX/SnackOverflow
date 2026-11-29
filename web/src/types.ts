@@ -17,6 +17,7 @@ export interface Gap {
   topic: string;
   session_code: string;
   at: string;
+  offline: boolean;
 }
 
 export interface Badge {

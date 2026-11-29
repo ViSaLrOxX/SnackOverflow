@@ -189,8 +189,8 @@ export const api = {
 
   leaderboard: (scope: "individual" | "group", days: number) =>
     request<LeaderRow[]>(`/api/leaderboard?scope=${scope}&days=${days}`),
-  newDetective: (userId: string, topic?: string, fact?: string) =>
-    request<DetectiveCase>("/api/challenges/detective", json("POST", { user_id: userId, topic, fact })),
+  newDetective: (userId: string, topic?: string, fact?: string, offline = false) =>
+    request<DetectiveCase>("/api/challenges/detective", json("POST", { user_id: userId, topic, fact, offline })),
   answerDetective: (id: string, userId: string, answer: string, confidence: number | null) =>
     request<DetectiveVerdict>(`/api/challenges/${id}/answer`, json("POST", { user_id: userId, answer, confidence })),
 
