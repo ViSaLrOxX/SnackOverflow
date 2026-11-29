@@ -57,8 +57,14 @@ class Names(Base):
         _, board = self.call("GET", "/api/arena/leaderboard")
         self.assertEqual([r["name"] for r in board["individual"]], ["Early"])
 
+    def finish(self, code):
+        self.call("POST", "/api/rooms/%s/seats/0" % code, {"name": "Dr Rao", "transcript": "Heat moves from cold to warm using electricity."})
+        self.call("POST", "/api/rooms/%s/doppelganger" % code, {"name": "Dr Rao", "fill_all": True})
+        self.assertTrue(self.srv.app.store.doc_get("room", code)["done"])
+
     def test_room_chain_is_deleted_by_its_host_only(self):
         code = self.room()
+        self.finish(code)
         sid = self.srv.app.store.doc_get("room", code)["session"]
         path = "/api/sessions/" + sid
         self.assertEqual(self.call("DELETE", path)[0], 403)
@@ -69,6 +75,7 @@ class Names(Base):
 
     def test_room_made_by_an_earlier_version_can_be_deleted(self):
         code = self.room()
+        self.finish(code)
         sid = self.srv.app.store.doc_get("room", code)["session"]
         doc = self.srv.app.store.get(sid)
         del doc["host"]
