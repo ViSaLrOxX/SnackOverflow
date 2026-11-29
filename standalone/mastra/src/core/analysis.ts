@@ -106,7 +106,7 @@ export type Change = {
 export function narrationLine(step: number, c: { to: string; dropped: string[]; introduced: string[]; to_phrase: string }): string {
   const d = c.dropped.join(" ");
   const i = c.to_phrase || c.introduced.join(" ");
-  if (c.to === "distorted" && d && i) return `Here, between student ${step - 1} and student ${step}, '${d}' became '${i}'. Let's test the difference.`;
+  if (c.to === "distorted" && d && i) return `Here, between ${step > 1 ? `student ${step - 1}` : "the lecturer"} and student ${step}, '${d}' became '${i}'. Let's test the difference.`;
   if (c.to === "distorted" && i) return `Here, student ${step} turned the idea into '${i}'. Let's test the difference.`;
   if (d) return `Here, student ${step} lost '${d}'. Let's find out why it went missing.`;
   return `Here, student ${step} changed the idea. Let's compare it with the lecturer's version.`;

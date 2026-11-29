@@ -3,7 +3,7 @@ export const STOP = new Set(
 these those i you he she we they them his her their our your my me do does did done so if then than too very can could
 would should will just also into onto about over under up down out off some any each more most such`.split(/\s+/),
 );
-export const NEG = new Set(["not", "no", "never", "cannot", "dont", "doesnt", "isnt", "arent", "wont", "without", "nothing"]);
+export const NEG = new Set(["not", "no", "never", "cannot", "dont", "doesnt", "isnt", "arent", "wont", "without", "nothing", "neither", "nor", "none"]);
 const SUFFIXES = ["ing", "ed", "es", "s", "e", "ly"];
 
 const SPACE = String.raw`[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]`;
