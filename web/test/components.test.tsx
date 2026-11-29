@@ -279,11 +279,10 @@ describe("loading a file", () => {
 
   it("never offers the web search for an offline room", async () => {
     const server = backend({ "POST /api/scan": scanned({ text: "Heat" }) });
-    render(<UploadScan onText={() => {}} offline />);
+    render(<UploadScan onText={() => {}} roomCode="ROOM" offline />);
     expect(screen.queryByText(/Also search the web/)).toBeNull();
-    expect(body()).toContain("Offline room: the file is checked on this server only");
     await upload([file]);
-    expect([server.calls[0].body.web_consent, server.calls[0].body.offline]).toEqual(["false", "true"]);
+    expect([server.calls[0].body.web_consent, server.calls[0].body.room_code]).toEqual(["false", "ROOM"]);
   });
 
   it("explains a flagged file and skipped checks", async () => {
@@ -513,7 +512,7 @@ describe("typing or recording an answer", () => {
     installMicrophone({});
     render(<SpokenInputForm submitLabel="Send" placeholder="Say" voiceAvailable={false} onSubmit={() => {}} />);
     await click("Record", "tab");
-    expect(body()).toContain("Speech-to-text isn't available here");
+    expect(body()).toContain("Automatic transcription is unavailable here");
     expect(screen.queryByPlaceholderText(/fallback/)).toBeNull();
     await click(/Start recording/);
     await click(/Stop/);
@@ -689,4 +688,15 @@ describe("reports", () => {
     await click("Show what left the server");
     expect(body()).toContain("cohere: check (3 bytes");
   });
+});
+
+it("stops and clears the microphone when leaving Record mode", async () => {
+  const mic = installMicrophone({});
+  render(<SpokenInputForm submitLabel="Send" placeholder="Type here" onSubmit={() => {}} />);
+  await click(/Start recording/);
+  await click("Type", "tab");
+  expect(mic.stopped()).toBe(1);
+  await click("Record", "tab");
+  expect(screen.getByRole("button", { name: /Start recording/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
 });

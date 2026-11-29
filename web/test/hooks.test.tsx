@@ -379,3 +379,32 @@ describe("speech", () => {
   });
 });
 
+
+it("ignores a microphone rejection that arrives after resetting", async () => {
+  installMicrophone({});
+  let reject!: (error: Error) => void;
+  vi.spyOn(navigator.mediaDevices, "getUserMedia").mockImplementationOnce(() => new Promise((_, fail) => {
+    reject = fail;
+  }));
+  const { result } = renderHook(() => useRecorder());
+  let request!: Promise<void>;
+  act(() => { request = result.current.start(); });
+  act(() => result.current.reset());
+  await act(async () => {
+    reject(new Error("Permission dismissed"));
+    await request;
+  });
+  expect(result.current.state).toBe("idle");
+});
+
+it("releases the completed recording URL when leaving the page", async () => {
+  const urls = stubUrls();
+  installMicrophone({});
+  const { result, unmount } = renderHook(() => useRecorder());
+  await act(() => result.current.start());
+  act(() => result.current.stop());
+  const preview = result.current.url;
+  expect(preview).toBeTruthy();
+  unmount();
+  expect(urls.revoked).toContain(preview);
+});

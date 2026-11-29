@@ -36,7 +36,7 @@ const calls: [string, () => Promise<unknown>, string, string, object?][] = [
   ["setReference", () => api.setReference("C", "u", spoken), "POST", "/api/sessions/C/reference", { user_id: "u", consent: "true", text: "words" }],
   ["approveKeyPoints", () => api.approveKeyPoints("C", "u", ["k"]), "PUT", "/api/sessions/C/key-points", { user_id: "u", key_points: ["k"] }],
   ["handoff", () => api.handoff("C", "a b"), "GET", "/api/sessions/C/handoff?user_id=a%20b"],
-  ["submitTurn", () => api.submitTurn("C", "u", { text: "  ", consent: false }), "POST", "/api/sessions/C/turns", { user_id: "u", consent: "false", lang: "en" }],
+  ["submitTurn", () => api.submitTurn("C", "u", { text: "  ", consent: false }, 0), "POST", "/api/sessions/C/turns", { user_id: "u", consent: "false", lang: "en", turn_index: "0" }],
   ["aiTurn", () => api.aiTurn("C", "u", "omit"), "POST", "/api/sessions/C/ai-turns", { user_id: "u", style: "omit" }],
   ["finish", () => api.finish("C", "u"), "POST", "/api/sessions/C/finish", { user_id: "u" }],
   ["dna", () => api.dna("C", "u"), "GET", "/api/sessions/C/dna?user_id=u"],
@@ -155,16 +155,10 @@ describe("requests", () => {
     expect([server.calls[0].body.file.name, server.calls[0].body.web_consent]).toEqual(["a.txt", "true"]);
   });
 
-  it("keeps the web search off for an offline file", async () => {
+  it("names the room a file is uploaded for", async () => {
     const server = backend({ "POST /api/scan": {} });
-    await api.scanUpload("u", new File(["a"], "a.txt"), true, true);
-    expect([server.calls[0].body.web_consent, server.calls[0].body.offline]).toEqual(["false", "true"]);
-  });
-
-  it("says which turn a submission was written for", async () => {
-    const server = backend({ "POST /api/sessions/C/turns": {} });
-    await api.submitTurn("C", "u", { text: "words", consent: false }, "en", 2);
-    expect(server.calls[0].body.turn_index).toBe("2");
+    await api.scanUpload("u", new File(["a"], "a.txt"), true, "ROOM");
+    expect(server.calls[0].body.room_code).toBe("ROOM");
   });
 
   it.each([

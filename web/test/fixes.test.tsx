@@ -38,14 +38,14 @@ describe("what an answer sends", () => {
 
   it("never sends typed words that are out of sight", async () => {
     const send = vi.fn(async () => undefined);
-    render(<SpokenInputForm submitLabel="Send" placeholder="Say" onSubmit={send} consentNote="I consent to this." />);
+    render(<SpokenInputForm submitLabel="Send" placeholder="Say" onSubmit={send} />);
     await click("Type", "tab");
     await type(screen.getByPlaceholderText("Say"), "half a draft");
     await click("Record", "tab");
     expect(button("Send").disabled).toBe(true);
     await submit(button("Send"));
     expect(send).not.toHaveBeenCalled();
-    expect(body()).toContain("I consent to this.");
+    expect(body()).toContain("I consent to this recording being stored and transcribed");
     await record();
     await submit(button("Send"));
     expect(send).toHaveBeenLastCalledWith({ audio: expect.any(Blob), text: "", consent: true });
@@ -83,7 +83,7 @@ describe("interview", () => {
     render(<InterviewPage />);
     await submit(button(/start the interview/i));
     await click("Record", "tab");
-    expect(body()).toContain("the recording is deleted straight away");
+    expect(body()).toContain("Only the transcript is saved");
     expect(body()).not.toContain("The room owner can delete it");
     removeMicrophone();
   });
