@@ -25,7 +25,7 @@ const cases: [Tool, object, string, string, object?][] = [
   [chain.setReference, { ...room, explanation: "Heat moves from cold" }, "POST", "/api/sessions/AB12C/reference",
     { user_id: "u 1", text: "Heat moves from cold" }],
   [chain.approveKeyPoints, { ...room, keyPoints: ["a"] }, "PUT", "/api/sessions/AB12C/key-points", { user_id: "u 1", key_points: ["a"] }],
-  [chain.getHandoff, { code: "AB12C" }, "GET", "/api/sessions/AB12C/handoff"],
+  [chain.getHandoff, room, "GET", "/api/sessions/AB12C/handoff?user_id=u%201"],
   [chain.submitTurn, { ...room, paraphrase: "p" }, "POST", "/api/sessions/AB12C/turns", { user_id: "u 1", text: "p" }],
   [chain.addAIParticipant, { ...room, style: "omit" }, "POST", "/api/sessions/AB12C/ai-turns", { user_id: "u 1", style: "omit" }],
   [chain.finishChain, room, "POST", "/api/sessions/AB12C/finish", { user_id: "u 1" }],
