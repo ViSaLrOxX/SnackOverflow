@@ -61,6 +61,13 @@ class ScannerCases:
         self.assertTrue(s.open_licence(s.marker_scan("Licensed under Creative Commons CC-BY", {})))
         self.assertFalse(s.open_licence([]))
 
+    def test_blocking_notice(self):
+        notice = self.s.blocking_notice
+        self.assertIn("All rights reserved", notice("All rights reserved."))
+        self.assertIn("2024", notice("Copyright 2024 Pearson"))
+        self.assertEqual(notice("Licensed under Creative Commons CC-BY"), "")
+        self.assertEqual(notice("A lecture on heat pumps and compressors."), "")
+
     def test_local_matches(self):
         library = [self.s.fingerprint("old", LONG), {"name": "empty"}]
         self.assertEqual(self.s.local_matches(LONG, library)[0], {"name": "old", "score": 1.0})
@@ -329,7 +336,8 @@ class ScannerCases:
         source = [{"url": "https://a.test", "overlap": 0.9}]
         with self.patched(crawl=lambda text, log: (source, "done")):
             result = s.scan("a.txt", LONG.encode(), library, True)
-        self.assertEqual({f["type"] for f in result["flags"]}, {"near_duplicate", "source_found"})
+        self.assertEqual({f["type"] for f in result["flags"]}, {"source_found"})
+        self.assertEqual((result["status"], result["notices"][0]["type"]), ("flagged", "near_duplicate"))
         self.assertIn("Closest source found: https://a.test", result["message"])
         self.assertFalse(result["can_use"])
         with self.patched(nsfw_available=lambda: (True, ""), nsfw_score=lambda data: (0.99, "")):
@@ -338,4 +346,80 @@ class ScannerCases:
         self.assertIn("not safe for work", image["message"])
         with self.patched(nsfw_available=lambda: (False, "no model")):
             image = s.scan("a.png", b"x")
-        self.assertEqual((image["stages"][0]["nsfw_checked"], image["stages"][0]["nsfw_note"]), (False, "no model"))
+        self.assertEqual((image["stages"][0]["nsfw_checked"], image["stages"][0]["nsfw_note"]),
+                         (False, "1 image(s) could not be checked. no model"))
+        self.assertEqual((image["status"], image["can_use"], image["flagged"]), ("unchecked", False, False))
+        self.assertIn("has not passed", image["message"])
+        again = s.scan("a.txt", LONG.encode(), [s.fingerprint("a.txt", LONG)])
+        self.assertEqual((again["status"], again["notices"]), ("passed", []))
+
+    def test_images_that_cannot_all_be_checked(self):
+        s = self.s
+        parts = {"word/document.xml": "<d/>", "word/media/": "", "word/media/a.png": "a",
+                 "word/media/b.png": "junk", "word/media/c.emf": "c"}
+        scores = lambda data: (None, "image could not be decoded") if data == b"junk" else (0.0, "")
+        with self.patched(nsfw_available=lambda: (True, ""), nsfw_score=scores):
+            result = s.scan("a.docx", archive(parts))
+        self.assertEqual((result["status"], result["unchecked_images"], result["can_use"]), ("partial", 2, False))
+        self.assertFalse(result["stages"][0]["nsfw_checked"])
+        many = {"word/media/i%d.png" % i: "x" for i in range(5)}
+        with self.patched(MAX_IMAGES=3):
+            self.assertEqual(s.read_upload("a.docx", archive(many))["skipped"], 2)
+        with self.patched(MAX_TOTAL_BYTES=2):
+            self.assertEqual(len(s.office_parts(archive(many))[2]), 2)
+        with self.patched(MAX_PART_BYTES=0):
+            self.assertEqual(s.office_parts(archive(many))[3], 5)
+        with self.patched(nsfw_available=lambda: (True, ""), nsfw_score=lambda data: (0.0, "")):
+            clean = s.scan("a.docx", archive(many))
+        self.assertEqual((clean["status"], clean["stages"][0]["nsfw_checked"]), ("passed", True))
+
+    def fake_pdf(self, pages=None, error=None):
+        return mock.patch.dict(sys.modules, {"pypdf": types.SimpleNamespace(
+            PdfReader=mock.Mock(return_value=types.SimpleNamespace(pages=pages), side_effect=error))})
+
+    def test_pdf_images(self):
+        s = self.s
+
+        class Images:
+            def __init__(self, found, broken=False):
+                self.found, self.broken = found, broken
+
+            def keys(self):
+                if self.broken:
+                    raise KeyError
+                return list(self.found)
+
+            def __getitem__(self, key):
+                if self.found[key] is None:
+                    raise ValueError
+                return types.SimpleNamespace(name=key, data=self.found[key])
+
+        def page(*args, **kwargs):
+            return types.SimpleNamespace(images=Images(*args, **kwargs))
+
+        marker = b"/Subtype /Image"
+        with self.fake_pdf([page({"a.png": b"aa", "b.png": None}), page({}, broken=True), page({"c.png": b"c"})]):
+            images, skipped = s.pdf_images(marker)
+            self.assertEqual(([name for name, _ in images], skipped), (["page 1 a.png", "page 3 c.png"], 2))
+            with self.patched(MAX_IMAGES=1):
+                self.assertEqual(s.pdf_images(marker)[1], 3)
+            with self.patched(MAX_IMAGE_SECONDS=-1):
+                self.assertEqual(s.pdf_images(marker), ([], 3))
+            ticks = iter([0, 0, 100, 100, 100, 100, 100, 100])
+            with mock.patch.object(s.time, "monotonic", lambda: next(ticks)):
+                self.assertEqual(s.pdf_images(marker)[1], 4)
+        with self.fake_pdf([page({})]):
+            self.assertEqual(s.pdf_images(marker * 2), ([], 2))
+            self.assertEqual(s.pdf_images(b"no pictures"), ([], 0))
+        with self.fake_pdf(error=KeyError):
+            self.assertEqual(s.pdf_images(b"x"), ([], 1))
+        with mock.patch.dict(sys.modules, {"pypdf": None}):
+            self.assertEqual(s.pdf_images(marker * 3), ([], 3))
+            self.assertEqual(s.pdf_images(b"no pictures"), ([], 0))
+
+    @unittest.skipUnless(pypdf and Image, "needs pypdf and Pillow")
+    def test_real_pdf_image(self):
+        buffer = io.BytesIO()
+        Image.new("RGB", (8, 8), "white").save(buffer, "PDF")
+        read = self.s.read_upload("a.pdf", buffer.getvalue())
+        self.assertEqual((len(read["images"]), read["skipped"]), (1, 0))
