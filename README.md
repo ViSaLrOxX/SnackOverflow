@@ -468,16 +468,15 @@ pip install onnxruntime numpy
 python -m app.wc.fetch_nsfw
 ```
 
+
 The command downloads one fixed revision of the model and saves it only if its SHA-256 matches the expected value.
+
+Pages found by the web search are fetched directly, so that the address behind each one can be checked. `HTTP_PROXY` and `HTTPS_PROXY` are used only for the search services themselves. On a network that allows web access only through a proxy, the found pages cannot be read.
 
 Its limits: on a small set of author-written cases the local checks flagged all 26 that should be flagged, passed all
 16 clean ones and noted all 5 light rewordings of an earlier upload, but on harder cases they missed copied text with
 no notice and a heavily paraphrased upload, and wrongly flagged a lecture about copyright law and notes quoting a
 licence line. The picture model has not been tried on explicit images. A pass is not legal clearance.
-
-Pages found by the web search are fetched directly, so that the address behind each one can be checked. `HTTP_PROXY`
-and `HTTPS_PROXY` are used only for the search services themselves. On a network that allows web access only through a
-proxy, the found pages cannot be read.
 
 ## How the offline comparison works
 
@@ -513,7 +512,7 @@ another machine, or one with a different storage folder, so never point two back
 - Organisation endpoints are for lecturer accounts only, and so are opening and closing a module. Students get 403 on creating or joining an organisation, reading organisation insights and billing, but can still join a module with its code to share their results.
 - Wrong organisation and module codes are throttled in memory: 5 per user and 20 per address in 10 minutes, then 429 with Retry-After. Each attempt is counted before the code is looked up, so guesses sent all at once are limited too. The counters reset on restart and are per server process.
 - The per-address limit uses the address the backend sees. Behind a reverse proxy everyone shares the proxy's address unless uvicorn is told to trust it: set `FORWARDED_ALLOW_IPS` to the proxy's IP. In development the Vite proxy makes every browser look like the same address.
-- A person chooses student or lecturer when signing up. With Auth0, `AUTH0_LECTURER_EMAILS` limits who can choose lecturer; without it, and in dev mode, the lecturer-only checks separate the two roles but do not prove anyone is a lecturer. In local mode `POST /api/users` creates educator accounts with no check at all, so set the list before a real deployment.
+- A person chooses student or lecturer when signing up. With Auth0, `AUTH0_LECTURER_EMAILS` limits who can choose lecturer; without it, and in dev mode, the lecturer-only checks separate the two roles but do not prove anyone is a lecturer. In local mode `POST /api/users` creates educator accounts with no check at all, so set the list before a real deployment. An empty `AUTH0_LECTURER_EMAILS` leaves the educator role open to anyone.
 - Reading a private room's results, adding an AI turn, repairing, replaying a chain and opening a tutor need the caller to be in the room, and only the person who may speak next gets the handoff. See "Who can do what in a room".
 - A rejected or failed turn, explanation or repair leaves no recording behind, a replaced explanation's recording is deleted, and a room's files are removed only after the room is deleted from the database.
 - Recordings saved by earlier builds stay in `storage/interview-*` until you remove them: from `backend/`, `python -m app.purge_interview_recordings` lists them and adding `--delete` removes them.
@@ -521,11 +520,11 @@ another machine, or one with a different storage folder, so never point two back
 - Turns, repairs, finishing, deleting and setting up a room are handled one at a time per room, and so are the answers to one interview or detective case. The locks live in the server process, so only one may run.
 - Stripe events: a different subscription cannot replace a live one (it is accepted only once the current one has ended), older events by event time are ignored, and ids over 64 characters are refused instead of cut short.
 - JSON bodies nested deeper than 64 levels get 422 and bodies over 1 MiB get 413, before the request reaches a route.
-- A turn sent from the page says which turn it was written for. If someone else took that turn first, the server answers 409 and nothing is added, so two people shown the same handoff can no longer fill two slots. The check only runs when `turn_index` is sent, which the page always does; a script that leaves it out takes the next slot.
+- A turn says which turn it was written for (`turn_index`, required). If someone else took that turn first, the server answers 409 and nothing is added, so two people shown the same handoff cannot fill two slots.
 - Offline rooms: the file check never offers the web search, and the recorder asks for the typed fallback transcript because offline rooms are never sent for transcription. Switching from Record to Type stops the microphone.
-- Interview recordings are transcribed and then deleted, even if transcription fails, and ending an interview clears any that are left. Only the transcript is kept.
-- `POST /api/scan` takes an `offline` field from the caller. It can only switch the web search off, and the server cannot tell which room a loose upload belongs to.
-- Standalone: a room's chain is closed to the generic session routes while the room runs, and once it is done its voices can be read, but its voices, consent and analysis cannot be rewritten. Nobody can delete a running room's chain through the session routes. After the room is done, deleting its chain needs the room's host key, which is shown to whoever creates the room and kept in that browser. A room made by an earlier version is deleted by typing the host name.
+- Interview answers are transcribed without saving the recording, and ending an interview clears any recording left by an earlier build. Only the transcript is kept.
+- `POST /api/scan` takes an optional `room_code`. The caller must own that room, and an offline room never gets the web search.
+- Standalone: a room's chain is closed to the generic session routes while the room runs. Each seat is tied to the browser that took it by a cookie, and returning to a seat needs that browser. Once the room is done its voices can be read by its players, and only a seat's own browser can change that seat's transcript. Consent and analysis stay fixed on a room chain. A running room's chain cannot be deleted, and after it is done only the host's browser can delete it.
 
 Typed text limits: 30,000 characters for explanations, turns and notes, 500 for each key point, 1,000 for a detective
 fact and 4,000 for a detective answer.
@@ -539,7 +538,7 @@ fact and 4,000 for a detective answer.
 | Lecturer records the reference | `POST /api/sessions/{code}/reference` (form: `user_id`, `audio` + `consent=true`, or `text`) → suggested key points |
 | Lecturer approves the key points | `PUT /api/sessions/{code}/key-points {user_id, key_points}` → chain opens |
 | Next player listens | `GET /api/sessions/{code}/handoff?user_id=` → previous recording only, for whoever may speak next |
-| Player records a paraphrase | `POST /api/sessions/{code}/turns` (form: `user_id`, `audio` + `consent`, or `text`) |
+| Player records a paraphrase | `POST /api/sessions/{code}/turns` (form: `user_id`, the handoff's `turn_index`, and either `audio` + `consent` or `text`) |
 | Fill a slot with AI | `POST /api/sessions/{code}/ai-turns {user_id, style}` |
 | Chain ends (at `max_turns`, or the owner calls `/finish`) | status → `repair` |
 | Knowledge DNA | `GET /api/sessions/{code}/dna?user_id=` |
@@ -795,9 +794,11 @@ Copy `backend/.env.example` to `backend/.env`, `web/.env.example` to `web/.env.l
 ## Tests
 
 `./test.sh` from the top folder runs everything and fails if any part drops below 100% coverage. At the last run the
-backend had 240 pytest tests plus the 18 scripts, the web app 420 tests, `mastra/` 59, the standalone Python 524
-(1 skipped with `psycopg` installed; more are skipped without it), its TypeScript 75 and its page scripts 119. The scripts have been run on Linux
+backend had 231 pytest tests plus the 18 scripts, the web app 420 tests, `mastra/` 59, the standalone Python 508
+(1 skipped with `psycopg` installed, 8 without it), its TypeScript 75 and its page scripts 107. The scripts have been run on Linux
 only. On Windows, try them from Git Bash with the virtual environment active.
+
+Lint and type checks are separate from `test.sh`. With `pip install ruff mypy`, run `ruff check .` from the top folder, and `mypy` in `backend/` and in `standalone/`. Their settings are in `ruff.toml` and the two `mypy.ini` files.
 
 Set up once (Python 3.11 or newer, Node.js 22.13 or newer):
 ```bash
@@ -818,9 +819,6 @@ pip install -r backend/requirements-dev.txt -r standalone/requirements-dev.txt
 | `standalone/` | `bash cov.sh` | `unittest` in `tests/` and `tests_extra/` | lines and branches of `whisperchain/` |
 | `standalone/mastra/` | `npm run coverage` | Node's test runner | lines, branches and functions of `src/` and `web/` |
 | `standalone/ui_tests/` | `npm run coverage` | Vitest in jsdom | statements, branches, functions and lines of `app.js` and `arena.js` in `standalone/whisperchain/static/` |
-
-Lint and type checks are separate from `test.sh`. With `pip install ruff mypy`, run `ruff check .` from the top folder,
-and `mypy` in `backend/` and in `standalone/`. Their settings are in `ruff.toml` and the two `mypy.ini` files.
 
 With `google-chrome` on the PATH, `test.sh` also runs the two browser click-throughs (`standalone/tests/run_browser.py`
 and `standalone/mastra/test/browser.ts`). Without it they are skipped and the script says so.
