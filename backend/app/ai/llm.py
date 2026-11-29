@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Literal, TypeVar
+from typing import Any, Literal, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -15,7 +15,7 @@ T = TypeVar("T", bound=BaseModel)
 Task = Literal["analysis", "interview"]
 ORDER = ["gemini", "openai", "anthropic", "groq", "mistral", "openrouter", "cloudflare"]
 
-_clients: dict[str, object] = {}
+_clients: dict[str, Any] = {}
 
 
 def available_providers() -> list[str]:
@@ -113,7 +113,7 @@ async def _anthropic(system: str, prompt: str, schema: type[BaseModel]) -> str |
     )
     if response.stop_reason == "refusal":
         return None
-    return "".join(b.text for b in response.content if b.type == "text")
+    return "".join(b.text for b in response.content if b.type == "text")  # type: ignore[union-attr]
 
 
 def _compatible_endpoint(provider: str) -> tuple[str, str, str]:
