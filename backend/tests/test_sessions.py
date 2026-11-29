@@ -1,10 +1,9 @@
 import pytest
 
-from app import facilitator
 from app.ai import schemas
 from app.db import ChainSession, GameDoc
 from app.routers import sessions
-from app.services import knowledge_dna, storage
+from app.services import knowledge_dna
 
 from .conftest import ok
 from .test_games import HEAT, RIGHT, WRONG, ai, chain
@@ -72,8 +71,9 @@ def test_audio_turns(client, make_user, setting, web):
     owner, code = room(client, make_user)
     student = make_user("Speaker")
     url = f"/api/sessions/{code}/turns"
-    send = lambda name="a.webm", **data: client.post(url, data={"user_id": student, **data},
-                                                     files={"audio": (name, b"sound")})
+    def send(name="a.webm", **data):
+        return client.post(url, data={"user_id": student, **data},
+                                                         files={"audio": (name, b"sound")})
     assert send().status_code == 400
     assert send("a.exe", consent="true").status_code == 400
     assert send(consent="true").status_code == 503
@@ -105,7 +105,8 @@ def test_named_seats(client, make_user, db):
     owner, a, b = make_user("Lee", "educator"), make_user("Ana"), make_user("Bo")
     code = chain(client, owner, mode="seats", max_turns=4)
     base = f"/api/sessions/{code}"
-    sit = lambda user, name: client.post(f"{base}/seats", json={"user_id": user, "name": name})
+    def sit(user, name):
+        return client.post(f"{base}/seats", json={"user_id": user, "name": name})
     assert turn(client, code, a, RIGHT).status_code == 409
     assert ok(sit(a, "Ana"))["seat"] == 0
     assert ok(sit(a, "ana"))["seat"] == 0
@@ -156,7 +157,7 @@ def test_after_the_chain(client, make_user, monkeypatch, setting, web, db):
     assert second["is_ai"] and "changes" in second
     point, other_point = (p["id"] for p in ok(client.get(base, params={"user_id": owner}))["key_points"])
 
-    dna = ok(client.get(f"{base}/dna", params={"user_id": student}))
+    ok(client.get(f"{base}/dna", params={"user_id": student}))
     replay = ok(client.post(f"{base}/replay", json={"user_id": student}))
     assert replay["items"] and not replay["voiced"]
     setting(elevenlabs_api_key="e")
@@ -183,7 +184,8 @@ def test_after_the_chain(client, make_user, monkeypatch, setting, web, db):
     assert changed["key_points"][0]["cells"][1]["overridden"]
     assert not reverted["key_points"][0]["cells"][1]["overridden"]
 
-    ask = lambda key: client.post(f"{base}/ask", json={"user_id": student, "key_point_id": key, "question": "Why?"})
+    def ask(key):
+        return client.post(f"{base}/ask", json={"user_id": student, "key_point_id": key, "question": "Why?"})
     assert ask("zzz").status_code == 404
     answers = [ok(ask(point)), ok(ask(other_point))]
     assert all(a["answered_by"] == "offline rules" for a in answers)
@@ -205,7 +207,8 @@ def test_after_the_chain(client, make_user, monkeypatch, setting, web, db):
     assert "data_log" in ok(client.get(f"{base}/report", params={"user_id": owner}))
     assert "data_log" not in ok(client.get(f"{base}/report", params={"user_id": student}))
 
-    repair = lambda user, text, **data: client.post(f"{base}/repairs", data={"user_id": user, "text": text, **data})
+    def repair(user, text, **data):
+        return client.post(f"{base}/repairs", data={"user_id": user, "text": text, **data})
     assert repair(outsider, RIGHT).status_code == 403
     poor = ok(repair(student, "Nothing useful here at all"))
     assert not poor["success"] and poor["xp_awarded"] == []

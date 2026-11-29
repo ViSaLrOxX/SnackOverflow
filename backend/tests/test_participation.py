@@ -67,7 +67,8 @@ def slowed(monkeypatch, module, name, seconds=0.2):
 def test_outsiders_cannot_add_ai_turns(client, make_user):
     owner, speaker, outsider = make_user("Lee", "educator"), make_user("Ann"), make_user("Eve")
     code, base = open_room(client, owner)
-    add = lambda user: client.post(f"{base}/ai-turns", json={"user_id": user})
+    def add(user):
+        return client.post(f"{base}/ai-turns", json={"user_id": user})
     refused = add(outsider)
     assert refused.status_code == 403 and refused.json()["detail"] == OUTSIDE
     seen = ok(client.get(base, params={"user_id": outsider}))
@@ -88,7 +89,8 @@ def test_a_seat_makes_you_part_of_the_room(client, make_user):
     assert ok(client.get(base, params={"user_id": seated}))["is_member"]
     ok(say(client, base, owner))
     ok(client.post(f"{base}/finish", json={"user_id": owner}))
-    repair = lambda user: client.post(f"{base}/repairs", data={"user_id": user, "text": RIGHT})
+    def repair(user):
+        return client.post(f"{base}/repairs", data={"user_id": user, "text": RIGHT})
     assert repair(outsider).status_code == 403
     ok(repair(seated))
 
@@ -148,8 +150,10 @@ def test_agents_never_see_offline_rooms_in_lists(client, make_user):
     code, base = open_room(client, owner, offline=True, visibility="public")
     ok(say(client, base, speaker))
     ok(say(client, base, make_user("Bo")))
-    listed = lambda **kw: [s["code"] for s in ok(client.get("/api/sessions", **kw))]
-    ranked = lambda **kw: [s["session_code"] for s in ok(client.get("/api/leaderboard?scope=group&days=1", **kw))]
+    def listed(**kw):
+        return [s["code"] for s in ok(client.get("/api/sessions", **kw))]
+    def ranked(**kw):
+        return [s["session_code"] for s in ok(client.get("/api/leaderboard?scope=group&days=1", **kw))]
     assert code in listed() and code not in listed(headers=AGENT)
     everyone = ranked()
     assert code not in ranked(headers=AGENT)

@@ -11,7 +11,7 @@ from sqlalchemy import select
 from app import main
 from app.ai import llm, schemas
 from app.config import settings
-from app.db import CalibrationAnswer, GameDoc, new_id
+from app.db import GameDoc, new_id
 from app.nesting import MAX_BYTES, MAX_DEPTH, RefuseDeepJson, depth
 from app.routers import sessions
 from app.services import insight, knowledge_dna, single_instance, voice
@@ -95,9 +95,11 @@ def test_quiz_answers_count_only_while_shared(client, make_user):
         ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": RIGHT}))
     question = bank.QUESTIONS[0]
     wrong = (question["answer"] + 1) % len(question["choices"])
-    answer = lambda uid: ok(client.post("/api/calibration/answer", json={
-        "user_id": uid, "question_id": question["id"], "choice": wrong, "confidence": 90}))
-    quizzed = lambda: [t for t in dashboard(client, lecturer)["topics"] if t["topic"] == question["topic"]]
+    def answer(uid):
+        return ok(client.post("/api/calibration/answer", json={
+            "user_id": uid, "question_id": question["id"], "choice": wrong, "confidence": 90}))
+    def quizzed():
+        return [t for t in dashboard(client, lecturer)["topics"] if t["topic"] == question["topic"]]
 
     for uid in students:
         answer(uid)
@@ -187,7 +189,8 @@ def test_a_partly_failed_narration_is_retried(client, make_user, monkeypatch, se
         return b"mp3"
 
     monkeypatch.setattr(voice, "synthesize", synthesize)
-    play = lambda: ok(client.post(f"{base}/replay", json={"user_id": owner}))
+    def play():
+        return ok(client.post(f"{base}/replay", json={"user_id": owner}))
     first = play()
     assert len(first["items"]) == 2 and [bool(i["audio_url"]) for i in first["items"]] == [True, False]
     working["left"] = 5
@@ -209,7 +212,8 @@ def test_a_narration_without_the_writer_is_retried(client, make_user, monkeypatc
         return answers[0], None
 
     monkeypatch.setattr(sessions.knowledge_dna, "structured", structured)
-    play = lambda: ok(client.post(f"{base}/replay", json={"user_id": owner}))
+    def play():
+        return ok(client.post(f"{base}/replay", json={"user_id": owner}))
     built_in = play()
     answers[0] = schemas.ReplayLine(narration="Written.", question="Why?")
     written = play()
@@ -432,8 +436,11 @@ def test_an_offline_scan_never_offers_the_web_search(client, make_user, monkeypa
         return {"flagged": False, "text": "ok"}
 
     monkeypatch.setattr(uploadscan, "scan", scan)
-    send = lambda **form: client.post("/api/scan", data={"user_id": uid, "web_consent": "true", **form},
-                                      files={"file": ("a.txt", b"some words here")})
+
+    def send(**form):
+        return client.post("/api/scan", data={"user_id": uid, "web_consent": "true", **form},
+                           files={"file": ("a.txt", b"some words here")})
+
     ok(send())
     ok(send(offline="true"))
     assert seen[0][0] is True

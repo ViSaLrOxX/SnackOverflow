@@ -1,12 +1,10 @@
-import itertools
 
 import pytest
 
-from app import datalog
 from app.ai import schemas
-from app.db import Challenge, ChainSession
-from app.routers import arena, extras, games, interviews
-from app.services import confidence, detective, interview, knowledge_dna, participants, tutor
+from app.db import Challenge
+from app.routers import extras, games
+from app.services import detective, interview, knowledge_dna, participants, tutor
 from app.wc import drift, interview_rules, judge, textutil, translate
 from app.wc.content import BANK
 
@@ -361,8 +359,9 @@ def test_leaderboard(client, make_user, db):
     db(earn)
     people = ok(client.get("/api/leaderboard"))
     assert any(r["user_id"] == a and r["xp"] >= 50 for r in people)
-    ranked = lambda: [r for r in ok(client.get("/api/leaderboard", params={"scope": "group"}))
-                      if r["session_code"] == code]
+    def ranked():
+        return [r for r in ok(client.get("/api/leaderboard", params={"scope": "group"}))
+                          if r["session_code"] == code]
     assert ranked() == []
     b = make_user("Second")
 
@@ -375,8 +374,9 @@ def test_leaderboard(client, make_user, db):
 
 def test_upload_scan_route(client, make_user, setting, monkeypatch):
     uid = make_user("Scan")
-    send = lambda data, name="a.txt", **form: client.post(
-        "/api/scan", data={"user_id": uid, **form}, files={"file": (name, data)})
+    def send(data, name="a.txt", **form):
+        return client.post(
+            "/api/scan", data={"user_id": uid, **form}, files={"file": (name, data)})
     assert send(b"").status_code == 400
     monkeypatch.setattr(extras.uploadscan, "MAX_UPLOAD", 4)
     assert send(b"12345").status_code == 413

@@ -85,7 +85,8 @@ def test_repeated_trap_moves_on():
 
 def test_practice_sources(client, make_user, db, setting, monkeypatch):
     uid, other = make_user("Prac"), make_user("Else")
-    new = lambda **body: client.post("/api/practice", json={"user_id": uid, "mode": "tutor", **body})
+    def new(**body):
+        return client.post("/api/practice", json={"user_id": uid, "mode": "tutor", **body})
     assert new(record_id="nope").status_code == 404
     assert new(bank_id="nope").status_code == 404
     assert new().status_code == 400
@@ -254,7 +255,8 @@ def test_module_limits(client, make_user, monkeypatch):
     monkeypatch.setattr(modules, "MAX_OWNED", 5)
     second = ok(client.post("/api/modules", json={"user_id": teacher, "name": "Two"}))["teaching"][1]
     monkeypatch.setattr(modules, "MAX_JOINED", 1)
-    join = lambda m: client.post("/api/modules/join", json={"user_id": student, "code": m["join_code"], "agree": True})
+    def join(m):
+        return client.post("/api/modules/join", json={"user_id": student, "code": m["join_code"], "agree": True})
     ok(join(first))
     ok(join(first))
     assert join(second).status_code == 409
@@ -285,16 +287,19 @@ def test_organisation_rules(client, make_user, monkeypatch, setting, web, db):
     assert full.status_code == 409 and "seats are taken" in full.json()["detail"]
     mine = next(m["id"] for m in joined["members"] if m["you"])
     boss = next(m["id"] for m in joined["members"] if not m["you"])
-    role = lambda who, member, value: client.put(f"{base}/members/{member}", json={"user_id": who, "role": value})
+    def role(who, member, value):
+        return client.put(f"{base}/members/{member}", json={"user_id": who, "role": value})
     assert role(admin, "nope", "admin").status_code == 404
     assert role(admin, boss, "lecturer").status_code == 409
     ok(role(admin, boss, "admin"))
-    drop = lambda who, member: client.delete(f"{base}/members/{member}", params={"user_id": who})
+    def drop(who, member):
+        return client.delete(f"{base}/members/{member}", params={"user_id": who})
     assert drop(other, boss).status_code == 403
     assert drop(admin, "nope").status_code == 404
     assert drop(admin, boss).status_code == 409
     teaching = ok(client.post("/api/modules", json={"user_id": admin, "name": "Physics"}))["teaching"][0]
-    share = lambda who, module, shared: client.put(f"{base}/modules/{module}", json={"user_id": who, "shared": shared})
+    def share(who, module, shared):
+        return client.put(f"{base}/modules/{module}", json={"user_id": who, "shared": shared})
     assert share(other, teaching["id"], True).status_code == 404
     monkeypatch.setattr(orgs, "MAX_MODULES", 0)
     assert share(admin, teaching["id"], True).status_code == 409
@@ -309,7 +314,8 @@ def test_organisation_rules(client, make_user, monkeypatch, setting, web, db):
     totals = ok(client.get(f"{base}/insights", params={"user_id": other}))["totals"]
     assert totals["modules"] == 1 and totals["students"] == 3
 
-    pay = lambda path, who=admin: client.post(f"{base}/billing/{path}", json={"user_id": who})
+    def pay(path, who=admin):
+        return client.post(f"{base}/billing/{path}", json={"user_id": who})
     assert pay("checkout").status_code == 503 and pay("portal").status_code == 503
     setting(stripe_secret_key="sk", stripe_price_id="price", stripe_webhook_secret="whsec")
     assert pay("portal").status_code == 409
