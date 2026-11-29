@@ -34,8 +34,6 @@ def wrong_present(text, phrase):
     return False
 
 
-# Phrases that deny the whole statement after them, however far away its words are. Matched against
-# space-joined tokens, so apostrophes are already gone.
 DENIAL = re.compile(
     r"\b(?:none of (?:this|that|it) (?:means|shows|proves|says|suggests)"
     r"|(?:this|that|it) (?:does not|doesnt) (?:mean|show|prove|say|suggest)"

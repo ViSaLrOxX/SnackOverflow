@@ -1,7 +1,8 @@
-import datetime
 import hashlib
+import datetime
 import secrets
 import re
+import secrets
 import threading
 import time
 import unicodedata
@@ -221,10 +222,6 @@ def byte_count(value):
     return value
 
 
-def key_hash(key):
-    return hashlib.sha256(str(key).encode()).hexdigest()
-
-
 def merge_profile(kept, newer):
     """One profile from the stored copy and one written while the database was unreachable, which may
     have started empty. Each activity counts once."""
@@ -240,7 +237,6 @@ def merge_profile(kept, newer):
             out["streak"] = out["streak"] + 1 if last == before else 1
             out["last_day"] = day
     out["best_streak"] = max(kept["best_streak"], newer["best_streak"], out["streak"])
-    # A fresh profile is opted out by default, which must not undo a choice made earlier.
     if newer.get("opt_in_chosen"):
         out.update(opt_in=newer["opt_in"], opt_in_chosen=True)
     return out
@@ -366,7 +362,7 @@ class Arena:
     def new_code(self):
         alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
         for _ in range(50):
-            code = "".join(alphabet[b % len(alphabet)] for b in uuid.uuid4().bytes[:6])
+            code = "".join(secrets.choice(alphabet) for _ in range(6))
             if not self.store.doc_get("room", code):
                 return code
         raise ValueError("could not allocate a room code")
@@ -378,29 +374,16 @@ class Arena:
         vis = str(b.get("visibility", "private"))
         if vis not in ("public", "private"):
             raise ValueError("visibility must be public or private")
-        doc = self.app.new_session({"title": b.get("title", ""), "key_points": b.get("key_points", ""), "students": b.get("students", 4),
-                                    "instructions": b.get("instructions", "")})
-        doc["private"] = True
-        doc["host"] = host
-        self.store.save(doc)
         code = self.new_code()
+        doc = self.app.new_session({"title": b.get("title", ""), "key_points": b.get("key_points", ""), "students": b.get("students", 4),
+                                    "instructions": b.get("instructions", "")}, room_code=code)
         n = len(doc["steps"])
-        key = secrets.token_urlsafe(18)
         room = {"code": code, "session": doc["id"], "host": host, "visibility": vis, "title": doc["title"], "created": time.time(),
-                "seats": [{"name": host if i == 0 else None, "ai": None, "filled": False} for i in range(n)], "done": False,
-                "key_hash": key_hash(key)}
+                "seats": [{"name": host if i == 0 else None, "ai": None, "filled": False} for i in range(n)], "done": False}
+        token = secrets.token_urlsafe(24)
+        room["seats"][0]["access"] = seat_hash(token)
         self.store.doc_put("room", code, room)
-        # only the person who made the room is ever given the key itself
-        return dict(room, host_key=key)
-
-    def may_delete(self, sid, keys, name):
-        """Whether the caller may remove a room's chain: with the key given to whoever made the room.
-        A room made before there were keys is removed by naming its host."""
-        room = next((r for r in self.store.doc_list("room", None) if r["session"] == sid), None)
-        if room and room.get("key_hash"):
-            return any(secrets.compare_digest(key_hash(k), room["key_hash"]) for k in keys)
-        host = self.store.get(sid).get("host") or (room["host"] if room else "")
-        return bool(host) and str(name).strip().lower() == host.lower()
+        return room, token
 
     def room(self, code):
         r = self.store.doc_get("room", str(code).upper())
@@ -408,17 +391,21 @@ class Arena:
             raise LookupError("no such room")
         return r
 
-    def session_running(self, sid):
-        rooms = [r for r in self.store.doc_list("room", None) if r["session"] == sid]
-        return bool(rooms) and not any(r["done"] for r in rooms)
-
     def room_view(self, r):
         return {"code": r["code"], "title": r["title"], "visibility": r["visibility"], "host": r["host"], "done": r["done"],
                 "session": r["session"] if r["done"] else None,
                 "seats": [{"seat": i, "label": analysis.label(i), "name": s["name"], "filled": s["filled"],
                            "ai": ("AI participant (Doppelganger)" if s["ai"] else None)} for i, s in enumerate(r["seats"])]}
 
-    def join(self, code, b):
+    def room_for_session(self, doc):
+        if not doc.get("private"):
+            return None
+        code = doc.get("room_code")
+        if code:
+            return self.store.doc_get("room", code)
+        return self.store.room_for_session(doc["id"])
+
+    def join(self, code, b, keys):
         name = str(b.get("name", "")).strip()[:40]
         if not name:
             raise ValueError("a name is needed")
@@ -426,12 +413,19 @@ class Arena:
             r = self.room(code)
             for i, s in enumerate(r["seats"]):
                 if s["name"] and s["name"].lower() == name.lower():
-                    return {"seat": i, "room": self.room_view(r)}
+                    if not s.get("access"):
+                        raise PermissionError("this seat was taken before browser keys existed and cannot be reclaimed")
+                    require_room_seat(r, i, keys)
+                    return r, i, None
+            if r["done"]:
+                raise PermissionError("this room is finished and no longer accepting new seats")
             for i, s in enumerate(r["seats"]):
                 if i > 0 and not s["name"] and not s["ai"]:
                     s["name"] = name
+                    token = secrets.token_urlsafe(24)
+                    s["access"] = seat_hash(token)
                     self.store.doc_put("room", r["code"], r)
-                    return {"seat": i, "room": self.room_view(r)}
+                    return r, i, token
             raise ValueError("the room is full")
 
     def seat_of(self, r, name):
@@ -440,9 +434,10 @@ class Arena:
                 return i
         raise PermissionError("that name has no seat in this room")
 
-    def turn(self, code, name):
+    def turn(self, code, name, keys):
         r = self.room(code)
         i = self.seat_of(r, name)
+        require_room_seat(r, i, keys)
         doc = self.store.get(r["session"])
         out = {"seat": i, "label": analysis.label(i), "can_record": False, "previous": None, "has_audio": False}
         if i > 0 and r["seats"][i - 1]["filled"]:
@@ -453,7 +448,7 @@ class Arena:
         out["filled"] = r["seats"][i]["filled"]
         return out
 
-    def submit(self, code, i, b):
+    def submit(self, code, i, b, keys):
         text = str(b.get("transcript", "")).strip()[:4000]
         if not text:
             raise ValueError("write or record the explanation first")
@@ -463,6 +458,7 @@ class Arena:
                 raise ValueError("no such seat")
             if self.seat_of(r, b.get("name")) != i:
                 raise PermissionError("that seat belongs to someone else")
+            require_room_seat(r, i, keys)
             if i > 0 and not r["seats"][i - 1]["filled"]:
                 raise ValueError("wait for the previous voice")
             if r["seats"][i]["filled"]:
@@ -500,11 +496,12 @@ class Arena:
             if s["name"] and not s["ai"]:
                 self.award(s["name"], "chain_participation", "room-%s" % r["code"], r["code"])
 
-    def doppelganger(self, code, b):
+    def doppelganger(self, code, b, keys):
         with self.lock:
             r = self.room(code)
             if str(b.get("name", "")).strip().lower() != r["host"].lower():
                 raise PermissionError("only the host fills empty seats with AI participants")
+            require_room_seat(r, 0, keys)
             pattern = b.get("pattern")
             todo_all = bool(b.get("fill_all"))
             filled = []
@@ -532,10 +529,12 @@ class Arena:
             r = self.room(code)
         return {"filled": filled, "room": self.room_view(r)}
 
-    def reveal(self, code):
+    def reveal(self, code, keys):
         r = self.room(code)
         if not r["done"]:
             raise ValueError("the chain is still running")
+        if r["visibility"] == "private" and not room_seats(r, keys):
+            raise PermissionError("join this room to see its results")
         doc = self.store.get(r["session"])
         ai = [{"step": i, "label": analysis.label(i), "pattern": s["ai"]["pattern"], "planted": s["ai"]["planted"],
                "tag": s["ai"]["label"]} for i, s in enumerate(doc["steps"]) if s.get("ai")]
@@ -565,10 +564,6 @@ class Arena:
         if not text:
             raise ValueError("write the reconstruction first")
         name = str(b.get("name", "")).strip()
-        if doc.get("private"):
-            room = next((r for r in self.store.doc_list("room", None) if r["session"] == doc["id"]), None)
-            if room:
-                self.seat_of(room, name)
         if not doc.get("analysis"):
             raise ValueError("run the comparison first")
         ref = doc["steps"][0]["transcript"]
@@ -822,7 +817,7 @@ class Arena:
             self.store.doc_put("interview", iid, d)
             return self.interview_view(d)
 
-    def boss_new(self, b):
+    def boss_new(self, b, keys):
         given = b.get("players") or [b.get("name", "")]
         if not isinstance(given, list):
             raise ValueError("players must be a list of names")
@@ -837,6 +832,10 @@ class Arena:
             doc = self.store.get(str(sid))
             if not doc or not doc.get("analysis"):
                 raise ValueError("that session needs a finished comparison")
+            room = self.room_for_session(doc)
+            if doc.get("private") and (room is None or not room["done"]
+                                       or (room["visibility"] == "private" and not room_seats(room, keys))):
+                raise PermissionError("only room participants can use its results to start a battle")
             gaps = [p for p in doc["analysis"]["points"] if any(s["status"] in ("distorted", "lost") for s in p["steps"])]
             if not gaps:
                 raise ValueError("this chain had no lost or distorted points to fight")
@@ -854,7 +853,6 @@ class Arena:
         d = {"cloud": self.cloud_flag(b), "id": bid, "boss": boss["name"], "question": boss["question"], "hp": hp, "max_hp": hp, "players": players,
              "points": points, "cleared": [], "turns": [], "won": False, "rewarded": False}
         if source:
-            # deleting the chain deletes this battle too, with its copy of the chain's key points
             d["session"] = source
         self.store.doc_put("boss", bid, d)
         return self.boss_view(d)
@@ -993,7 +991,25 @@ def interview_feedback(q, text, kind):
     return fb
 
 
-def route(arena, method, parts, body, query):
+def room_cookie(room, index):
+    return "wc_room_%s_%d" % (room["code"], index)
+
+
+def seat_hash(token):
+    return hashlib.sha256(str(token).encode()).hexdigest()
+
+
+def room_seats(room, keys):
+    return {i for i, seat in enumerate(room["seats"]) if seat.get("access")
+            and secrets.compare_digest(seat["access"].encode(), seat_hash(keys.get(room_cookie(room, i), "")).encode())}
+
+
+def require_room_seat(room, index, keys):
+    if index not in room_seats(room, keys):
+        raise PermissionError("this seat belongs to a different browser")
+
+
+def route(arena, method, parts, body, query, keys, issue_room_key):
     a = arena
     if parts[0] == "arena":
         r = parts[1:]
@@ -1041,32 +1057,37 @@ def route(arena, method, parts, body, query):
     if parts[0] == "rooms":
         r = parts[1:]
         if r == [] and method == "POST":
-            room = a.create_room(body)
-            return 201, dict(a.room_view(room), host_key=room["host_key"])
+            room, token = a.create_room(body)
+            issue_room_key(room, 0, token)
+            return 201, a.room_view(room)
         if r == [] and method == "GET":
             waiting = [x for x in a.store.doc_list("room", None) if x["visibility"] == "public" and not x["done"]]
             return 200, {"rooms": [a.room_view(x) for x in waiting[:200]]}
         if len(r) == 2 and r[1] == "join" and method == "POST":
-            return 200, a.join(r[0], body)
+            room, seat, token = a.join(r[0], body, keys)
+            if token:
+                issue_room_key(room, seat, token)
+            return 200, {"seat": seat, "room": a.room_view(room)}
         if len(r) == 1 and method == "GET":
             return 200, a.room_view(a.room(r[0]))
         if len(r) == 2 and r[1] == "turn" and method == "GET":
-            return 200, a.turn(r[0], query.get("name", ""))
+            return 200, a.turn(r[0], query.get("name", ""), keys)
         if len(r) == 3 and r[1] == "seats" and method == "POST":
             if not r[2].isdigit():
                 raise ValueError("seat must be a number")
-            return 200, a.submit(r[0], int(r[2]), body)
+            return 200, a.submit(r[0], int(r[2]), body, keys)
         if len(r) == 2 and r[1] == "doppelganger" and method == "POST":
-            return 200, a.doppelganger(r[0], body)
+            return 200, a.doppelganger(r[0], body, keys)
         if len(r) == 2 and r[1] == "reveal" and method == "GET":
-            return 200, a.reveal(r[0])
+            return 200, a.reveal(r[0], keys)
         if len(r) == 4 and r[1] == "seats" and r[3] == "audio" and method == "GET":
             room = a.room(r[0])
             if not r[2].isdigit():
                 raise ValueError("seat must be a number")
             i = int(r[2])
             cur = a.seat_of(room, query.get("name", ""))
-            if i != cur - 1 and not room["done"]:
+            require_room_seat(room, cur, keys)
+            if i >= len(room["seats"]) or (i != cur - 1 and not room["done"]):
                 raise PermissionError("you can only hear the voice before yours")
             return 200, ("audio", room["session"], i)
     if parts[0] == "duels":
@@ -1095,7 +1116,7 @@ def route(arena, method, parts, body, query):
     if parts[0] == "boss":
         r = parts[1:]
         if r == [] and method == "POST":
-            return 201, a.boss_new(body)
+            return 201, a.boss_new(body, keys)
         if len(r) == 2 and r[1] == "answer" and method == "POST":
             return 200, a.boss_answer(r[0], body)
         if len(r) == 1 and method == "GET":

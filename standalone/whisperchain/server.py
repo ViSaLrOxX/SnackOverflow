@@ -88,12 +88,27 @@ class App:
         self.locks = {}
         self.locks_guard = threading.Lock()
         self.library_lock = threading.Lock()
+        self.joins = {}
+        self.joins_guard = threading.Lock()
+
+    def attempt_allowed(self, kind, client, limit=30, window=60):
+        now = time.monotonic()
+        with self.joins_guard:
+            if len(self.joins) > 5000:
+                self.joins = {k: v for k, v in self.joins.items() if v and now - v[-1] < window}
+            key = (kind, client)
+            recent = [t for t in self.joins.get(key, []) if now - t < window]
+            if len(recent) >= limit:
+                self.joins[key] = recent
+                return False
+            self.joins[key] = recent + [now]
+            return True
 
     def session_lock(self, sid):
         with self.locks_guard:
             return self.locks.setdefault(sid, threading.RLock())
 
-    def new_session(self, body):
+    def new_session(self, body, room_code=None):
         title = str(body.get("title", "")).strip()[:120] or "Untitled chain"
         kp = str(body.get("key_points", ""))
         points = analysis.parse_key_points(kp)
@@ -114,6 +129,8 @@ class App:
                "steps": [{"transcript": "", "has_audio": False, "mime": "", "source": ""} for _ in range(students + 1)],
                "consent": {"given": False, "names": [], "gemini": False, "openrouter": False, "mistral": False, "groq": False, "cloudflare": False, "cohere": False, "elevenlabs": False, "crawl": False, "at": None},
                "analysis": None, "disputes": [], "challenges": [], "repairs": [], "created": time.time()}
+        if room_code is not None:
+            doc.update(private=True, room_code=room_code)
         return self.store.create(doc)
 
     def library(self):
@@ -424,7 +441,14 @@ def make_handler(app, loopback_bound=True):
             if parts == ["lecture"] and method == "POST":
                 return self.send(201, app.new_lecture(self.json_body()))
             if parts == ["dashboard"] and method == "GET":
-                return self.send(200, dashboard.build(app.store.list()))
+                keys = self.room_keys()
+                docs = []
+                for doc in app.store.list():
+                    room = app.arena.room_for_session(doc)
+                    if not doc.get("private") or (room is not None and room["done"]
+                                                  and (room["visibility"] == "public" or arena.room_seats(room, keys))):
+                        docs.append(doc)
+                return self.send(200, dashboard.build(docs))
             if method == "GET" and parts == ["engine"]:
                 return self.send(200, scoring.stats())
             if method == "GET" and parts == ["demo"]:
@@ -437,10 +461,18 @@ def make_handler(app, loopback_bound=True):
                 if method == "GET":
                     return self.send(200, {"sessions": [{"id": d["id"], "title": d["title"]} for d in app.store.list() if not d.get("private")]})
             if parts and parts[0] in ("arena", "rooms", "duels", "interviews", "boss"):
+                if method == "POST" and parts[0] == "rooms" and (len(parts) == 1 or (len(parts) == 3 and parts[2] == "join")) and not app.attempt_allowed(
+                        "room", self.client_ip()):
+                    return self.err(429, "too many attempts to create or join rooms, wait a minute")
                 query = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
                 body = self.json_body() if method == "POST" else {}
+                headers = {}
+                def issue_room_key(room, index, token):
+                    cookie = f"{arena.room_cookie(room, index)}={token}; Path=/api/; HttpOnly; SameSite=Strict; Max-Age=2592000"
+                    headers["Set-Cookie"] = cookie + ("; Secure" if self.secure_request() else "")
+
                 try:
-                    res = arena.route(app.arena, method, parts, body, query)
+                    res = arena.route(app.arena, method, parts, body, query, self.room_keys(), issue_room_key)
                 except LookupError as e:
                     return self.err(404, str(e).strip("'\""))
                 if res is None:
@@ -452,7 +484,7 @@ def make_handler(app, loopback_bound=True):
                         return self.err(404, "no recording for that seat")
                     mime = app.store.get(obj[1])["steps"][obj[2]].get("mime")
                     return self.send(200, data, served_audio_type(mime))
-                return self.send(code, obj)
+                return self.send(code, obj, extra=headers)
             if len(parts) >= 2 and parts[0] == "sessions":
                 if app.store.get(parts[1]) is None:
                     return self.err(404, "no such session")
@@ -463,6 +495,10 @@ def make_handler(app, loopback_bound=True):
                     return self.session_route(method, doc, parts[2:])
             return self.err(404, "not found")
 
+        def room_keys(self):
+            return dict(re.findall(r"(?:^|;\s*)(wc_room_[A-Z0-9]+_[0-9]+)=([A-Za-z0-9_-]+)(?=;|$)",
+                                   self.headers.get("Cookie", "")))
+
         def step_index(self, doc, s):
             top = len(doc["steps"]) - 1
             if not s.isdigit() or int(s) > top:
@@ -471,19 +507,26 @@ def make_handler(app, loopback_bound=True):
 
         def session_route(self, method, doc, rest):
             sid = doc["id"]
-            if doc.get("private"):
-                if app.arena.session_running(sid):
-                    raise PermissionError("this chain belongs to a room that is still running")
-                if method != "GET" and (rest[:1] == ["steps"] or rest in (["consent"], ["analyze"])):
-                    raise PermissionError("a room chain's voices, consent and analysis are fixed once its room has started")
+            room = app.arena.room_for_session(doc)
+            seats = set()
+            if doc.get("private") and room is None:
+                raise PermissionError("this room is unavailable")
+            if room is not None:
+                if not room["done"]:
+                    raise PermissionError("use the room to take turns. Results open when the chain is complete")
+                seats = arena.room_seats(room, self.room_keys())
+                if not seats and (room["visibility"] == "private" or method != "GET"):
+                    raise PermissionError("join this room to access its results")
+                if method != "GET" and rest in (["consent"], ["analyze"]):
+                    raise PermissionError("a room chain's consent and analysis are fixed once its room has started")
+                if method != "GET" and len(rest) == 3 and rest[0] == "steps":
+                    arena.require_room_seat(room, self.step_index(doc, rest[1]), self.room_keys())
             if not rest:
                 if method == "GET":
-                    return self.send(200, doc)
+                    return self.send(200, {**doc, "editable_steps": sorted(seats)} if room is not None else doc)
                 if method == "DELETE":
-                    host = parse_qs(urlparse(self.path).query).get("host", [""])[0]
-                    keys = [k.strip() for k in self.headers.get("X-Host-Key", "").split(",")[:50] if k.strip()]
-                    if doc.get("private") and not app.arena.may_delete(sid, keys, host):
-                        raise PermissionError("a room chain can only be removed with the room's host key")
+                    if room is not None:
+                        arena.require_room_seat(room, 0, self.room_keys())
                     app.store.delete_session(sid)
                     return self.send(200, {"deleted": True})
             if rest == ["consent"] and method == "POST":
@@ -693,7 +736,10 @@ def make_handler(app, loopback_bound=True):
             if rest == ["dna"] and method == "GET":
                 return self.send(200, app.arena.dna(doc))
             if rest == ["reverse"] and method == "POST":
-                return self.send(200, app.arena.reverse(doc, self.json_body()))
+                body = self.json_body()
+                if room is not None:
+                    arena.require_room_seat(room, app.arena.seat_of(room, body.get("name")), self.room_keys())
+                return self.send(200, app.arena.reverse(doc, body))
             if rest == ["multilingual"] and method == "POST":
                 return self.send(200, app.arena.multilingual(doc, self.json_body()))
             if rest == ["repair"] and method == "POST":
@@ -748,10 +794,25 @@ def make_handler(app, loopback_bound=True):
             ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
             self.send(200, data, ctype + ("; charset=utf-8" if ctype.startswith("text/") or ctype.endswith("javascript") else ""))
 
+        def client_ip(self):
+            if os.environ.get("WHISPER_TRUST_PROXY") == "1":
+                forwarded = (self.headers.get("X-Forwarded-For") or "").split(",")[-1].strip()
+                if forwarded:
+                    return forwarded
+            return self.client_address[0]
+
+        def secure_request(self):
+            forwarded = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+            origin = (self.headers.get("Origin") or "").lower()
+            return forwarded == "https" or origin.startswith("https://")
+
         def same_origin(self):
             host = (self.headers.get("Host") or "").lower()
             name = host.rsplit(":", 1)[0].strip("[]") if not host.startswith("[") else host.split("]")[0].strip("[")
+            allowed = [h.strip().lower() for h in os.environ.get("WHISPER_ALLOWED_HOSTS", "").split(",") if h.strip()]
             if loopback_bound and name not in ("localhost", "127.0.0.1", "::1"):
+                return False
+            if not loopback_bound and allowed and name not in allowed:
                 return False
             origin = self.headers.get("Origin")
             if origin and origin != "null":
@@ -768,7 +829,8 @@ def make_handler(app, loopback_bound=True):
                     return self.err(403, "this request did not come from this page")
                 self.route(method)
             except PermissionError as e:
-                self.err(403, str(e))
+                self.close_connection = True
+                self.send(403, {"error": str(e)}, extra={"Connection": "close"})
             except OverflowError as e:
                 self.err(413, str(e))
             except StorageUnavailable as e:

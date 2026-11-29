@@ -86,16 +86,19 @@ class PgStore(Store):
         return [{"ts": float(r[0]), "service": r[1], "purpose": r[2], "bytes": r[3]} for r in rows]
 
     def delete_session(self, sid):
-        with self.lock:
-            with self.db.transaction():
-                self.db.execute("delete from wc_sessions where id=%s", (sid,))
-                self.db.execute("delete from wc_egress where session=%s", (sid,))
-                self.db.execute("delete from wc_steps where session=%s", (sid,))
-                self.db.execute("delete from wc_docs where doc->>'session'=%s", (sid,))
-        for i in range(0, 6):
-            p = self.audio_path(sid, i)
-            if os.path.exists(p):
-                os.remove(p)
+        try:
+            with self.lock:
+                with self.db.transaction():
+                    self.db.execute("delete from wc_sessions where id=%s", (sid,))
+                    self.db.execute("delete from wc_egress where session=%s", (sid,))
+                    self.db.execute("delete from wc_steps where session=%s", (sid,))
+                    self.db.execute("delete from wc_docs where doc->>'session'=%s", (sid,))
+        finally:
+            for i in range(0, 6):
+                try:
+                    os.remove(self.audio_path(sid, i))
+                except OSError:
+                    pass
 
     def doc_put(self, kind, did, doc):
         with self.lock:
@@ -106,6 +109,11 @@ class PgStore(Store):
     def doc_get(self, kind, did):
         with self.lock:
             row = self.db.execute("select doc from wc_docs where kind=%s and id=%s", (kind, did)).fetchone()
+        return row[0] if row else None
+
+    def room_for_session(self, sid):
+        with self.lock:
+            row = self.db.execute("select doc from wc_docs where kind='room' and doc->>'session'=%s", (sid,)).fetchone()
         return row[0] if row else None
 
     def doc_list(self, kind, limit=200):
@@ -135,7 +143,6 @@ class FallbackStore(Store):
     def __init__(self, data_dir):
         super().__init__(data_dir)
         with self.lock:
-            # remote: Tiger holds a copy too
             self.db.execute("create table if not exists outbox(kind text, id text, remote integer not null, primary key(kind, id))")
             self.db.commit()
 
@@ -203,7 +210,6 @@ class FallbackStore(Store):
                 row = self._row("select doc from " + where, values)
                 if row:
                     doc = json.loads(row[0])
-                    # A profile is found by name, so the one made here may not have seen what Tiger holds.
                     kept = target.doc_get(name, ident) if name == "profile" else None
                     target.doc_put(name, ident, merge_profile(kept, doc) if kept else doc)
             with self.lock:

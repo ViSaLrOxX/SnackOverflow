@@ -17,7 +17,7 @@ def _loads(raw):
 
 
 class Store:
-    db: Any  # a sqlite3 connection here, a psycopg one in PgStore
+    db: Any
 
     def __init__(self, data_dir):
         self.dir = data_dir
@@ -82,20 +82,23 @@ class Store:
             return f.read()
 
     def delete_session(self, sid):
-        with self.lock:
-            self.db.execute("delete from sessions where id=?", (sid,))
-            self.db.execute("delete from egress where session=?", (sid,))
-            for kind, did, raw in self.db.execute("select kind, id, doc from docs").fetchall():
+        try:
+            with self.lock:
+                self.db.execute("delete from sessions where id=?", (sid,))
+                self.db.execute("delete from egress where session=?", (sid,))
+                for kind, did, raw in self.db.execute("select kind, id, doc from docs").fetchall():
+                    try:
+                        if json.loads(raw).get("session") == sid:
+                            self.db.execute("delete from docs where kind=? and id=?", (kind, did))
+                    except ValueError:
+                        pass
+                self.db.commit()
+        finally:
+            for i in range(0, 6):
                 try:
-                    if json.loads(raw).get("session") == sid:
-                        self.db.execute("delete from docs where kind=? and id=?", (kind, did))
-                except ValueError:
+                    os.remove(self.audio_path(sid, i))
+                except OSError:
                     pass
-            self.db.commit()
-        for i in range(0, 6):
-            p = self.audio_path(sid, i)
-            if os.path.exists(p):
-                os.remove(p)
 
     def doc_put(self, kind, did, doc):
         with self.lock:
@@ -106,6 +109,11 @@ class Store:
     def doc_get(self, kind, did):
         with self.lock:
             row = self.db.execute("select doc from docs where kind=? and id=?", (kind, did)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def room_for_session(self, sid):
+        with self.lock:
+            row = self.db.execute("select doc from docs where kind='room' and json_extract(doc, '$.session')=?", (sid,)).fetchone()
         return json.loads(row[0]) if row else None
 
     def doc_list(self, kind, limit=200):
