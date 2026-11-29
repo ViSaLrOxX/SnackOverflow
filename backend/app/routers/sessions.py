@@ -160,12 +160,22 @@ async def push(session: ChainSession) -> None:
                                                           "turn_count": len(session.turns)})
 
 
+def passed_on(session: ChainSession) -> Turn | None:
+    """The turn the next person hears: the most recent one that kept every key point, or None for the lecturer."""
+    return next((t for t in reversed(session.turns) if all(c.status == "retained" for c in t.changes)), None)
+
+
+def heard_text(session: ChainSession) -> str:
+    source = passed_on(session)
+    return knowledge_dna.english(source) if source else (session.reference_text or "")
+
+
 def seat_at(session: ChainSession, index: int) -> dict | None:
     return session.seats[index] if session.seats and index < len(session.seats) else None
 
 
 async def add_ai_turn(db: AsyncSession, session: ChainSession, style: str) -> Turn:
-    previous = knowledge_dna.english(session.turns[-1]) if session.turns else (session.reference_text or "")
+    previous = heard_text(session)
     wrong = [claim for kp in session.key_points for claim in (kp.wrong or [])]
     text, planted = await participants.ai_turn(session.topic, previous, style, wrong)
     return await add_turn(db, session, text=text, display_name=f"AI participant ({style})",
@@ -176,7 +186,7 @@ async def add_turn(db: AsyncSession, session: ChainSession, *, text: str, displa
                    user_id: str | None = None, is_ai: bool = False, ai_style: str | None = None,
                    planted_change: str | None = None, input_mode: str = "text",
                    audio_path: str | None = None, confidence: float | None = None, lang: str = "en") -> Turn:
-    previous = knowledge_dna.english(session.turns[-1]) if session.turns else (session.reference_text or "")
+    previous = heard_text(session)
     lang, detected = resolve_language(lang, text)
     translation, review = None, ""
     if lang != "en":
@@ -321,15 +331,15 @@ async def handoff(code: str, user_id: str | None = None, db: AsyncSession = Depe
     if session.status != "active":
         raise HTTPException(409, f"Session is {session.status}")
     require_turn(session, user.id)
-    if session.turns:
-        last = session.turns[-1]
+    last = passed_on(session)
+    if last:
         translated = bool(last.translation)
         untranslated = translated and last.translation == last.transcript
         return {"turn_index": len(session.turns), "from": last.display_name, "is_ai": last.is_ai,
                 "audio_url": None if translated else storage.media_url(last.audio_path),
                 "transcript": knowledge_dna.english(last), "lang": last.lang if untranslated else "en",
                 "translated_from": last.lang if translated else None}
-    return {"turn_index": 0, "from": "Lecturer", "is_ai": False,
+    return {"turn_index": len(session.turns), "from": "Lecturer", "is_ai": False,
             "audio_url": storage.media_url(session.reference_audio), "transcript": session.reference_text}
 
 
@@ -354,7 +364,8 @@ async def submit_turn(code: str, user_id: str = Form(...), text: str | None = Fo
                     speaker_id = None
         with datalog.scope(session.id, offline=session.offline):
             spoken = await read_input(session.id, text, audio, consent, screen=True)
-            heard = [session.turns[-1].transcript, knowledge_dna.english(session.turns[-1])] if session.turns                 else [session.reference_text or ""]
+            source = passed_on(session)
+            heard = [source.transcript, knowledge_dna.english(source)] if source else [session.reference_text or ""]
             if any(needs_rewording(before, spoken.text) for before in heard):
                 if spoken.audio_path:
                     storage.delete_file(spoken.audio_path)
@@ -774,7 +785,8 @@ async def may_hear(db: AsyncSession, rel_path: str, user_id: str) -> bool:
         return False
     if revealed(session, user_id) or any(t.user_id == user_id and t.audio_path == rel_path for t in session.turns):
         return True
-    current = session.turns[-1].audio_path if session.turns else session.reference_audio
+    source = passed_on(session)
+    current = source.audio_path if source else session.reference_audio
     if session.status != "active" or rel_path != current:
         return False
     try:
