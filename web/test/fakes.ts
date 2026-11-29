@@ -107,6 +107,7 @@ export class FakeAudio {
 }
 
 interface Utterance {
+  lang: string;
   text: string;
   onend: (() => void) | null;
   onerror: (() => void) | null;
@@ -129,6 +130,7 @@ export function installSpeech(options: { blockPlayback?: boolean; recognition?: 
   };
   vi.stubGlobal("speechSynthesis", synth);
   vi.stubGlobal("SpeechSynthesisUtterance", class {
+    lang = "";
     onend = null;
     onerror = null;
     constructor(public text: string) {}

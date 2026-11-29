@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionPage } from "../src/pages/SessionPage";
 import type { ChainSession } from "../src/types";
 import { voice } from "./elevenlabs";
-import { FakeSocket, installMicrophone, removeMicrophone } from "./fakes";
+import { FakeSocket, installMicrophone, removeMicrophone, installSpeech } from "./fakes";
 import {
   backend, cell, change, click, dna, fail, flush, reply, resetWorld, room, submit, turn, type, world,
 } from "./helpers";
@@ -71,6 +71,17 @@ describe("opening a room", () => {
     await open(session, { "GET /api/sessions/AB123/handoff": { ...handoff, translated_from: "es" } });
     await click("Hear the previous whisper");
     expect(body()).toContain("They explained it in Español.");
+    expect(body()).toContain("You're getting a machine translation into English");
+    cleanup();
+    const synth = installSpeech();
+    await open(session, { "GET /api/sessions/AB123/handoff": {
+      ...handoff, transcript: "El zxyqw blorp.", lang: "es", translated_from: "es" } });
+    await click("Hear the previous whisper");
+    expect(body()).toContain("It couldn't be translated, so this is their own wording.");
+    expect(body()).not.toContain("machine translation into English");
+    expect(screen.getByText("“El zxyqw blorp.”").getAttribute("dir")).toBe("auto");
+    await click("Read aloud");
+    expect(synth.spoken[0].lang).toBe("es");
     cleanup();
     await open(session, { "GET /api/sessions/AB123/handoff": { ...handoff, translated_from: "xx" } });
     await click("Hear the previous whisper");

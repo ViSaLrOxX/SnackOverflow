@@ -195,26 +195,39 @@ describe("class page", () => {
   });
 
   it("shows a student their own progress and no class dashboard", async () => {
-    backend({ "GET /api/users/u1": { id: "u1", xp: 5, streak_days: 1, badges: ["a"], recent_xp: [], gaps: [] } });
+    const none = { sessions: 0, points: [], turns: [], hardest_turn: null, recent: [] };
+    backend({ "GET /api/users/u1": { id: "u1", xp: 5, streak_days: 1, badges: ["a"], recent_xp: [], gaps: [] },
+      "GET /api/dashboard": none });
     const view = render(<ClassPage />);
     expect(view.container.querySelector(".spinner")).toBeTruthy();
     await flush();
     expect(body()).toContain("No topics to revisit yet");
-    expect(body()).not.toContain("Chains you have guided");
+    expect(screen.getByText("Chains you've guided").closest("details")!.open).toBe(false);
+    expect(body()).toContain("Finish a chain you're guiding");
+    expect(body()).not.toContain("Class tools");
     view.unmount();
     backend({ "GET /api/users/u1": { id: "u1", xp: 5, streak_days: 1, badges: [], recent_xp: [],
-      gaps: [{ status: "omitted", key_point: "Idea", topic: "Heat", note: "" }] } });
+      gaps: [{ status: "omitted", key_point: "Idea", topic: "Heat", note: "" }] }, "GET /api/dashboard": none });
     render(<ClassPage />);
     await flush();
     expect(body()).toContain("Idea");
     expect(body()).not.toContain("No topics to revisit yet");
   });
 
+  it("says why a student's progress couldn't load", async () => {
+    backend({ "GET /api/users/u1": fail("No profile", 500), "GET /api/dashboard": fail("Down", 500) });
+    const view = render(<ClassPage />);
+    await flush();
+    expect(screen.getAllByRole("alert").map((n) => n.textContent)).toEqual(["No profile", "Down"]);
+    expect(view.container.querySelector(".spinner")).toBeNull();
+  });
+
   it("shows the lecturer dashboard on the home page", async () => {
     resetWorld({ role: "educator", name: "Dr Lee" });
-    backend({ "GET /api/dashboard": dashboard, "GET /api/sessions": [] });
+    const server = backend({ "GET /api/dashboard": dashboard, "GET /api/sessions": [] });
     const view = render(<HomePage />);
     await flush();
+    expect(server.sent("GET", "/api/dashboard")).toHaveLength(1);
     expect(body()).toContain("Good to see you, Dr Lee.");
     expect(body()).toContain("2finished chains3usual drift turn1ideas drifting");
     view.unmount();
