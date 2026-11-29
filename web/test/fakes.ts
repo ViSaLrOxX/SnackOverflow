@@ -112,6 +112,8 @@ export class FakeAudio {
 
 interface Utterance {
   lang: string;
+  rate: number;
+  voice: unknown;
   text: string;
   onend: (() => void) | null;
   onerror: (() => void) | null;
@@ -123,7 +125,11 @@ export function installSpeech(options: { blockPlayback?: boolean; recognition?: 
   FakeAudio.blocked = !!options.blockPlayback;
   const synth = {
     spoken: [] as Utterance[],
+    voices: [] as { name: string; lang: string }[],
     cancelled: 0,
+    getVoices() {
+      return this.voices;
+    },
     speak(u: Utterance) {
       this.spoken.push(u);
     },
@@ -135,6 +141,8 @@ export function installSpeech(options: { blockPlayback?: boolean; recognition?: 
   vi.stubGlobal("speechSynthesis", synth);
   vi.stubGlobal("SpeechSynthesisUtterance", class {
     lang = "";
+    rate = 1;
+    voice: unknown = null;
     onend = null;
     onerror = null;
     constructor(public text: string) {}

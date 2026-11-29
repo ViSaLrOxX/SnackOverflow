@@ -668,7 +668,6 @@ describe("app shell", () => {
     expect(top.mock.calls).toEqual([[0, 0]]);
     await move("#/coach");
     expect(top).toHaveBeenCalledTimes(2);
-    // Choosing another assistant stays on the same page, so it does not jump.
     await move("#/coach/tutor");
     expect(top).toHaveBeenCalledTimes(2);
     await move("#/arena");
