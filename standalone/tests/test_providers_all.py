@@ -65,6 +65,19 @@ class Providers(unittest.TestCase):
     def test_openrouter_default_is_deepseek(self):
         self.assertTrue(cloud.settings()["openrouter_model"].startswith("deepseek/"))
 
+    def test_voice_tuning_is_clamped_and_forgiving(self):
+        os.environ.pop("ELEVENLABS_STABILITY", None)
+        self.assertEqual(cloud.unit("ELEVENLABS_STABILITY", 0.4), 0.4)
+        os.environ["ELEVENLABS_STABILITY"] = "0.6"
+        self.assertEqual(cloud.unit("ELEVENLABS_STABILITY", 0.4), 0.6)
+        os.environ["ELEVENLABS_STABILITY"] = "9"
+        self.assertEqual(cloud.unit("ELEVENLABS_STABILITY", 0.4), 1.0)
+        os.environ["ELEVENLABS_STABILITY"] = "quiet"
+        self.assertEqual(cloud.unit("ELEVENLABS_STABILITY", 0.4), 0.4)
+        os.environ["ELEVENLABS_STABILITY"] = "0.1"
+        self.assertEqual(cloud.unit("ELEVENLABS_STABILITY", 1.0, 0.7, 1.2), 0.7)
+        os.environ.pop("ELEVENLABS_STABILITY")
+
     def test_capabilities_follow_keys(self):
         self.assertFalse(cloud.capabilities()["mistral"])
         os.environ["MISTRAL_API_KEY"] = "mk"

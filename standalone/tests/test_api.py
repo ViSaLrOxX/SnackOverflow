@@ -248,6 +248,9 @@ class Online(Base):
         code, audio = self.call("POST", "/api/sessions/%s/narrate" % sid, {"text": "Here, 'moves' became 'makes'."})
         self.assertEqual(code, 200)
         self.assertEqual(audio, b"ID3fakeaudio")
+        sent = json.loads([b for p, b in self.fake.calls if "/v1/text-to-speech/" in p][-1])
+        self.assertEqual(sent["voice_settings"], {"stability": 0.4, "similarity_boost": 0.75, "style": 0.3,
+                                                  "use_speaker_boost": True, "speed": 1.0})
         code, d = self.call("POST", "/api/sessions/%s/agent" % sid)
         self.assertEqual(d["signed_url"], "wss://fake.example/convai?token=abc")
         _, eg = self.call("GET", "/api/sessions/%s/egress" % sid)
