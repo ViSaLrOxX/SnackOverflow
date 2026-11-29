@@ -40,22 +40,17 @@ const cases: [Tool, object, string, string, object?][] = [
   [games.getClassDashboard, me, "GET", "/api/dashboard?user_id=u%201"],
   [games.askAboutFinding, { ...room, keyPointId: "k", question: "q" }, "POST", "/api/sessions/AB12C/ask",
     { user_id: "u 1", key_point_id: "k", question: "q" }],
-  [games.getArenaCatalog, {}, "GET", "/api/arena/catalog"],
-  [games.getArenaSummary, me, "GET", "/api/arena/summary?user_id=u%201"],
-  [games.getDailyChallenge, me, "GET", "/api/daily?user_id=u%201"],
-  [games.answerDailyChallenge, { ...me, answer: "a", confidence: 5, day: "2026-11-29" }, "POST", "/api/daily/answer",
-    { user_id: "u 1", text: "a", confidence: 5, day: "2026-11-29" }],
+  [games.getDailyChallenge, {}, "GET", "/api/daily"],
+  [games.answerDailyChallenge, { ...me, answer: "a" }, "POST", "/api/daily/answer", { user_id: "u 1", text: "a" }],
   [games.startBossBattle, { ...me, sessionCode: "AB12C" }, "POST", "/api/boss", { user_id: "u 1", session_code: "AB12C" }],
-  [games.getBossBattle, { ...me, bossId: "b/1" }, "GET", "/api/boss/b%2F1?user_id=u%201"],
   [games.joinBossBattle, { ...me, bossId: "b" }, "POST", "/api/boss/b/join", { user_id: "u 1" }],
   [games.attackBoss, { ...me, bossId: "b", answer: "a" }, "POST", "/api/boss/b/answer", { user_id: "u 1", text: "a" }],
-  [games.startDuel, { ...me, preset: "series" }, "POST", "/api/duels", { user_id: "u 1", preset: "series" }],
-  [games.getDuel, { ...me, duelId: "d" }, "GET", "/api/duels/d?user_id=u%201"],
-  [games.submitDuel, { ...me, duelId: "d", explanation: "e" }, "POST", "/api/duels/d/submit", { user_id: "u 1", text: "e" }],
+  [learning.startInterview, { ...me, mode: "viva", pressure: true }, "POST", "/api/interviews",
+    { user_id: "u 1", mode: "viva", pressure: true }],
+  [learning.answerInterview, { ...me, interviewId: "i", answer: "a" }, "POST", "/api/interviews/i/answer", { user_id: "u 1", text: "a" }],
+  [learning.endInterview, { ...me, interviewId: "i" }, "POST", "/api/interviews/i/end", { user_id: "u 1" }],
   [learning.newDetectiveCase, { ...me, topic: "T" }, "POST", "/api/challenges/detective", { user_id: "u 1", topic: "T" }],
-  [learning.getOpenDetectiveCase, me, "GET", "/api/challenges/detective/open?user_id=u%201"],
-  [learning.answerDetectiveCase, { ...me, challengeId: "c", answer: "abc" }, "POST", "/api/challenges/c/answer", { user_id: "u 1", answer: "abc" }],
-  [learning.skipDetectiveCase, { ...me, challengeId: "c" }, "POST", "/api/challenges/c/skip", { user_id: "u 1" }],
+  [learning.answerDetectiveCase, { ...me, challengeId: "c", answer: "a" }, "POST", "/api/challenges/c/answer", { user_id: "u 1", answer: "a" }],
   [learning.getLeaderboard, { scope: "group", days: 30 }, "GET", "/api/leaderboard?scope=group&days=30"],
   [learning.getServiceStatus, {}, "GET", "/api/health"],
 ];
@@ -96,11 +91,4 @@ test("registering uses the sign-in when there is one", async (t) => {
     ["/api/users", { name: "Ana", role: "student" }],
     ["/api/users", { name: "Lee", role: "educator" }],
   ]);
-});
-
-test("today's challenge can be read before anyone is registered", async (t) => {
-  const fake = fakeBackend();
-  t.after(fake.restore);
-  await run(games.getDailyChallenge, {});
-  assert.deepEqual(fake.calls.map((c) => c.url.slice(21)), ["/api/daily"]);
 });

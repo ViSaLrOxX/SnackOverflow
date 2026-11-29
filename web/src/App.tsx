@@ -61,7 +61,7 @@ export function App() {
       <main className="main">
         {route.name === "home" && <HomePage />}
         {route.name === "session" && <SessionPage key={route.code} code={route.code} />}
-        {route.name === "arena" && <ArenaPage key={`${route.game ?? ""}/${route.id ?? ""}`} game={route.game} id={route.id} />}
+        {route.name === "arena" && <ArenaPage key={`${route.game ?? ""}/${route.id ?? ""}`} game={route.game} id={route.id} seed={route.seed} />}
         {route.name === "tutor" && <TutorPage key={route.id ?? ""} id={route.id} />}
       </main>
       <footer className="app-footer">Whisper Chain · Trace an idea from one student to the next</footer>

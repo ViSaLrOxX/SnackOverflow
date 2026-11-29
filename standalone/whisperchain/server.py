@@ -578,7 +578,7 @@ def make_handler(app, loopback_bound=True):
                     if ch["point_id"] not in doc["disputes"]:
                         doc["disputes"].append(ch["point_id"])
                     st, step = ch.get("status"), ch.get("step")
-                    if isinstance(st, str) and st in analysis.RANK and type(step) is int and 0 < step < len(doc["steps"]):
+                    if st in analysis.RANK and isinstance(step, int) and 0 < step < len(doc["steps"]):
                         doc["verdicts"] = [v for v in doc["verdicts"] if not (v["point_id"] == ch["point_id"] and v["step"] == step)]
                         doc["verdicts"].append({"point_id": ch["point_id"], "step": step, "status": st, "reason": ch["message"]})
                         analysis.apply_verdicts(doc["analysis"], doc["verdicts"])

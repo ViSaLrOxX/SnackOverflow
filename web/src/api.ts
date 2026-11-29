@@ -1,7 +1,7 @@
 import { config } from "./config";
 import type {
   Boss, ConceptStatus, ConsentState, FacilitatorTrace, DailyCase, DailyVerdict, Dashboard, DataLogEntry, Duel, Lang,
-  ScanResult, AIStyle, ArenaCatalog, ArenaSummary, CaseReveal, ChainSession, DetectiveCase, DetectiveVerdict, Dna, Handoff, Health, LeaderRow, Profile,
+  ScanResult, AIStyle, ChainSession, DetectiveCase, DetectiveVerdict, Dna, Handoff, Health, LeaderRow, Profile,
   PublicSession, RepairResult, ReplayItem, Role, SpokenInput, Turn, TutorPack, User, Practice, PracticeQuestion,
 } from "./types";
 
@@ -169,22 +169,19 @@ export const api = {
     return request<ScanResult>("/api/scan", { method: "POST", body: form });
   },
 
-  arenaCatalog: () => request<ArenaCatalog>("/api/arena/catalog"),
-  arenaSummary: (userId: string) =>
-    request<ArenaSummary>(`/api/arena/summary?user_id=${encodeURIComponent(userId)}`),
-  daily: (userId: string) => request<DailyCase>(`/api/daily?user_id=${encodeURIComponent(userId)}`),
-  answerDaily: (userId: string, text: string, confidence: number | null, day: string) =>
-    request<DailyVerdict>("/api/daily/answer", json("POST", { user_id: userId, text, confidence, day })),
-  newBoss: (userId: string, options: { session_code?: string; boss?: string; offline?: boolean } = {}) =>
-    request<Boss>("/api/boss", json("POST", { user_id: userId, ...options })),
+  daily: () => request<DailyCase>("/api/daily"),
+  answerDaily: (userId: string, text: string, confidence: number | null) =>
+    request<DailyVerdict>("/api/daily/answer", json("POST", { user_id: userId, text, confidence })),
+  newBoss: (userId: string, sessionCode?: string) =>
+    request<Boss>("/api/boss", json("POST", { user_id: userId, session_code: sessionCode })),
   boss: (id: string, userId: string) =>
     request<Boss>(`/api/boss/${encodeURIComponent(id)}?user_id=${encodeURIComponent(userId)}`),
   joinBoss: (id: string, userId: string) =>
     request<Boss>(`/api/boss/${encodeURIComponent(id)}/join`, json("POST", { user_id: userId })),
   attackBoss: (id: string, userId: string, text: string, confidence: number | null) =>
     request<Boss>(`/api/boss/${encodeURIComponent(id)}/answer`, json("POST", { user_id: userId, text, confidence })),
-  newDuel: (userId: string, setup: ({ preset: string } | { topic: string; key_points: string[] }) & { offline?: boolean }) =>
-    request<Duel>("/api/duels", json("POST", { user_id: userId, ...setup })),
+  newDuel: (userId: string, topic: string, keyPoints: string[]) =>
+    request<Duel>("/api/duels", json("POST", { user_id: userId, topic, key_points: keyPoints })),
   duel: (id: string, userId: string) =>
     request<Duel>(`/api/duels/${encodeURIComponent(id)}?user_id=${encodeURIComponent(userId)}`),
   submitDuel: (id: string, userId: string, text: string, confidence: number | null) =>
@@ -192,12 +189,8 @@ export const api = {
 
   leaderboard: (scope: "individual" | "group", days: number) =>
     request<LeaderRow[]>(`/api/leaderboard?scope=${scope}&days=${days}`),
-  newDetective: (userId: string, options: { source?: "auto" | "gaps" | "bank"; topic?: string; fact?: string } = {}) =>
-    request<DetectiveCase>("/api/challenges/detective", json("POST", { user_id: userId, ...options })),
-  openDetective: (userId: string) =>
-    request<{ case: DetectiveCase | null }>(`/api/challenges/detective/open?user_id=${encodeURIComponent(userId)}`),
-  skipDetective: (id: string, userId: string) =>
-    request<CaseReveal>(`/api/challenges/${id}/skip`, json("POST", { user_id: userId })),
+  newDetective: (userId: string, topic?: string, fact?: string, offline = false) =>
+    request<DetectiveCase>("/api/challenges/detective", json("POST", { user_id: userId, topic, fact, offline })),
   answerDetective: (id: string, userId: string, answer: string, confidence: number | null) =>
     request<DetectiveVerdict>(`/api/challenges/${id}/answer`, json("POST", { user_id: userId, answer, confidence })),
 

@@ -17,6 +17,7 @@ export interface Gap {
   topic: string;
   session_code: string;
   at: string;
+  offline: boolean;
 }
 
 export interface Badge {
@@ -245,27 +246,19 @@ export interface Practice {
   voice: { configured: boolean; consented: boolean };
 }
 
-export type CaseSource = "gaps" | "bank" | "own";
-
 export interface DetectiveCase {
   id: string;
   topic: string;
   statement: string;
   prompt: string;
-  source: CaseSource;
-  xp_available: boolean;
 }
 
-export interface CaseReveal {
-  error_explanation: string;
-  correct_fact: string;
-}
-
-export interface DetectiveVerdict extends CaseReveal {
+export interface DetectiveVerdict {
   found_error: boolean;
   explained_correctly: boolean;
-  solved: boolean;
   feedback: string;
+  error_explanation: string;
+  correct_fact: string;
   calibration: Calibration | null;
   xp_awarded: XPAward[];
 }
@@ -293,16 +286,13 @@ export interface DataLogEntry {
 
 export interface DailyCase {
   id: string;
-  topic: string;
   day: string;
   statement: string;
   task: string;
-  solved: boolean;
 }
 
 export interface DailyVerdict {
   correct: boolean;
-  solved: boolean;
   rows: { point: string; status: ConceptStatus }[];
   calibration: Calibration | null;
   xp_awarded: XPAward[];
@@ -311,22 +301,14 @@ export interface DailyVerdict {
 export interface Boss {
   id: string;
   boss: string;
-  topic: string;
   question: string;
   hp: number;
   max_hp: number;
-  hearts: number;
-  max_hearts: number;
-  status: "active" | "won" | "lost";
   won: boolean;
-  ideas: number;
   players: string[];
   joined: boolean;
-  contributors: string[];
   coop: boolean;
   remaining: number;
-  revealed: string[];
-  earned: XPAward[];
   turns: { player: string; damage: number; hit: string[]; wrong: number; hint: string | null; follow_up: string | null }[];
   calibration?: Calibration | null;
   xp_awarded?: XPAward[];
@@ -337,54 +319,18 @@ export interface Duel {
   topic: string;
   done: boolean;
   players: string[];
-  ideas: number;
-  full: boolean;
-  checklist_by: string | null;
-  earned: XPAward[];
   you?: {
-    score: number; improved: boolean | null; confidence: number | null; calibration: Calibration | null;
-    rows: { point: string; status: ConceptStatus }[];
+    score: number; improved: boolean | null; confidence: number | null; rows: { point: string; status: ConceptStatus }[];
   };
   feedback?: {
     strengths: string[];
     to_work_on: string[];
     ask_your_opponent_about: string[];
     summary: string;
-    together: { covered: number; total: number };
     clarity: { words: number; average_sentence_words: number; filler_words: number };
     coach: string | null;
   };
   xp_awarded?: XPAward[];
-}
-
-export interface ArenaCatalog {
-  bosses: { id: string; name: string; topic: string; question: string; ideas: number }[];
-  duel_topics: { id: string; topic: string; ideas: number }[];
-  case_topics: string[];
-  rules: { boss_hearts: number; boss_players: number; xp: Record<string, number>; daily_cap: Record<string, number> };
-}
-
-export interface ArenaGame {
-  kind: "boss" | "duel";
-  id: string;
-  title: string;
-  status: "active" | "won" | "lost" | "done" | "waiting" | "your turn";
-}
-
-export interface ArenaSummary {
-  xp: number;
-  level: number;
-  into_level: number;
-  level_size: number;
-  streak_days: number;
-  badges: Badge[];
-  leaderboard_opt_in: boolean;
-  weekly_rank: number | null;
-  weekly_ranked: number;
-  daily: { day: string; solved: boolean };
-  cases_solved: number;
-  open_case: DetectiveCase | null;
-  games: ArenaGame[];
 }
 
 export interface Dashboard {

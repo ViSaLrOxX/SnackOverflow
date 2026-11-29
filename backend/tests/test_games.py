@@ -1,18 +1,20 @@
+import itertools
+
 import pytest
 
+from app import datalog
 from app.ai import schemas
-from app.db import Challenge
-from app.routers import extras, games
-from app.services import detective, knowledge_dna, participants, tutor
+from app.db import Challenge, ChainSession
+from app.routers import arena, extras, games, interviews
+from app.services import confidence, detective, interview, knowledge_dna, participants, tutor
 from app.wc import drift, interview_rules, judge, textutil, translate
-from app.wc.content import BOSSES
+from app.wc.content import BANK
 
 from .conftest import ok
 
 HEAT = ["A heat pump moves heat | wrong: creates heat", "It uses electricity"]
 RIGHT = "A heat pump moves heat. It uses electricity."
 WRONG = "A heat pump creates heat."
-AGAIN = "Using electricity, the pump moves heat around."
 
 
 def ai(monkeypatch, *modules, replies=None):
@@ -64,13 +66,13 @@ def test_boss_fight_with_two_players(client, make_user, monkeypatch):
     assert client.post(f"{url}/answer", json={"user_id": b, "text": "x"}).status_code == 403
     assert ok(client.post(f"{url}/join", json={"user_id": b}))["coop"]
     ok(client.post(f"{url}/join", json={"user_id": b}))
-    first = ok(client.post(f"{url}/answer", json={"user_id": a, "text": "Coefficient of performance is a ratio "
-                                                  "of useful warmth to electricity consumed", "confidence": 50}))
+    first = ok(client.post(f"{url}/answer", json={"user_id": a, "text": "Coefficient of performance is the heat "
+                                                  "delivered divided by the work input", "confidence": 50}))
     assert 0 < first["hp"] < 100 and first["turns"][0]["follow_up"] == "What about the rest?"
     for extra in range(4):
         ok(client.post(f"{url}/join", json={"user_id": make_user(f"P{extra}")}))
     assert client.post(f"{url}/join", json={"user_id": make_user("Late")}).status_code == 409
-    everything = " ".join(p["text"] + "." for p in games._points(BOSSES["entropy"]["points"].split("\n")))
+    everything = " ".join(p["text"] + "." for p in games._points(games.BOSS_ENTROPY["points"].split("\n")))
     last = ok(client.post(f"{url}/answer", json={"user_id": b, "text": everything}))
     assert last["won"] and last["hp"] == 0 and {x["kind"] for x in last["xp_awarded"]} == {"group_challenge"}
     assert client.post(f"{url}/answer", json={"user_id": b, "text": "x"}).status_code == 409
@@ -81,7 +83,7 @@ def test_boss_fight_with_two_players(client, make_user, monkeypatch):
 def test_solo_boss_and_chain_boss(client, make_user):
     owner, student, outsider = make_user("Lee", "educator"), make_user("Stu"), make_user("Out")
     solo = ok(client.post("/api/boss", json={"user_id": student}))
-    everything = " ".join(p["text"] + "." for p in games._points(BOSSES["entropy"]["points"].split("\n")))
+    everything = " ".join(p["text"] + "." for p in games._points(games.BOSS_ENTROPY["points"].split("\n")))
     won = ok(client.post(f"/api/boss/{solo['id']}/answer", json={"user_id": student, "text": everything}))
     assert won["xp_awarded"][0]["kind"] == "boss_defeated"
     code = chain(client, owner)
@@ -90,8 +92,8 @@ def test_solo_boss_and_chain_boss(client, make_user):
     ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": make_user("Two"), "text": WRONG}))
     assert client.post("/api/boss", json={"user_id": outsider, "session_code": code}).status_code == 403
     done = chain(client, owner)
-    for name, words in (("One", RIGHT), ("Two", AGAIN)):
-        ok(client.post(f"/api/sessions/{done}/turns", data={"user_id": make_user(name), "text": words}))
+    for name in ("One", "Two"):
+        ok(client.post(f"/api/sessions/{done}/turns", data={"user_id": make_user(name), "text": RIGHT}))
     assert client.post("/api/boss", json={"user_id": owner, "session_code": done}).status_code == 409
     wraith = ok(client.post("/api/boss", json={"user_id": student, "session_code": code}))
     assert wraith["boss"] == "The Drift Wraith" and wraith["remaining"] == 2
@@ -137,32 +139,30 @@ def test_improvement_award_goes_to_the_submitter(client, make_user):
         duel = ok(client.post("/api/duels", json=body))
         ok(client.post(f"/api/duels/{duel['id']}/submit", json={"user_id": a, "text": "A stack is last in first out"}))
         reply = ok(client.post(f"/api/duels/{duel['id']}/submit", json={"user_id": b, "text": text}))
-    assert reply["xp_awarded"] == [{"user_id": b, "kind": "duel_completed", "points": 20},
-                                    {"user_id": b, "kind": "improvement", "points": 40}]
+    assert reply["xp_awarded"] == [{"user_id": b, "kind": "improvement", "points": 40}]
 
 
 def test_detective_cases(client, make_user, db):
     uid, other = make_user("Det"), make_user("Else")
-    gaps_only = {"user_id": uid, "source": "gaps"}
-    assert client.post("/api/challenges/detective", json=gaps_only).status_code == 400
+    assert client.post("/api/challenges/detective", json={"user_id": uid}).status_code == 400
     made = ok(client.post("/api/challenges/detective", json={"user_id": uid, "fact": "Resistors dissipate energy"}))
     assert made["topic"] == "General"
     url = f"/api/challenges/{made['id']}/answer"
-    assert client.post(url, json={"user_id": other, "answer": "xyz"}).status_code == 404
+    assert client.post(url, json={"user_id": other, "answer": "x"}).status_code == 404
     case = db(lambda s: s.get(Challenge, made["id"]))
     swaps = ok(client.post(url, json={"user_id": uid, "answer": "That is wrong. Resistors dissipate energy",
                                       "confidence": 20}))
     assert swaps["found_error"] and swaps["correct_fact"] == case.source_fact
-    assert client.post(url, json={"user_id": uid, "answer": "xyz"}).status_code == 409
+    assert client.post(url, json={"user_id": uid, "answer": "x"}).status_code == 409
     owner = make_user("Lee", "educator")
     code = chain(client, owner, offline=True)
     ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": WRONG}))
-    assert client.post("/api/challenges/detective", json=gaps_only).status_code == 400
+    assert client.post("/api/challenges/detective", json={"user_id": uid}).status_code == 400
     ok(client.post(f"/api/sessions/{code}/finish", json={"user_id": owner}))
     gap = ok(client.post("/api/challenges/detective", json={"user_id": uid}))
     assert gap["topic"] == "Heat pumps"
     head = {"x-whisper-client": "agent"}
-    assert client.post(f"/api/challenges/{gap['id']}/answer", json={"user_id": uid, "answer": "xyz"},
+    assert client.post(f"/api/challenges/{gap['id']}/answer", json={"user_id": uid, "answer": "x"},
                        headers=head).status_code == 403
     failed = ok(client.post(f"/api/challenges/{gap['id']}/answer", json={"user_id": uid, "answer": "hmm"}))
     assert not failed["explained_correctly"] and failed["xp_awarded"] == []
@@ -230,6 +230,76 @@ def test_text_rules():
     long = " ".join(["word"] * 40)
     assert interview_rules.score("q", ["a"], "f", long)["clarity"] < 5
     assert interview_rules.score("q", ["a"], "f", "um um uh like")["clarity"] < 4
+
+
+def test_interview_flow(client, make_user):
+    uid, other = make_user("Int"), make_user("Else")
+    iv = ok(client.post("/api/interviews", json={"user_id": uid}))
+    assert iv["topic"] == interview.NO_TOPIC and iv["turns"][0]["question"] == BANK["technical"][0]["q"]
+    url = f"/api/interviews/{iv['id']}"
+    assert client.post(f"{url}/answer", data={"user_id": other, "text": "x"}).status_code == 404
+    reply = ok(client.post(f"{url}/answer", data={"user_id": uid, "confidence": 90, "text": "It moves heat from "
+                           "cold air because the compressor does work, therefore electricity moves more heat."}))
+    assert reply["feedback"]["strengths"] and reply["calibration"] is not None
+    assert reply["next_question"] == BANK["technical"][0]["follow"]
+    ok(client.post(f"{url}/answer", data={"user_id": uid, "text": "short"}))
+    assert ok(client.patch(url, json={"user_id": uid, "pressure": True}))["pressure"]
+    done = ok(client.post(f"{url}/end", json={"user_id": uid}))
+    assert done["summary"]["questions_answered"] == 2 and done["xp_awarded"][0]["kind"] == "mock_interview"
+    assert client.post(f"{url}/answer", data={"user_id": uid, "text": "x"}).status_code == 409
+    assert ok(client.post(f"{url}/end", json={"user_id": uid}))["xp_awarded"] == []
+    empty = ok(client.post("/api/interviews", json={"user_id": uid, "mode": "behavioural", "topic": "Teams"}))
+    assert ok(client.post(f"/api/interviews/{empty['id']}/end", json={"user_id": uid}))["summary"]["average_score"] is None
+    for mode_text in ("no", "It moves heat from cold air because the compressor does the work, therefore it helps. " * 2):
+        again = ok(client.post("/api/interviews", json={"user_id": uid, "mode": "graduate"}))
+        ok(client.post(f"/api/interviews/{again['id']}/answer", data={"user_id": uid, "text": mode_text}))
+        end = ok(client.post(f"/api/interviews/{again['id']}/end", json={"user_id": uid}))
+    assert "average_score" in end["summary"]
+
+
+def test_interview_improvement(client, make_user, monkeypatch):
+    uid = make_user("Better")
+    for mark, expected in ((2, ["mock_interview"]), (5, ["mock_interview", "improvement"])):
+        ai(monkeypatch, interview, replies={
+            schemas.InterviewQuestion: {"question": "Why?", "focus": "f"},
+            schemas.InterviewFeedback: {"clarity": mark, "relevance": mark, "reasoning": 9, "technical_accuracy": 0,
+                                        "strengths": [], "improvements": [], "targeted_exercise": "e",
+                                        "follow_up_question": "f"}})
+        iv = ok(client.post("/api/interviews", json={"user_id": uid, "topic": "T", "pressure": True}))
+        reply = ok(client.post(f"/api/interviews/{iv['id']}/answer", data={"user_id": uid, "text": "x"}))
+        assert reply["feedback"]["reasoning"] == 5 and reply["feedback"]["technical_accuracy"] == 1
+        end = ok(client.post(f"/api/interviews/{iv['id']}/end", json={"user_id": uid}))
+        assert [x["kind"] for x in end["xp_awarded"]] == expected
+
+
+def test_offline_gap_interview(client, make_user):
+    owner, uid = make_user("Lee", "educator"), make_user("Gap")
+    code = chain(client, owner, offline=True)
+    ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": WRONG}))
+    ok(client.post(f"/api/sessions/{code}/finish", json={"user_id": owner}))
+    iv = ok(client.post("/api/interviews", json={"user_id": uid}))
+    assert iv["target_gap"] and iv["turns"][0]["question"].startswith("Explain")
+    ok(client.post(f"/api/interviews/{iv['id']}/answer", data={"user_id": uid, "text": "It moves heat"}))
+    assert client.post(f"/api/interviews/{iv['id']}/end", json={"user_id": uid},
+                       headers={"x-whisper-client": "agent"}).status_code == 403
+    questions = [t["question"] for t in ok(client.patch(f"/api/interviews/{iv['id']}",
+                                                         json={"user_id": uid, "pressure": False}))["turns"]]
+    for _ in range(12):
+        questions.append(ok(client.post(f"/api/interviews/{iv['id']}/answer",
+                                        data={"user_id": uid, "text": "Because heat"}))["next_question"])
+    assert len(set(questions[:6])) == 6
+
+
+def test_question_bank_runs_out(run):
+    class Turn:
+        def __init__(self, question):
+            self.question, self.answer, self.feedback = question, "a", None
+
+    class Interview:
+        mode, topic, target_gap, pressure = "technical", interview.NO_TOPIC, None, False
+        turns = [Turn(q["q"]) for q in BANK["technical"]]
+
+    assert run(interview.next_question, Interview()) not in [q["q"] for q in BANK["technical"]]
 
 
 def test_tutor_pack(run, monkeypatch, setting, web):

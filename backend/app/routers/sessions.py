@@ -160,9 +160,18 @@ async def push(session: ChainSession) -> None:
                                                           "turn_count": len(session.turns)})
 
 
+def passes_on(turn: Turn) -> bool:
+    """A turn is passed on unless it gets something wrong or carries none of the key points.
+
+    Partial and omitted points are normal losses in the game (and a good paraphrase is often graded
+    partial), so only a distorted point, or a turn with nothing left, is held back."""
+    statuses = [c.status for c in turn.changes]
+    return "distorted" not in statuses and (not statuses or any(s != "omitted" for s in statuses))
+
+
 def passed_on(session: ChainSession) -> Turn | None:
-    """The turn the next person hears: the most recent one that kept every key point, or None for the lecturer."""
-    return next((t for t in reversed(session.turns) if all(c.status == "retained" for c in t.changes)), None)
+    """The turn the next person hears: the most recent one that passes on, or None for the lecturer."""
+    return next((t for t in reversed(session.turns) if passes_on(t)), None)
 
 
 def heard_text(session: ChainSession) -> str:
@@ -205,10 +214,9 @@ async def add_turn(db: AsyncSession, session: ChainSession, *, text: str, displa
     session.turns.append(turn)
     if len(session.turns) >= session.max_turns:
         session.status = "repair"
-    async with xp.guard(user_id):
-        if user_id and not is_ai and any(r.status != "omitted" for r in results):
-            await xp.award(db, user_id, "chain_participation", session.id, ref_id=turn.id)
-        await db.commit()
+    if user_id and not is_ai and any(r.status != "omitted" for r in results):
+        await xp.award(db, user_id, "chain_participation", session.id, ref_id=turn.id)
+    await db.commit()
     await push(session)
     return turn
 
@@ -284,10 +292,10 @@ async def approve_key_points(code: str, body: ApproveKeyPoints, db: AsyncSession
             raise HTTPException(422, "Add at least one key point")
         session.key_points.extend(KeyPoint(id=new_id(), idx=i, text=t, wrong=w or None, approved=True)
                                   for i, (t, w) in enumerate(parsed))
-        session.status = "active"
-        # Commit first: the opener may call a model, and the data log (its own connection) can't be
-        # written while this transaction holds SQLite's write lock.
+        # Commit before the opening AI turn: its model calls take seconds, and an open write on SQLite
+        # blocks every other writer (sign-ups, the data log) until "database is locked".
         await db.commit()
+        session.status = "active"
         await open_with_jargon(db, session)
     return session_view(session, body.user_id)
 
@@ -344,8 +352,7 @@ async def handoff(code: str, user_id: str | None = None, db: AsyncSession = Depe
                 "transcript": knowledge_dna.english(last), "lang": last.lang if untranslated else "en",
                 "translated_from": last.lang if translated else None}
     return {"turn_index": len(session.turns), "from": "Lecturer", "is_ai": False,
-            "audio_url": storage.media_url(session.reference_audio), "transcript": session.reference_text,
-            "lang": "en", "translated_from": None}
+            "audio_url": storage.media_url(session.reference_audio), "transcript": session.reference_text}
 
 
 @router.post("/{code}/turns")
@@ -478,8 +485,7 @@ async def finish_chain(code: str, body: UserRef, db: AsyncSession = Depends(get_
     async with hub.lock(code.upper()):
         session = await load(db, code)
         require_owner(session, body.user_id)
-        # The automatic AI opener alone is not a chain anyone can learn from.
-        if not session.turns or (len(session.turns) == 1 and session.turns[0].is_ai):
+        if not session.turns:
             raise HTTPException(409, "No turns yet")
         if session.status == "active":
             session.status = "repair"
@@ -591,18 +597,17 @@ async def submit_repair(code: str, user_id: str = Form(...),
         session.repairs.append(attempt)
 
         awarded = []
-        members = sorted({t.user_id for t in session.turns if t.user_id} | {user.id}) if success else []
-        async with xp.guard(*members):
-            if success:
-                await xp.reserve(db, members)
-                awarded += await xp.award(db, user.id, "knowledge_repair", session.id, ref_id=session.id)
-                if kind == "group_repair" and session.status != "complete":
-                    session.status = "complete"
-                    people = {t.user_id or t.display_name for t in session.turns if not t.is_ai} | {user.id}
-                    if len(people) > 1:
-                        for uid in members:
-                            awarded += await xp.award(db, uid, "group_challenge", session.id, ref_id=session.id)
-            await db.commit()
+        if success:
+            members = sorted({t.user_id for t in session.turns if t.user_id} | {user.id})
+            await xp.reserve(db, members)
+            awarded += await xp.award(db, user.id, "knowledge_repair", session.id, ref_id=session.id)
+            if kind == "group_repair" and session.status != "complete":
+                session.status = "complete"
+                people = {t.user_id or t.display_name for t in session.turns if not t.is_ai} | {user.id}
+                if len(people) > 1:
+                    for uid in members:
+                        awarded += await xp.award(db, uid, "group_challenge", session.id, ref_id=session.id)
+        await db.commit()
         await push(session)
     return {"id": attempt.id, "kind": kind, "score": score, "success": success, "summary": summary,
             "recovered": sum(r.status == "retained" for r in results), "final_recording_kept": final_kept,
@@ -761,7 +766,7 @@ async def report(code: str, user_id: str | None = None, db: AsyncSession = Depen
 @router.delete("/{code}")
 async def delete_session(code: str, user_id: str | None = Query(None), db: AsyncSession = Depends(get_db)) -> dict:
     user_id = await actor(db, user_id)
-    async with hub.lock(f"replay:{code.upper()}"), hub.lock(code.upper()):
+    async with hub.lock(code.upper()):
         session = await load(db, code)
         require_owner(session, user_id)
         await db.execute(sql_delete(EgressLog).where(EgressLog.scope == session.id))

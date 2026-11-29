@@ -114,7 +114,7 @@ with TestClient(app) as c:
     assert seen["wrong"] == ["creates heat"] and "|" not in seen["text"]
     ok(c.post(f"/api/sessions/{s}/turns", data={"user_id": ben, "text": "A heat pump creates heat."}))
     d = ok(c.get(f"/api/sessions/{s}/dna", params={"user_id": amy}))
-    assert d["key_points"][0]["cells"][2]["status"] == "distorted"  # cell 0 is the AI opener
+    assert d["key_points"][0]["cells"][1]["status"] == "distorted"
     repair = ok(c.post(f"/api/sessions/{s}/repairs", data={
         "user_id": amy, "kind": "reverse_whisper", "text": "A heat pump moves existing heat."}))
     assert repair["recovered"] == 1 and repair["final_recording_kept"] == 0
@@ -135,11 +135,7 @@ with TestClient(app) as c:
                "d2": "A heat pump moves existing heat. The heat delivered can exceed the electrical work put in. "
                      "The coefficient of performance can be above one.",
                "d3": "In a vacuum all objects fall with the same acceleration. Air resistance causes the difference "
-                     "seen in air.",
-               "d4": "Adding a parallel resistor decreases the total resistance because a parallel resistor gives the "
-                     "current another path.",
-               "d5": "Heat flows by itself from a hot object to a cold object. Moving heat from cold to hot needs work.",
-               "d6": "An object keeps a constant velocity when the net force is zero. A net force changes the velocity."}
+                     "seen in air."}
     first_go = ok(c.post("/api/daily/answer", json={"user_id": ben, "text": answers[today["id"]]}))
     assert first_go["correct"] and first_go["xp_awarded"][0]["points"] == 20, first_go
     assert ok(c.post("/api/daily/answer", json={"user_id": ben, "text": answers[today["id"]]}))["xp_awarded"] == []
@@ -149,7 +145,7 @@ with TestClient(app) as c:
     labels = [r["point"] for r in wrong_go["rows"]]
     assert all(l.startswith("Idea ") for l in labels) and len(set(labels)) == len(labels), labels
     assert all("haven't covered" not in l for l in labels)
-    nogap = c.post("/api/challenges/detective", json={"user_id": guide, "source": "gaps"})
+    nogap = c.post("/api/challenges/detective", json={"user_id": guide})
     assert nogap.status_code == 400 and "guide" in nogap.json()["detail"] and "turn" in nogap.json()["detail"], nogap.text
     print("daily challenge, badges: ok")
     weird = ok(c.post("/api/users", json={"name": "<b>Eve</b>\u202e\u200b"}))
@@ -160,7 +156,7 @@ with TestClient(app) as c:
     code(c.post(f"/api/boss/{boss['id']}/answer", json={"user_id": ben, "text": "hello"}), 403)
     ok(c.post(f"/api/boss/{boss['id']}/join", json={"user_id": ben}))
     hit = ok(c.post(f"/api/boss/{boss['id']}/answer", json={"user_id": amy, "text":
-        "The coefficient of performance is a ratio of useful warmth to electricity consumed."}))
+        "The coefficient of performance is the heat delivered divided by the work input."}))
     assert 0 < hit["hp"] < 100, hit
     win = ok(c.post(f"/api/boss/{boss['id']}/answer", json={"user_id": ben, "text":
         "A heat pump moves heat instead of converting work directly into heat. The heat delivered equals the work "

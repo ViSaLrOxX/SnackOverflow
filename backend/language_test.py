@@ -83,10 +83,10 @@ with TestClient(app) as c:
     lecturer, a, b, d = user("L", "educator"), user("A"), user("B"), user("C")
     code = c.post("/api/sessions", json={"owner_id": lecturer, "topic": "Heat", "max_turns": 6}).json()["code"]
     c.post(f"/api/sessions/{code}/reference", data={"user_id": lecturer, "text": "Heat flows from hot objects to cold objects."})
-    c.put(f"/api/sessions/{code}/key-points", json={"user_id": lecturer, "key_points": ["heat"]})  # a turn is only passed on if it keeps every point
+    c.put(f"/api/sessions/{code}/key-points", json={"user_id": lecturer, "key_points": ["Heat flows from hot to cold"]})
     handoffs = []
     for uid, text in [(a, "Müller and Schrödinger worked on heat."), (b, "El calor fluye del objeto caliente al frío."),
-                      (d, "El zxyqw heat blorp nada aqui para todos.")]:
+                      (d, "El zxyqw blorp nada aqui para todos.")]:
         c.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": text})
         handoffs.append(c.get(f"/api/sessions/{code}/handoff", params={"user_id": lecturer}).json())
     check("English turn is passed on as it was", handoffs[0]["translated_from"] is None
@@ -94,7 +94,7 @@ with TestClient(app) as c:
     check("Spanish turn is passed on in English and flagged", handoffs[1]["translated_from"] == "es"
           and handoffs[1]["audio_url"] is None and handoffs[1]["lang"] == "en")
     check("untranslatable turn keeps its wording and the flag", handoffs[2]["translated_from"] == "es"
-          and handoffs[2]["transcript"] == "El zxyqw heat blorp nada aqui para todos.")
+          and handoffs[2]["transcript"] == "El zxyqw blorp nada aqui para todos.")
     check("untranslatable turn reports its own language", handoffs[2]["lang"] == "es")
     check("romanized Hindi and Bengali are detected", guess_language("garmi thandi jagah se garam jagah jaati hai") == "hi"
           and guess_language("gorom jayga theke thanda jayga e jay, ami bhalo kore bujhi") == "bn")

@@ -2,12 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export type RecorderState = "idle" | "recording" | "done" | "unsupported" | "denied";
 
+const TRACE = 40;
+const quiet = () => Array<number>(TRACE).fill(0);
+
 export function useRecorder(maxSeconds = 60) {
   const supported = typeof window !== "undefined" && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined";
   const [state, setState] = useState<RecorderState>(supported ? "idle" : "unsupported");
   const [blob, setBlob] = useState<Blob | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [seconds, setSeconds] = useState(0);
+  const [levels, setLevels] = useState<number[]>(quiet);
+  const meter = useRef<{ ctx: AudioContext; timer: number } | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const timer = useRef<number | null>(null);
   const generation = useRef(0);
@@ -17,8 +22,41 @@ export function useRecorder(maxSeconds = 60) {
     timer.current = null;
   };
 
+  const stopMeter = () => {
+    if (!meter.current) return;
+    window.clearInterval(meter.current.timer);
+    void meter.current.ctx.close().catch(() => undefined);
+    meter.current = null;
+  };
+
+  // A restrained input-level trace. Optional: skipped where Web Audio is missing.
+  const startMeter = (stream: MediaStream) => {
+    const Ctx = typeof window !== "undefined"
+      ? window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      : undefined;
+    if (!Ctx) return;
+    try {
+      const ctx = new Ctx();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const buf = new Uint8Array(analyser.fftSize);
+      const timer = window.setInterval(() => {
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += ((v - 128) / 128) ** 2;
+        const rms = Math.min(1, Math.sqrt(sum / buf.length) * 3);
+        setLevels((l) => [...l.slice(1), rms]);
+      }, 90);
+      meter.current = { ctx, timer };
+    } catch {
+      meter.current = null;
+    }
+  };
+
   const stop = useCallback(() => {
     clearTimer();
+    stopMeter();
     if (recorder.current?.state === "recording") recorder.current.stop();
   }, []);
 
@@ -52,6 +90,8 @@ export function useRecorder(maxSeconds = 60) {
     };
     recorder.current = rec;
     rec.start();
+    setLevels(quiet());
+    startMeter(stream);
     setSeconds(0);
     setState("recording");
     const began = Date.now();
@@ -71,14 +111,16 @@ export function useRecorder(maxSeconds = 60) {
       return null;
     });
     setSeconds(0);
+    setLevels(quiet());
     setState(supported ? "idle" : "unsupported");
   }, [stop, supported]);
 
   useEffect(() => () => {
     generation.current++;
     clearTimer();
+    stopMeter();
     if (recorder.current?.state === "recording") recorder.current.stop();
   }, []);
 
-  return { state, blob, url, seconds, start, stop, reset, maxSeconds };
+  return { state, blob, url, seconds, levels, start, stop, reset, maxSeconds };
 }

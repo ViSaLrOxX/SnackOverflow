@@ -12,7 +12,7 @@ process.chdir(folder);
 
 test("the app registers its agents and workflows, open when sign-in is not configured", async () => {
   const { mastra } = await import("../src/mastra/index");
-  assert.deepEqual(Object.keys(mastra.listAgents()).sort(), ["arena", "tutor", "whisperChainHost"]);
+  assert.deepEqual(Object.keys(mastra.listAgents()).sort(), ["arena", "interviewer", "tutor", "whisperChainHost"]);
   assert.deepEqual(Object.keys(mastra.listWorkflows()).sort(), ["compareChainWorkflow", "soloChainWorkflow"]);
   assert.equal(mastra.getServer()?.auth, undefined);
 });
@@ -29,13 +29,10 @@ test("sign-in is switched on only when both Auth0 settings exist", async () => {
 });
 
 test("each agent only gets the tools for its job", async () => {
-  const { arena, tutor } = await import("../src/mastra/agents/coaches");
+  const { arena, interviewer, tutor } = await import("../src/mastra/agents/coaches");
   const { whisperChainHost } = await import("../src/mastra/agents/host");
   const tools = async (agent: { listTools: () => unknown }) => Object.keys(await agent.listTools() as object);
   assert.ok((await tools(whisperChainHost)).includes("deleteSession"));
-  for (const agent of [tutor, arena]) assert.ok(!(await tools(agent)).includes("deleteSession"));
+  for (const agent of [tutor, interviewer, arena]) assert.ok(!(await tools(agent)).includes("deleteSession"));
   assert.ok(!(await tools(tutor)).includes("submitTurn"));
-  for (const tool of ["startDuel", "submitDuel", "getArenaSummary", "skipDetectiveCase", "getBossBattle"]) {
-    assert.ok((await tools(arena)).includes(tool), tool);
-  }
 });

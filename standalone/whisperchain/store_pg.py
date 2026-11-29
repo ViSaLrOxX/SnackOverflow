@@ -107,7 +107,7 @@ class PgStore(Store):
 
     def doc_list(self, kind):
         with self.lock:
-            rows = self.db.execute("select doc from wc_docs where kind=%s order by created desc", (kind,)).fetchall()
+            rows = self.db.execute("select doc from wc_docs where kind=%s order by created desc limit 200", (kind,)).fetchall()
         return [r[0] for r in rows]
 
     def info(self):

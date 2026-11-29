@@ -1,12 +1,13 @@
 import pytest
 
+from app import facilitator
 from app.ai import schemas
 from app.db import ChainSession, GameDoc
 from app.routers import sessions
-from app.services import knowledge_dna
+from app.services import knowledge_dna, storage
 
 from .conftest import ok
-from .test_games import AGAIN, HEAT, RIGHT, WRONG, ai, chain
+from .test_games import HEAT, RIGHT, WRONG, ai, chain
 
 AGENT = {"x-whisper-client": "agent"}
 
@@ -125,7 +126,7 @@ def test_named_seats(client, make_user, db):
     assert client.delete(f"{base}/seats/-1", params={"user_id": a}).status_code == 404
     assert client.delete(f"{base}/seats/9", params={"user_id": a}).status_code == 404
     assert client.delete(f"{base}/seats/4", params={"user_id": a}).status_code == 403
-    assert ok(turn(client, code, owner, AGAIN))["user_id"] is None
+    assert ok(turn(client, code, owner, RIGHT))["user_id"] is None
     assert ok(turn(client, code, owner, RIGHT))["user_id"] == owner
     view = ok(client.delete(f"{base}/seats/4", params={"user_id": b}))
     assert view["seats"][4] is None

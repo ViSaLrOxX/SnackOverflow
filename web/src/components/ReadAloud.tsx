@@ -23,7 +23,7 @@ export function ReadAloud({ text, lang, label = "Read aloud" }: { text: string; 
   };
   return (
     <button type="button" className="link small" onClick={toggle}>
-      {speaking ? "■ Stop" : label}
+      {speaking ? "Stop reading" : label}
     </button>
   );
 }

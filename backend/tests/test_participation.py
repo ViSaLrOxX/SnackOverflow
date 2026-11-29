@@ -16,8 +16,6 @@ from .test_games import HEAT, RIGHT
 AGENT = {"x-whisper-client": "agent"}
 OUTSIDE = "Only the lecturer and the people in this chain can do this"
 
-AGAIN = "Using electricity, the pump moves heat around."
-
 
 def open_room(client, owner, **extra):
     code = ok(client.post("/api/sessions", json={"owner_id": owner, "topic": "Heat", "max_turns": 4, **extra}))["code"]
@@ -120,7 +118,7 @@ def test_only_the_owner_speaks_in_a_solo_room(client, make_user):
     refused = say(client, base, outsider)
     assert refused.status_code == 403 and "solo study room" in refused.json()["detail"]
     ok(say(client, base, owner))
-    ok(say(client, base, owner, AGAIN))
+    ok(say(client, base, owner))
 
 
 def test_one_person_alone_earns_no_group_reward(client, make_user, db):
@@ -140,7 +138,7 @@ def test_a_shared_screen_still_counts_as_a_group(client, make_user, db):
     for name in ("Ana", "Bo"):
         ok(client.post(f"{base}/seats", json={"user_id": owner, "name": name}))
     ok(say(client, base, owner))
-    ok(say(client, base, owner, AGAIN))
+    ok(say(client, base, owner))
     ok(client.post(f"{base}/repairs", data={"user_id": owner, "text": RIGHT}))
     assert "group_challenge" in earned(db, owner)
 
@@ -149,7 +147,7 @@ def test_agents_never_see_offline_rooms_in_lists(client, make_user):
     owner, speaker = make_user("Lee", "educator"), make_user("Ann")
     code, base = open_room(client, owner, offline=True, visibility="public")
     ok(say(client, base, speaker))
-    ok(say(client, base, make_user("Bo"), AGAIN))
+    ok(say(client, base, make_user("Bo")))
     listed = lambda **kw: [s["code"] for s in ok(client.get("/api/sessions", **kw))]
     ranked = lambda **kw: [s["session_code"] for s in ok(client.get("/api/leaderboard?scope=group&days=1", **kw))]
     assert code in listed() and code not in listed(headers=AGENT)
@@ -174,7 +172,7 @@ def test_finishing_waits_for_the_turn_being_marked(client, make_user, together, 
     ok(say(client, base, speaker))
     slowed(monkeypatch, knowledge_dna, "analyse_text")
     turn, finish = together(
-        (0, "POST", f"{base}/turns", {"data": {"user_id": late, "text": AGAIN}}),
+        (0, "POST", f"{base}/turns", {"data": {"user_id": late, "text": RIGHT}}),
         (0.05, "POST", f"{base}/finish", {"json": {"user_id": owner}}))
     assert turn.status_code == 200 and finish.status_code == 200
     assert len(finish.json()["turns"]) == 3
@@ -184,7 +182,7 @@ def test_repairs_arriving_together_complete_the_room_once(client, make_user, tog
     owner, speaker, second = make_user("Lee", "educator"), make_user("Ann"), make_user("Bo")
     code, base = open_room(client, owner)
     ok(say(client, base, speaker))
-    ok(say(client, base, second, AGAIN))
+    ok(say(client, base, second))
     ok(client.post(f"{base}/finish", json={"user_id": owner}))
     slowed(monkeypatch, knowledge_dna, "analyse_text", 0.05)
     request = (0, "POST", f"{base}/repairs", {"data": {"user_id": speaker, "text": RIGHT}})
@@ -192,6 +190,18 @@ def test_repairs_arriving_together_complete_the_room_once(client, make_user, tog
     assert [r.status_code for r in replies] == [200] * 5
     assert sum(bool(r.json()["xp_awarded"]) for r in replies) == 1
     assert earned(db, speaker) == ["chain_participation", "group_challenge", "knowledge_repair"]
+
+
+def test_interview_answers_arriving_together_stay_in_order(client, make_user, together, db):
+    uid = make_user("Iv")
+    iv = ok(client.post("/api/interviews", json={"user_id": uid, "topic": "Heat"}))["id"]
+    answer = (0, "POST", f"/api/interviews/{iv}/answer", {"data": {"user_id": uid, "text": RIGHT}})
+    assert [r.status_code for r in together(*[answer] * 4)] == [200] * 4
+    end = (0, "POST", f"/api/interviews/{iv}/end", {"json": {"user_id": uid}})
+    ended = together(*[end] * 4)
+    assert [r.status_code for r in ended] == [200] * 4
+    assert [t["index"] for t in ended[-1].json()["turns"]] == [0, 1, 2, 3]
+    assert earned(db, uid).count("mock_interview") == 1
 
 
 def test_a_detective_case_is_answered_once(client, make_user, together, monkeypatch, db):
@@ -232,7 +242,9 @@ def test_a_blank_user_id_means_the_signed_in_user(client, setting, monkeypatch, 
     made = ok(client.post("/api/sessions", json={"owner_id": "", "topic": "Mine"}, headers=headers))
     assert made["owner_id"] == me and made["is_owner"] and made["is_member"]
     case = ok(client.post("/api/challenges/detective", json={"user_id": "", "fact": "Heat moves"}, headers=headers))
-    ok(client.post(f"/api/challenges/{case['id']}/answer", json={"user_id": "", "answer": "No, that is wrong"}, headers=headers))
+    ok(client.post(f"/api/challenges/{case['id']}/answer", json={"user_id": "", "answer": "No"}, headers=headers))
+    iv = ok(client.post("/api/interviews", json={"user_id": "", "topic": "Heat"}, headers=headers))
+    ok(client.post(f"/api/interviews/{iv['id']}/end", json={"user_id": me}, headers=headers))
 
 
 def test_no_chain_session_is_left_without_an_owner(db):

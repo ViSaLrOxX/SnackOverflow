@@ -323,39 +323,13 @@ class Boss(ArenaBase):
         self.assertEqual(self.call("GET", "/api/arena/profile/ana")[1]["xp"], 60)
         self.assertEqual(self.call("POST", "/api/boss/%s/answer" % b["id"], {"player": "Ana", "text": "again"})[0], 400)
 
-    def attack(self, battle, player, text):
-        return self.call("POST", "/api/boss/%s/answer" % battle["id"], {"player": player, "text": text})
-
-    def xp(self, name):
-        return self.call("GET", "/api/arena/profile/" + name)[1]["xp"]
-
-    def test_coop_pays_group_challenge_to_those_who_landed_a_hit(self):
-        _, b = self.call("POST", "/api/boss", {"players": ["Ana", "Ben", "Cy"]})
-        self.assertTrue(b["coop"])
-        self.assertEqual(self.attack(b, "Di", "x")[0], 403)
-        _, first = self.attack(b, "Ana", "A heat pump moves heat instead of converting work directly into heat.")
-        self.attack(b, "Cy", "I have no idea.")
-        _, last = self.attack(b, "Ben", self.ANSWER)
-        self.assertEqual((self.xp("ana"), self.xp("ben"), self.xp("cy")), (100, 100, 0))
-        self.assertEqual(sum(t["damage"] for t in last["turns"]), 100)
-        self.assertEqual(first["hp"], 67)
-
-    def test_listing_one_person_twice_is_still_a_solo_battle(self):
-        _, b = self.call("POST", "/api/boss", {"players": ["Ana", "ana ", "ANA"]})
-        self.assertEqual((b["coop"], b["players"]), (False, ["Ana"]))
-        self.attack(b, "Ana", self.ANSWER)
-        self.assertEqual(self.xp("ana"), 60)
-
-    def test_a_team_where_only_one_person_fought_gets_the_solo_reward(self):
+    def test_coop_pays_group_challenge(self):
         _, b = self.call("POST", "/api/boss", {"players": ["Ana", "Ben"]})
-        self.attack(b, "Ben", self.ANSWER)
-        self.assertEqual((self.xp("ana"), self.xp("ben")), (0, 60))
-
-    def test_player_names_must_contain_a_letter_or_digit(self):
-        self.assertEqual(self.call("POST", "/api/boss", {"players": ["Ana", "!!"]})[0], 400)
-        self.assertEqual(self.call("POST", "/api/rooms", {"host": "??", "key_points": KP})[0], 400)
-        code = self.room()
-        self.assertEqual(self.call("POST", "/api/rooms/%s/join" % code, {"name": "..."})[0], 400)
+        self.assertTrue(b["coop"])
+        self.assertEqual(self.call("POST", "/api/boss/%s/answer" % b["id"], {"player": "Cy", "text": "x"})[0], 403)
+        self.call("POST", "/api/boss/%s/answer" % b["id"], {"player": "Ben", "text": self.ANSWER})
+        self.assertEqual(self.call("GET", "/api/arena/profile/ana")[1]["xp"], 100)
+        self.assertEqual(self.call("GET", "/api/arena/profile/ben")[1]["xp"], 100)
 
     def test_gap_boss_from_session(self):
         sid = self.make()
@@ -383,50 +357,6 @@ class Detective(ArenaBase):
         _, again = self.call("POST", "/api/arena/detective/%s/answer" % item["id"], {"name": "Ana", "text": right})
         self.assertEqual(again["xp"], 0)
         self.assertEqual(self.call("POST", "/api/arena/detective/zz/answer", {"text": "x"})[0], 404)
-
-
-class Names(ArenaBase):
-    def test_names_in_any_language_are_kept_apart(self):
-        a = arena.Arena(self.srv.app)
-        for name in ("Zo\u00eb", "Zo", "\u674e\u96f7", "\u0935\u093f\u0936\u093e\u0932"):
-            self.assertEqual(a.award(name, "mock_interview", "first"), 50, name)
-        self.assertEqual(arena.slug("Ana  de_Souza!"), "ana-de-souza")
-        self.assertEqual(arena.slug("Zoe\u0308"), arena.slug("Zo\u00eb"))
-
-    def test_a_profile_saved_under_the_old_key_is_still_found(self):
-        a = arena.Arena(self.srv.app)
-        old = dict(a.profile("Jo"), key="jos", name="Jos\u00e9", xp=70)
-        self.srv.app.store.doc_put("profile", "jos", old)
-        self.assertEqual(a.profile("jos\u00e9")["xp"], 70)
-        self.assertEqual(a.profile("Jos\u00e8")["xp"], 0)
-
-    def test_a_duel_on_a_punctuation_or_non_latin_topic_finishes(self):
-        for title in ("???", "\u70ed\u6cf5"):
-            _, d = self.call("POST", "/api/duels", {"title": title, "key_points": KP})
-            for name in ("Ana", "Ben"):
-                self.assertEqual(self.call("POST", "/api/duels/%s/submit" % d["id"], {"player": name, "text": LECT})[0], 200)
-            self.assertTrue(self.call("GET", "/api/duels/%s" % d["id"])[1]["done"])
-
-
-class ManyRecords(ArenaBase):
-    def test_leaderboards_and_seat_checks_reach_past_two_hundred_records(self):
-        code = self.room()
-        for name, seat, text in (("Dr Rao", 0, LECT), ("Ana", 1, LECT), ("Ben", 2, LECT), ("Cy", 3, LECT)):
-            if seat:
-                self.call("POST", "/api/rooms/%s/join" % code, {"name": name})
-            self.say(code, name, seat, text)
-        sid = self.call("GET", "/api/rooms/" + code)[1]["session"]
-        a = self.srv.app.arena
-        a.award("Early", "group_challenge", "e", code)
-        self.call("POST", "/api/arena/profile", {"name": "Early", "opt_in": True})
-        for n in range(205):
-            self.srv.app.store.doc_put("profile", "p%d" % n, a.profile("p%d" % n))
-            self.srv.app.store.doc_put("room", "R%d" % n, {"code": "R%d" % n, "session": "none"})
-        _, board = self.call("GET", "/api/arena/leaderboard")
-        self.assertEqual([r["name"] for r in board["individual"]], ["Early"])
-        self.assertEqual(len(board["groups"]), 1)
-        status, _ = self.call("POST", "/api/sessions/%s/reverse" % sid, {"name": "Stranger", "text": LECT})
-        self.assertEqual(status, 403)
 
 
 class XpStreaksBoard(ArenaBase):

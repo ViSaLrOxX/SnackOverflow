@@ -23,10 +23,8 @@ function storedThread(key: string): string {
 const TOOL_LABELS: Record<string, string> = {
   registerUser: "checking who you are", getSession: "reading the session", getHandoff: "fetching your handoff",
   submitTurn: "submitting your turn", getKnowledgeDNA: "building the Knowledge DNA", getTutorPack: "preparing tutor notes",
-  newDetectiveCase: "opening a case", answerDetectiveCase: "checking your answer", getLeaderboard: "reading leaderboards",
-  getProfile: "reading your profile", getArenaSummary: "checking your Arena progress", getDailyChallenge: "fetching today's challenge",
-  answerDailyChallenge: "checking your answer", startBossBattle: "summoning the boss", attackBoss: "landing your attack",
-  startDuel: "setting up the duel", submitDuel: "sending your explanation",
+  startInterview: "starting the interview", answerInterview: "scoring your answer", newDetectiveCase: "opening a case",
+  answerDetectiveCase: "checking your answer", getLeaderboard: "reading leaderboards", getProfile: "reading your profile",
 };
 
 export function AgentChat({ agent, scope = "main", context, compact = false }: {

@@ -1,11 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 import { useIdentity } from "../auth";
-import { HeroArt } from "../components/Academic";
 import { UploadScan } from "../components/UploadScan";
 import { Card, ErrorNote, Spinner, statusLabel, useAction } from "../components/ui";
 import { recentSessions, useHealth } from "../hooks/useHealth";
-import { go } from "../hooks/useRoute";
+import { caseHash, go } from "../hooks/useRoute";
 import type { Dashboard, Profile, PublicSession } from "../types";
 
 export function HomePage() {
@@ -62,23 +61,19 @@ function EducatorHome() {
 
   return (
     <div className="home educator-home">
-      <section className="hero">
-        <div className="hero-body">
-          <div>
-            <p className="eyebrow">Lecturer dashboard</p>
-            <h1>Good to see you, {me.name}.</h1>
-            <p className="lede">Set up a chain for your class, see where ideas change, and follow up on the ones that keep going wrong.</p>
-            {data && (
-              <div className="stats">
-                <div><strong>{data.sessions}</strong><span>finished chains</span></div>
-                <div><strong>{data.hardest_turn ?? "–"}</strong><span>usual drift turn</span></div>
-                <div><strong>{drifting}</strong><span>ideas drifting</span></div>
-              </div>
-            )}
-          </div>
-          <HeroArt size={120} />
+      <header className="page-top">
+        <div>
+          <p className="eyebrow">Teaching desk · {me.name}</p>
+          <h1>Your chains</h1>
         </div>
-      </section>
+        {data && (
+          <p className="quiet-line">
+            <span><b>{data.sessions}</b> finished chains</span>
+            <span>usual drift turn <b>{data.hardest_turn ?? "–"}</b></span>
+            <span><b>{drifting}</b> ideas drifting</span>
+          </p>
+        )}
+      </header>
 
       <div className="grid-2">
         <CreateSession />
@@ -99,6 +94,8 @@ function StudentHome() {
   const { user } = useIdentity();
   const me = user!;
   const [profile, setProfile] = useState<Profile | null>(null);
+  const tutor = useAction();
+  const [startingTutor, setStartingTutor] = useState<number | null>(null);
 
   useEffect(() => {
     api.profile(me.id).then(setProfile).catch(() => undefined);
@@ -106,23 +103,19 @@ function StudentHome() {
 
   return (
     <div className="home student-home">
-      <section className="hero">
-        <div className="hero-body">
-          <div>
-            <p className="eyebrow">Student dashboard</p>
-            <h1>Welcome back, {me.name.split(" ")[0]}.</h1>
-            <p className="lede">Pass an idea along a chain of students, see exactly where it changed, and fix it together.</p>
-            {profile && (
-              <div className="stats">
-                <div><strong>{profile.xp}</strong><span>XP</span></div>
-                <div><strong>{profile.streak_days}</strong><span>day streak</span></div>
-                <div><strong>{profile.gaps.length}</strong><span>topics to revisit</span></div>
-              </div>
-            )}
-          </div>
-          <HeroArt size={120} />
+      <header className="page-top">
+        <div>
+          <p className="eyebrow">{me.name.split(" ")[0]}'s trail log</p>
+          <h1>Join a chain, or keep practising</h1>
         </div>
-      </section>
+        {profile && (
+          <p className="quiet-line">
+            <span><b>{profile.xp}</b> XP</span>
+            <span><b>{profile.streak_days}</b>-day streak</span>
+            <span><b>{profile.gaps.length}</b> topics to revisit</span>
+          </p>
+        )}
+      </header>
 
       <div className="grid-2">
         <JoinSession />
@@ -143,13 +136,27 @@ function StudentHome() {
                 <span className={`tag s-${g.status}`}>{g.status}</span> <strong>{g.key_point}</strong>
                 <span className="muted small"> · {g.topic}</span>
                 {g.note && <div className="muted small">{g.note}</div>}
+                <div className="row wrap">
+                  <a className="btn small" href={caseHash({ topic: g.topic, fact: g.key_point, offline: g.offline })}>
+                    Solve a detective case on it
+                  </a>
+                  <button type="button" className="btn ghost small" disabled={tutor.busy}
+                    onClick={() => {
+                      setStartingTutor(i);
+                      void tutor.run(async () => {
+                        const item = await api.newPractice({
+                          user_id: me.id, mode: "tutor", topic: g.topic, fact: g.key_point, offline: g.offline,
+                        });
+                        go(`#/tutor/${item.id}`);
+                      });
+                    }}>
+                    {tutor.busy && startingTutor === i ? <Spinner label="Asking the tutor" /> : "Work through it with the tutor"}
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
-          <div className="row wrap">
-            <a className="btn" href="#/arena">Solve a detective case on it</a>
-            <a className="btn ghost" href="#/tutor">Work through it with the tutor</a>
-          </div>
+          <ErrorNote error={tutor.error} />
         </Card>
       )}
 
@@ -194,7 +201,7 @@ function CreateSession() {
           <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. How a heat pump works" required maxLength={120} />
         </label>
         <label>
-          Module (optional, saved with the chain)
+          Module (optional, groups results on your dashboard)
           <input value={course} onChange={(e) => setCourse(e.target.value)} placeholder="e.g. Thermodynamics" maxLength={80} />
         </label>
         <div className="row wrap">
@@ -222,7 +229,7 @@ function CreateSession() {
           <input type="checkbox" checked={offline} onChange={(e) => setOffline(e.target.checked)} />
           Offline room: no cloud AI, voice or search services for anything in this chain
         </label>
-        <p className="muted small">You'll be the lecturer for this session: you record the explanation and mark its key points.</p>
+        <p className="muted small">You'll be the lecturer for this session: you write the explanation and mark its key points.</p>
         <button className="btn primary" disabled={busy || !topic.trim()}>{busy ? "Creating…" : "Create the chain"}</button>
         <ErrorNote error={error} />
       </form>
@@ -292,25 +299,46 @@ function useDashboard() {
   return { data, error };
 }
 
+const MIN_CHAINS = 3;
+
 function ClassDashboard({ data, error }: ReturnType<typeof useDashboard>) {
+  const sorted = data ? [...data.points].sort((a, b) => b.rate - a.rate) : [];
+  const worst = sorted[0];
   return (
     <Card title="Class dashboard" aside={data && <span className="muted small">{data.sessions} finished chain(s)</span>}>
       {!data ? (error ? <ErrorNote error={error} /> : <Spinner />) : data.sessions === 0 ? (
         <p className="muted">Finish a chain you're guiding and its drift shows up here.</p>
       ) : (
         <>
+          {data.sessions < MIN_CHAINS && (
+            <p className="note">
+              <span className="sample-flag">Early signal</span>{" "}
+              Based on {data.sessions} finished chain{data.sessions === 1 ? "" : "s"}. Treat these rates as anecdotal until
+              at least {MIN_CHAINS} chains have run.
+            </p>
+          )}
           {data.hardest_turn && <p>Ideas most often first change at <strong>turn {data.hardest_turn}</strong>.</p>}
+          {worst && worst.rate >= 0.5 && (
+            <p className="advice">
+              Next step: revisit “{worst.text}” with the class{worst.usual_turn ? `, it usually slips by turn ${worst.usual_turn}` : ""}.
+            </p>
+          )}
           <div className="dna dna-scroll">
             <table>
               <thead>
                 <tr><th scope="col">Key point</th><th scope="col">Drifted</th><th scope="col">Rate</th><th scope="col">Usual turn</th><th scope="col">Usual change</th></tr>
               </thead>
               <tbody>
-                {data.points.map((p) => (
+                {sorted.map((p) => (
                   <tr key={p.text}>
                     <th scope="row">{p.text}</th>
                     <td>{p.drifted} / {p.sessions}</td>
-                    <td>{Math.round(p.rate * 100)}%</td>
+                    <td>
+                      <span className="rate">
+                        <span className="concept-track" aria-hidden><span style={{ width: `${Math.round(p.rate * 100)}%` }} /></span>
+                        {Math.round(p.rate * 100)}%
+                      </span>
+                    </td>
                     <td>{p.usual_turn ?? "–"}</td>
                     <td>{p.usual_kind ? <span className={`tag s-${p.usual_kind}`}>{p.usual_kind}</span> : "–"}</td>
                   </tr>
@@ -352,7 +380,7 @@ function TryDemo() {
   const { user } = useIdentity();
   const { busy, error, run } = useAction();
   return (
-    <Card title="Try a finished chain" className="card-quiet">
+    <Card title="Try a finished chain" className="card-quiet" aside={<span className="sample-flag">Example data</span>}>
       <p className="muted small">A sample heat pump chain with synthetic voices, ready to explore. No microphone or keys needed.</p>
       <button className="btn" disabled={busy} onClick={() => run(async () => go(`#/s/${(await api.sample(user!.id)).code}`))}>
         {busy ? "Loading…" : "Load the sample chain"}
@@ -368,8 +396,6 @@ function ServiceStatus() {
   if (health === null) return <ErrorNote error="Can't reach the Whisper Chain backend. Start it with: uvicorn app.main:app --port 8000" />;
   const items: [string, boolean][] = [
     [health.ai_providers.length ? `AI analysis (${health.ai_providers.join(", ")})` : "AI analysis: off-grid mode (offline heuristics, no keys needed)", health.ai_providers.length > 0],
-    ["Speech-to-text", health.speech_to_text],
-    ["Voiced replay", health.voiced_replay],
     ["Voice tutor", health.voice_tutor],
     ["Paraphrase check (Cohere)", health.paraphrase_check],
     ["Image upload check (local model)", health.nsfw_check],

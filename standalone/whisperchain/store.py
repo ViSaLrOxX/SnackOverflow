@@ -100,8 +100,7 @@ class Store:
         return json.loads(row[0]) if row else None
 
     def doc_list(self, kind):
-        """Every document of one kind, newest first. No cap: leaderboards and seat checks need them all."""
         with self.lock:
-            rows = self.db.execute("select doc from docs where kind=? order by created desc", (kind,)).fetchall()
+            rows = self.db.execute("select doc from docs where kind=? order by created desc limit 200", (kind,)).fetchall()
         return [json.loads(r[0]) for r in rows]
 

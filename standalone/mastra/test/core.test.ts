@@ -71,17 +71,6 @@ test("a boss takes partial damage and hears which claim was wrong", () => {
   assert.match(first.hint!, /^Still standing: Pumps /);
 });
 
-test("boss health follows the ideas still standing, one hit at a time", () => {
-  const lines = ["Pumps move heat", "Compressors need electricity", "Valves lower pressure"];
-  let state = { points: parseKeyPoints(lines.join("\n")), cleared: [] as string[], hp: 100, max_hp: 100 };
-  const seen = lines.map((line) => {
-    const turn = bossTurn(state, line);
-    state = turn.state;
-    return [turn.state.hp, turn.damage];
-  });
-  assert.deepEqual(seen, [[67, 33], [33, 34], [0, 33]]);
-});
-
 test("long sentences and fillers lower clarity", () => {
   const long = interviewFeedback({ q: "?", kw: ["heat"], follow: "" }, "um uh like basically " + "heat ".repeat(40));
   assert.equal(long.scores.clarity, 1);

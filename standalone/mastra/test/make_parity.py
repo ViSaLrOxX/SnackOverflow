@@ -62,27 +62,25 @@ def duel_case(points, text):
 
 duel = [duel_case(pts, t) for t in texts] + [duel_case(eight, " ".join(words[:n])) for n in (1, 3, 5)]
 boss = []
-three = ["Pumps move heat", "Compressors need electricity", "Valves lower pressure"]
-battles = [(pts, texts[:3] + [texts[0]]), (analysis.parse_key_points("\n".join(three)), three + [three[0]])]
-for battle_points, hits in battles * 2:
-    hp0 = 100 if len(boss) < 8 else 90
-    d = {"points": battle_points, "cleared": [], "hp": hp0, "max_hp": hp0}
-    for t in hits:
-        hit, wrong, missing = [], [], []
+for hp0 in (100, 90):
+    d = {"points": pts, "cleared": [], "hp": hp0, "max_hp": hp0}
+    for t in texts[:3] + [texts[0]]:
+        per = d["max_hp"] / len(d["points"])
+        hit, wrong, dmg, missing = [], [], 0, []
         before = copy.deepcopy(d)
         for p in d["points"]:
             if p["id"] in d["cleared"]:
                 continue
             j = analysis.judge(p, t)
             if j["status"] == "survived":
-                d["cleared"].append(p["id"]); hit.append(p["text"])
+                d["cleared"].append(p["id"]); hit.append(p["text"]); dmg += per
             else:
                 if j["status"] == "distorted":
                     wrong.append(p["text"])
                 missing.append(p)
-        d["hp"] = ar.boss_health(d["max_hp"], len(d["points"]), len(d["cleared"]))
+        d["hp"] = max(0, round(d["hp"] - dmg)) if len(d["cleared"]) < len(d["points"]) else 0
         hint = "Still standing: " + missing[0]["text"].split(" ")[0] + " ... think about the key idea there." if missing else None
-        boss.append({"before": before, "text": t, "after": {"cleared": list(d["cleared"]), "hp": d["hp"]}, "hit": hit, "wrong": wrong, "hint": hint, "damage": before["hp"] - d["hp"]})
+        boss.append({"before": before, "text": t, "after": {"cleared": d["cleared"], "hp": d["hp"]}, "hit": hit, "wrong": wrong, "hint": hint, "damage": round(dmg)})
 json.dump({"duel": duel, "boss": boss}, open(__import__("os").path.join(__import__("os").path.dirname(__import__("os").path.abspath(__file__)), "parity_arena.json"), "w"))
 
 defect_cases = [

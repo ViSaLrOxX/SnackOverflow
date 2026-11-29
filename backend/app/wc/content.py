@@ -10,15 +10,6 @@ DETECTIVE = [
     {"id": "d3", "topic": "Mechanics", "statement": "Heavier objects fall faster in a vacuum.",
      "points": "In a vacuum all objects fall with the same acceleration | wrong: heavier falls faster, heavy objects fall faster\n"
                "Air resistance causes the difference seen in air"},
-    {"id": "d4", "topic": "Electronics", "statement": "Adding another resistor in parallel increases the total resistance.",
-     "points": "Adding a parallel resistor decreases the total resistance | wrong: increases the total resistance\n"
-               "A parallel resistor gives the current another path"},
-    {"id": "d5", "topic": "Thermodynamics", "statement": "Heat flows by itself from a cold object to a hot object.",
-     "points": "Heat flows by itself from a hot object to a cold object | wrong: from a cold object to a hot object\n"
-               "Moving heat from cold to hot needs work"},
-    {"id": "d6", "topic": "Mechanics", "statement": "An object needs a constant force to keep moving at a constant velocity.",
-     "points": "An object keeps a constant velocity when the net force is zero | wrong: needs a constant force, needs a force to keep moving\n"
-               "A net force changes the velocity"},
 ]
 
 BOSS_ENTROPY = {
@@ -26,64 +17,8 @@ BOSS_ENTROPY = {
     "question": "Why can a heat pump have a coefficient of performance above one?",
     "points": "A heat pump moves heat instead of converting work directly into heat | wrong: creates heat, makes heat, converts electricity into heat\n"
               "The heat delivered equals the work input plus the heat taken from the cold source\n"
-              "Coefficient of performance is a ratio of useful warmth to electricity consumed",
+              "Coefficient of performance is the heat delivered divided by the work input",
 }
-
-BOSSES = {
-    "entropy": BOSS_ENTROPY,
-    "ohm": {
-        "name": "Ohm Wraith", "topic": "Electronics",
-        "question": "What happens to current and energy as charge goes round a series circuit?",
-        "points": "Current is the same at every point in a series circuit | wrong: current gets used up, resistors consume current\n"
-                  "Resistors transfer electrical energy into heat\n"
-                  "The voltage drops across the resistors add up to the supply voltage",
-    },
-    "golem": {
-        "name": "Inertia Golem", "topic": "Mechanics",
-        "question": "How are force, mass and motion connected?",
-        "points": "An object keeps a constant velocity when the net force is zero | wrong: needs a constant force, needs a force to keep moving\n"
-                  "Acceleration equals the net force divided by the mass\n"
-                  "Forces between two objects are equal in size and opposite in direction",
-    },
-}
-
-CASES = [
-    {"id": "c1", "topic": "Electronics", "fact": "Current is conserved around a series circuit",
-     "statement": "Current is consumed as it goes around a series circuit.",
-     "wrong": ["current is consumed", "current is used up", "consume current"]},
-    {"id": "c2", "topic": "Thermodynamics", "fact": "A heat pump moves existing heat from outside to inside",
-     "statement": "A heat pump creates new heat from outside to inside.",
-     "wrong": ["creates heat", "creates new heat", "makes heat", "generates heat"]},
-    {"id": "c3", "topic": "Mechanics", "fact": "Gravity pulls every object towards the centre of the Earth",
-     "statement": "Gravity pushes every object towards the centre of the Earth.",
-     "wrong": ["gravity pushes"]},
-    {"id": "c4", "topic": "Biology", "fact": "Plants release oxygen during photosynthesis",
-     "statement": "Plants consume oxygen during photosynthesis.",
-     "wrong": ["consume oxygen", "oxygen is consumed", "absorb oxygen"]},
-    {"id": "c5", "topic": "Chemistry", "fact": "An exothermic reaction releases heat to its surroundings",
-     "statement": "An endothermic reaction releases heat to its surroundings.",
-     "wrong": ["endothermic reaction releases heat"]},
-    {"id": "c6", "topic": "Economics", "fact": "Prices tend to rise when demand increases and supply stays fixed",
-     "statement": "Prices tend to fall when demand increases and supply stays fixed.",
-     "wrong": ["prices fall when demand increases"]},
-]
-
-DUEL_TOPICS = [
-    {"id": "heat-pump", "topic": "How a heat pump works",
-     "points": ["A heat pump moves existing heat | wrong: creates heat, makes heat",
-                "It uses electricity to run a compressor",
-                "It can take heat from cold outdoor air"]},
-    {"id": "series", "topic": "Current in a series circuit",
-     "points": ["Current is the same at every point in a series circuit | wrong: current gets used up, resistors consume current",
-                "Resistors transfer electrical energy into heat"]},
-    {"id": "photosynthesis", "topic": "What photosynthesis does",
-     "points": ["Plants use light energy to make glucose",
-                "Plants take in carbon dioxide and water",
-                "Plants release oxygen | wrong: consume oxygen, absorb oxygen"]},
-    {"id": "free-fall", "topic": "Falling objects",
-     "points": ["In a vacuum all objects fall with the same acceleration | wrong: heavier falls faster, heavy objects fall faster",
-                "Air resistance causes the difference seen in air"]},
-]
 
 BANK = {
     "technical": [

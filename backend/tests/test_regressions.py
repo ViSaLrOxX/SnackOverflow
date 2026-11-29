@@ -6,18 +6,32 @@ import types
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app import main
 from app.ai import llm, schemas
 from app.config import settings
+from app.db import CalibrationAnswer, GameDoc, new_id
 from app.nesting import MAX_DEPTH, RefuseDeepJson, depth
 from app.routers import sessions
-from app.services import knowledge_dna, single_instance, voice
+from app.services import insight, knowledge_dna, single_instance, voice
+from app.wc import calibration_bank as bank
 from app.wc import uploadscan
 
 from .conftest import ok
 from .test_audit import room, say, stored, view
-from .test_games import WRONG, chain
+from .test_games import RIGHT, WRONG, chain
+
+
+def advised(monkeypatch):
+    prompts = []
+
+    async def structured(task, system, prompt, schema):
+        prompts.append(prompt)
+        return schema.model_validate({"advice": "From the model."}), "fake"
+
+    monkeypatch.setattr(insight, "structured", structured)
+    return prompts
 
 
 def taught(client, owner, make_user, **extra):
@@ -30,6 +44,112 @@ def taught(client, owner, make_user, **extra):
 
 def dashboard(client, lecturer):
     return ok(client.get("/api/lecturer/insights", params={"user_id": lecturer}))["live"]
+
+
+def test_offline_rooms_never_reach_the_model(client, make_user, monkeypatch):
+    prompts = advised(monkeypatch)
+    lecturer = make_user("Lee", "educator")
+    taught(client, lecturer, make_user, topic="Secret offline topic", offline=True)
+    live = dashboard(client, lecturer)
+    assert [t["topic"] for t in live["topics"]] == ["Secret offline topic"]
+    assert live["recommendation"]["source"] == "rules" and prompts == []
+
+    taught(client, lecturer, make_user, topic="Open topic")
+    live = dashboard(client, lecturer)
+    assert {t["topic"] for t in live["topics"]} == {"Secret offline topic", "Open topic"}
+    assert live["recommendation"] == {**live["recommendation"], "source": "ai", "topic": "Open topic"}
+    assert len(prompts) == 1 and "Open topic" in prompts[0] and "Secret" not in prompts[0]
+
+
+@pytest.mark.parametrize("game", ["duel", "boss", "boss in an offline room"])
+def test_offline_games_never_reach_the_model(client, make_user, db, monkeypatch, game):
+    prompts = advised(monkeypatch)
+    lecturer = make_user("Lee", "educator")
+    code = chain(client, lecturer, offline=game == "boss in an offline room")
+    players = [{"id": new_id(), "name": f"P{i}"} for i in range(3)]
+
+    async def add(s):
+        if game == "duel":
+            rows = [{"id": "p", "text": "Hidden idea", "status": "distorted"}]
+            s.add(GameDoc(id=new_id(), kind="duel", data={
+                "topic": "Hidden game", "owner": lecturer, "done": True, "offline": True,
+                "players": {p["id"]: {"name": p["name"], "rows": rows} for p in players}}))
+            return
+        room_id = await s.scalar(select(sessions.ChainSession.id).where(sessions.ChainSession.code == code))
+        s.add(GameDoc(id=new_id(), kind="boss", data={
+            "topic": "Hidden game", "session": room_id, "offline": game == "boss", "players": players,
+            "points": [{"id": "p", "text": "Hidden idea"}],
+            "turns": [{"player": p["name"], "player_id": p["id"], "hit": ["Hidden idea"]} for p in players]}))
+
+    db(add)
+    live = dashboard(client, lecturer)
+    assert [t["topic"] for t in live["topics"]] == (["Hidden game"] if game == "duel" else ["Heat pumps"])
+    assert prompts == []
+
+
+def test_quiz_answers_count_only_while_shared(client, make_user):
+    lecturer = make_user("Lee", "educator")
+    code = chain(client, lecturer, max_turns=3)
+    students = [make_user(f"Q{i}") for i in range(3)]
+    for uid in students:
+        ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": RIGHT}))
+    question = bank.QUESTIONS[0]
+    wrong = (question["answer"] + 1) % len(question["choices"])
+    answer = lambda uid: ok(client.post("/api/calibration/answer", json={
+        "user_id": uid, "question_id": question["id"], "choice": wrong, "confidence": 90}))
+    quizzed = lambda: [t for t in dashboard(client, lecturer)["topics"] if t["topic"] == question["topic"]]
+
+    for uid in students:
+        answer(uid)
+    assert quizzed() == [], "being in a chain shares nothing"
+
+    module = ok(client.post("/api/modules", json={"user_id": lecturer, "name": "Physics"}))["teaching"][0]
+    for uid in students:
+        ok(client.post("/api/modules/join", json={"user_id": uid, "code": module["join_code"], "agree": True}))
+    assert quizzed() == [], "earlier answers stay private"
+    for uid in students:
+        answer(uid)
+    assert quizzed()[0]["students"] == 3
+
+    ok(client.delete(f"/api/modules/{module['id']}/membership", params={"user_id": students[0]}))
+    assert quizzed() == []
+    ok(client.post("/api/modules/join", json={"user_id": students[0], "code": module["join_code"], "agree": True}))
+    assert quizzed() == [], "rejoining does not bring removed answers back"
+    answer(students[0])
+    assert quizzed()[0]["students"] == 3
+    ok(client.delete(f"/api/modules/{module['id']}", params={"user_id": lecturer}))
+    assert quizzed() == []
+
+
+def test_boss_turns_are_matched_by_player_id(client, make_user, db):
+    lecturer = make_user("Lee", "educator")
+    code = chain(client, lecturer)
+    twins = [make_user("Sam"), make_user("Sam"), make_user("Kit")]
+    for uid in twins[:2]:
+        ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": WRONG}))
+    boss = ok(client.post("/api/boss", json={"user_id": twins[0], "session_code": code}))
+    url = f"/api/boss/{boss['id']}"
+    for uid in twins[1:]:
+        ok(client.post(f"{url}/join", json={"user_id": uid}))
+    for uid in twins:
+        reply = ok(client.post(f"{url}/answer", json={"user_id": uid, "text": "No idea"}))
+    assert all("player_id" not in turn for turn in reply["turns"])
+    assert all("player_id" not in turn for turn in ok(client.get(url))["turns"])
+    assert [t["player_id"] for t in db(lambda s: s.get(GameDoc, boss["id"])).data["turns"]] == twins
+    def credited(keep_ids):
+        async def rewrite(s):
+            doc = await s.get(GameDoc, boss["id"])
+            turns = [{**t, "hit": ["Idea"]} for t in doc.data["turns"]]
+            if not keep_ids:
+                turns = [{k: v for k, v in t.items() if k != "player_id"} for t in turns]
+            doc.data = {**doc.data, "turns": turns}
+
+        db(rewrite)
+        events = db(lambda s: insight._collect(s, lecturer, []))[0]
+        return sorted(row[0] for row in events.rows if row[2] == "idea")
+
+    assert credited(keep_ids=True) == sorted(twins)
+    assert credited(keep_ids=False) == [twins[2]], "old turns by the two players called Sam cannot be told apart"
 
 
 def test_long_study_text_is_refused_and_leaves_no_recording(client, make_user, monkeypatch):
@@ -276,3 +396,9 @@ def test_the_guard_ignores_other_traffic():
     assert asgi({"type": "http", "headers": []}, deep)[0][0]["status"] == 204
     assert asgi({"type": "websocket", "headers": JSON}, deep)[0][0]["status"] == 204
     assert asgi({"type": "http", "headers": JSON}, {"type": "http.disconnect"})[0][0]["status"] == 204
+
+
+def test_an_interview_gap_is_limited(client, make_user):
+    body = {"user_id": make_user("Ivy"), "mode": "viva", "topic": "Heat", "target_gap": "x" * 1001}
+    reply = client.post("/api/interviews", json=body)
+    assert reply.status_code == 422 and reply.json()["detail"][0]["loc"] == ["body", "target_gap"]

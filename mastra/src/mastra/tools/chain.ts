@@ -17,8 +17,7 @@ export const createSession = createTool({
     topic: z.string().min(1),
     mode: z.enum(["group", "individual"]).default("group").describe("individual = practise alone with AI participants"),
     visibility: z.enum(["private", "public"]).default("private"),
-    maxTurns: z.number().int().min(1).max(12).default(4)
-      .describe("Turns for people and chosen AI participants; the automatic jargon opener is extra"),
+    maxTurns: z.number().int().min(1).max(12).default(4),
   }),
   execute: async ({ userId, topic, mode, visibility, maxTurns }, ctx) =>
     asUser(ctx, userId, (api, uid) =>
@@ -67,9 +66,9 @@ export const approveKeyPoints = createTool({
 export const getHandoff = createTool({
   id: "get-handoff",
   description:
-    "What the next participant receives: ONLY the most recent turn that kept every key point (or the lecturer's " +
-    "explanation if none did). Only the person who can take the next turn gets it. Give them exactly this and " +
-    "nothing from other turns.",
+    "What the next participant receives: ONLY the immediately preceding turn (or the lecturer's explanation " +
+    "for turn 1). Only the person who can take the next turn gets it. Give them exactly this and nothing from " +
+    "earlier turns.",
   inputSchema: z.object({ code, userId }),
   execute: async ({ code, userId }, ctx) =>
     asUser(ctx, userId, (api, uid) => api.get(`/api/sessions/${enc(code)}/handoff?user_id=${enc(uid)}`)),

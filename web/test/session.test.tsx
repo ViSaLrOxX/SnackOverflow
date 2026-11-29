@@ -192,6 +192,7 @@ describe("taking a turn", () => {
     expect(body()).toContain("From Guide");
     expect(body()).toContain("“Heat moves.”");
     expect(body()).not.toContain("translated to English");
+    await click("I've listened. Pass it on");
     await type(field("I'm explaining in"), "fr");
     expect(body()).toContain("translated to English");
     await type(screen.getByPlaceholderText("Explain it in your own words…"), "La chaleur bouge");
@@ -239,8 +240,9 @@ describe("taking a turn", () => {
       "GET /api/sessions/AB123/handoff": { turn_index: 0, from: "Guide", is_ai: false, audio_url: null, transcript: null },
     });
     await click("Hear the previous whisper");
-    expect(button(/Start recording/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Read aloud" })).toBeNull();
+    await click("I've listened. Pass it on");
+    expect(button(/Start recording/)).toBeTruthy();
     await update(finished({ reference_audio_url: null, turns: [] }));
     expect(button(/Start recording/)).toBeTruthy();
     removeMicrophone();
