@@ -21,8 +21,37 @@ export function parseKeyPoints(text: string): Point[] {
   return points;
 }
 
+// Phrases that deny the whole statement after them, however far away its words are. Matched against
+// space-joined tokens, so apostrophes are already gone.
+const DENIAL = new RegExp(
+  "(?<![\\p{L}\\p{N}])(?:none of (?:this|that|it) (?:means|shows|proves|says|suggests)" +
+    "|(?:this|that|it) (?:does not|doesnt) (?:mean|show|prove|say|suggest)" +
+    "|(?:(?:it|this|that) (?:is|was) (?:not|never)|(?:its|thats) (?:not|never)|(?:it|this|that) isnt) (?:true|the case|correct) that" +
+    "|(?:it is|its|this is|that is|thats) (?:false|untrue|wrong|a myth) (?:that|to say that|to think that)" +
+    "|(?:nobody|no one) (?:should )?(?:believes?|thinks?|says?) that)(?![\\p{L}\\p{N}])",
+  "u",
+);
+
+/** Positions in tokens(text) of the words a denying phrase covers: from the phrase to the end of its clause. */
+export function deniedPositions(text: string): Set<number> {
+  const covered = new Set<number>();
+  let start = 0;
+  for (const clause of text.split(/(?<=[.!?;:,])|(?<![\p{L}\p{N}_])(?=but(?![\p{L}\p{N}_]))/iu)) {
+    const toks = tokens(clause);
+    const joined = toks.join(" ");
+    const found = DENIAL.exec(joined);
+    if (found) {
+      const first = joined.slice(0, found.index + found[0].length).split(" ").length;
+      for (let i = first; i < toks.length; i++) covered.add(start + i);
+    }
+    start += toks.length;
+  }
+  return covered;
+}
+
 export function wrongPresent(text: string, phrase: string): boolean {
-  const seq = tokens(text).filter((w) => !STOP.has(w)).map(stem);
+  const denied = deniedPositions(text);
+  const seq = tokens(text).filter((w, i) => !STOP.has(w) && !denied.has(i)).map(stem);
   const sub = stems(phrase);
   const n = sub.length;
   if (n === 0) return false;
@@ -34,13 +63,14 @@ export function wrongPresent(text: string, phrase: string): boolean {
 
 export function negatedKeywords(text: string, keywords: Set<string>): string[] {
   const toks = tokens(text);
+  const denied = deniedPositions(text);
   const flagged: Array<[string, string]> = [];
   const plain = new Set<string>();
   toks.forEach((w, i) => {
     const k = stem(w);
     if (keywords.has(k)) {
       const window = toks.slice(Math.max(0, i - 2), i);
-      if (window.some((t) => NEG.has(t))) flagged.push([w, k]);
+      if (denied.has(i) || window.some((t) => NEG.has(t))) flagged.push([w, k]);
       else plain.add(k);
     }
   });
