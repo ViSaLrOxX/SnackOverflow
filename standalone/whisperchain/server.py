@@ -85,6 +85,7 @@ class App:
         self.arena = arena.Arena(self)
         self.locks = {}
         self.locks_guard = threading.Lock()
+        self.library_lock = threading.Lock()
 
     def session_lock(self, sid):
         with self.locks_guard:
@@ -124,10 +125,13 @@ class App:
     def remember_scan(self, name, text):
         if len(uploadscan.words(text)) < 40:
             return
-        lib = [x for x in self.library() if x["name"] != name][-49:]
-        lib.append(uploadscan.fingerprint(name, text))
-        with open(os.path.join(self.data_dir, "scan_library.json"), "w") as f:
-            json.dump(lib, f)
+        entry = uploadscan.fingerprint(name, text)
+        path = os.path.join(self.data_dir, "scan_library.json")
+        with self.library_lock:
+            lib = [x for x in self.library() if x["name"] != name][-49:] + [entry]
+            with open(path + ".part", "w") as f:
+                json.dump(lib, f)
+            os.replace(path + ".part", path)
 
     def scan_upload(self, b):
         name = str(b.get("filename", "upload"))[:120]
@@ -326,10 +330,27 @@ def make_handler(app, loopback_bound=True):
         def log_message(self, *a):
             pass
 
+        body_read = False
+
+        def drop_unread_body(self):
+            """A body nobody read would be taken as the start of the next request, so it is read
+            and thrown away, or the connection is closed when that is not possible."""
+            if self.body_read:
+                return
+            self.body_read = True
+            raw = (self.headers.get("Content-Length") or "0").strip()
+            if self.headers.get("Transfer-Encoding") or not re.fullmatch(r"[0-9]+", raw) or int(raw) > 1024 * 1024:
+                self.close_connection = True
+            elif int(raw):
+                self.rfile.read(int(raw))
+
         def send(self, code, body, ctype="application/json", extra=None):
             if not isinstance(body, (bytes, bytearray)):
                 body = json.dumps(body).encode()
+            self.drop_unread_body()
             self.send_response(code)
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
@@ -346,11 +367,14 @@ def make_handler(app, loopback_bound=True):
             raw = (self.headers.get("Content-Length") or "0").strip()
             if not re.fullmatch(r"[0-9]+", raw):
                 self.close_connection = True
+                self.body_read = True
                 raise ValueError("invalid Content-Length")
             n = int(raw)
             if n > limit:
                 self.close_connection = True
+                self.body_read = True
                 raise OverflowError("body too large")
+            self.body_read = True
             return self.rfile.read(n) if n else b""
 
         def json_body_big(self):
@@ -434,12 +458,18 @@ def make_handler(app, loopback_bound=True):
 
         def session_route(self, method, doc, rest):
             sid = doc["id"]
+            if doc.get("private"):
+                if app.arena.session_running(sid) and not (method == "DELETE" and not rest):
+                    raise PermissionError("this chain belongs to a room that is still running")
+                if method != "GET" and (rest[:1] == ["steps"] or rest in (["consent"], ["analyze"])):
+                    raise PermissionError("a room chain's voices, consent and analysis are fixed once its room has started")
             if not rest:
                 if method == "GET":
                     return self.send(200, doc)
                 if method == "DELETE":
-                    if doc.get("private"):
-                        raise PermissionError("a room chain can only be removed by its room")
+                    host = parse_qs(urlparse(self.path).query).get("host", [""])[0]
+                    if doc.get("private") and not app.arena.hosts(sid, host):
+                        raise PermissionError("a room chain can only be removed by the room's host")
                     app.store.delete_session(sid)
                     return self.send(200, {"deleted": True})
             if rest == ["consent"] and method == "POST":
@@ -578,7 +608,7 @@ def make_handler(app, loopback_bound=True):
                     if ch["point_id"] not in doc["disputes"]:
                         doc["disputes"].append(ch["point_id"])
                     st, step = ch.get("status"), ch.get("step")
-                    if st in analysis.RANK and isinstance(step, int) and 0 < step < len(doc["steps"]):
+                    if isinstance(st, str) and st in analysis.RANK and isinstance(step, int) and 0 < step < len(doc["steps"]):
                         doc["verdicts"] = [v for v in doc["verdicts"] if not (v["point_id"] == ch["point_id"] and v["step"] == step)]
                         doc["verdicts"].append({"point_id": ch["point_id"], "step": step, "status": st, "reason": ch["message"]})
                         analysis.apply_verdicts(doc["analysis"], doc["verdicts"])
@@ -711,6 +741,7 @@ def make_handler(app, loopback_bound=True):
             return True
 
         def handle_any(self, method):
+            self.body_read = False
             try:
                 if not self.same_origin():
                     return self.err(403, "this request did not come from this page")

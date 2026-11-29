@@ -116,11 +116,15 @@ def cosine(a, b):
     return num / (da * db) if da and db else 0.0
 
 
+def speaker(step):
+    return "student %d" % step if step else "the lecturer"
+
+
 def narration_line(step, change):
     d = " ".join(change["dropped"])
     i = change["to_phrase"] or " ".join(change["introduced"])
     if change["to"] == "distorted" and d and i:
-        return "Here, between student %d and student %d, '%s' became '%s'. Let's test the difference." % (step - 1, step, d, i)
+        return "Here, between %s and student %d, '%s' became '%s'. Let's test the difference." % (speaker(step - 1), step, d, i)
     if change["to"] == "distorted" and i:
         return "Here, student %d turned the idea into '%s'. Let's test the difference." % (step, i)
     if d:
@@ -245,8 +249,8 @@ def from_gemini(points, transcripts, raw):
             else:
                 first["quote"], first["at"] = locate(transcripts[fs], first["to_phrase"]) if first["to_phrase"] else (None, None)
             if first["dropped"] and first["to_phrase"]:
-                first["narration"] = "Here, between student %d and student %d, '%s' became '%s'. Let's test the difference." % (
-                    fs - 1, fs, first["dropped"][0], first["to_phrase"])
+                first["narration"] = "Here, between %s and student %d, '%s' became '%s'. Let's test the difference." % (
+                    speaker(fs - 1), fs, first["dropped"][0], first["to_phrase"])
             else:
                 first["narration"] = narration_line(fs, first)
         elif any(RANK[x["status"]] > 0 for x in steps[1:]):

@@ -1,5 +1,7 @@
+import bisect
 import hashlib
 import html as htmlmod
+import http.client
 import io
 import json
 import os
@@ -40,7 +42,7 @@ NOTICE_WITHOUT_PERMISSION = (
     r"without\s+(?:the\s+)?permission\s+(?:of|from)\s+the\s+(?:author|publisher|copyright|owner)|"
     r"in\s+any\s+form|in\s+whole\s+or\s+(?:in\s+)?part)")
 NOTICE_ON_ITS_OWN = (
-    r"(?:^[\W_]*|[.!?;:|]\s+)(?:please\s+)?(?:(?:not\s+to\s+be|(?:may|must)\s+not\s+be)\s+" + _COPIED +
+    r"(?:^(?:[^\w\n]|_)*|[.!?;:|]\s+)(?:please\s+)?(?:(?:not\s+to\s+be|(?:may|must)\s+not\s+be)\s+" + _COPIED +
     r"|do\s+not\s+(?:copy|reproduce|redistribute|distribute)(?:\s+(?:or|and)\s+(?:copy|reproduce|redistribute|distribute|share))?)"
     r"\s*(?:[.!|]|$)")
 
@@ -272,6 +274,30 @@ def image_meta(data):
     return meta
 
 
+def strip_html(text, blocks):
+    """Removes the named elements with their contents, then every other tag. Both passes take time in
+    proportion to the text, however many tags are left open."""
+    names = "|".join(blocks)
+    closers = {}
+    for m in re.finditer(r"(?i)</(%s)>" % names, text):
+        closers.setdefault(m.group(1).lower(), []).append((m.start(), m.end()))
+    kept, done = [], 0
+    for m in re.finditer(r"(?i)<(%s)" % names, text):
+        if m.start() < done:
+            continue
+        ends = closers.get(m.group(1).lower(), [])
+        k = bisect.bisect_left(ends, (m.end(),))
+        if k < len(ends):
+            kept += [text[done:m.start()], " "]
+            done = ends[k][1]
+    kept.append(text[done:])
+    pieces = "".join(kept).split(">")
+    for i in range(len(pieces) - 1):
+        start = pieces[i].find("<")
+        pieces[i] = pieces[i][:start] + " " if 0 <= start < len(pieces[i]) - 1 else pieces[i] + ">"
+    return "".join(pieces)
+
+
 def read_upload(filename, data):
     name = (filename or "upload").lower()
     if len(data) > MAX_UPLOAD:
@@ -293,7 +319,7 @@ def read_upload(filename, data):
     if name.endswith((".txt", ".md", ".html", ".htm", ".rtf", ".csv", ".srt", ".vtt")) or not os.path.splitext(name)[1]:
         text = data.decode("utf-8", "replace")
         if name.endswith((".html", ".htm")):
-            text = htmlmod.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style).*?</\1>", " ", text)))
+            text = htmlmod.unescape(strip_html(text, ("script", "style")))
         return {"kind": "text", "text": text, "meta": {}, "images": []}
     raise ValueError("this file type is not supported; use pptx, docx, pdf, txt, md, html or an image")
 
@@ -531,11 +557,37 @@ class CheckedRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def checked_connection(base, req):
+    """A connection that checks the address it actually reached, so that a name which answers differently
+    the second time it is looked up cannot lead to a private one. Nothing is sent before the check."""
+    netloc = urllib.parse.urlparse(req.full_url).netloc.lower()
+    exempt = req.host.lower() != netloc or netloc in trusted_hosts()
+
+    class Checked(base):
+        def connect(self):
+            super().connect()
+            if not exempt and not ipaddress.ip_address(self.sock.getpeername()[0].split("%")[0]).is_global:
+                self.close()
+                raise OSError("connected to a private or local address")
+
+    return Checked
+
+
+class CheckedHTTP(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(checked_connection(http.client.HTTPConnection, req), req)
+
+
+class CheckedHTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(checked_connection(http.client.HTTPSConnection, req), req, context=self._context)
+
+
 def safe_get(url, timeout=15):
     why = public_url_problem(url)
     if why:
         raise cloud.CloudError("address refused: " + why)
-    opener = urllib.request.build_opener(CheckedRedirect)
+    opener = urllib.request.build_opener(CheckedRedirect, CheckedHTTP, CheckedHTTPS)
     req = urllib.request.Request(url, headers={"User-Agent": "WhisperChain/4.5"})
     try:
         with opener.open(req, timeout=timeout) as r:
@@ -556,8 +608,7 @@ def page_text(url, log):
     if "html" not in ctype and "text" not in ctype:
         return ""
     t = body.decode("utf-8", "replace")
-    t = re.sub(r"(?is)<(script|style|nav|header|footer).*?</\1>", " ", t)
-    return htmlmod.unescape(re.sub(r"<[^>]+>", " ", t))
+    return htmlmod.unescape(strip_html(t, ("script", "style", "nav", "header", "footer")))
 
 
 def crawl(text, log, max_queries=3):

@@ -2,10 +2,13 @@ import datetime
 import re
 import threading
 import time
+import unicodedata
 import uuid
 
 import json
 import math
+
+from urllib.parse import unquote
 
 from . import analysis, cloud
 from . import engine as scoring
@@ -142,10 +145,17 @@ def today():
 
 
 def slug(name):
-    s = re.sub(r"[^a-z0-9]+", "-", str(name).strip().lower()).strip("-")[:40]
-    if not s:
+    """The key a name is filed under. Letters, marks and digits of every script count."""
+    text = unicodedata.normalize("NFC", str(name).strip()).lower()
+    if not text:
         raise ValueError("a name is needed")
-    return s
+    kept = "".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in text)
+    return ("-".join(kept.split()) or "-".join("u%x" % ord(c) for c in text))[:40]
+
+
+def old_slug(name):
+    """The key earlier versions used, which kept only a to z and digits."""
+    return re.sub(r"[^a-z0-9]+", "-", str(name).strip().lower()).strip("-")[:40]
 
 
 def sentences(text):
@@ -251,6 +261,10 @@ class Arena:
     def profile(self, name):
         key = slug(name)
         p = self.store.doc_get("profile", key)
+        if not p and old_slug(name) not in ("", key):
+            old = self.store.doc_get("profile", old_slug(name))
+            if old and old["name"].lower() == str(name).strip()[:40].lower():
+                p = old
         if not p:
             p = {"key": key, "name": str(name).strip()[:40], "xp": 0, "events": [], "streak": 0, "best_streak": 0,
                  "last_day": None, "badges": [], "opt_in": False, "scores": {}}
@@ -301,13 +315,13 @@ class Arena:
                 "recent": recent}
 
     def leaderboard(self):
-        rows = [self.public_profile(p) for p in self.store.doc_list("profile") if p["opt_in"]]
+        rows = [self.public_profile(p) for p in self.store.doc_list("profile", None) if p["opt_in"]]
         rows.sort(key=lambda r: -r["xp"])
         return [{"rank": i + 1, "name": r["name"], "xp": r["xp"], "streak": r["streak"], "badges": len(r["badges"])} for i, r in enumerate(rows)]
 
     def group_board(self):
         rooms = {}
-        for p in self.store.doc_list("profile"):
+        for p in self.store.doc_list("profile", None):
             for e in p["events"]:
                 if e.get("room"):
                     r = rooms.setdefault(e["room"], {})
@@ -339,6 +353,7 @@ class Arena:
         doc = self.app.new_session({"title": b.get("title", ""), "key_points": b.get("key_points", ""), "students": b.get("students", 4),
                                     "instructions": b.get("instructions", "")})
         doc["private"] = True
+        doc["host"] = host
         self.store.save(doc)
         code = self.new_code()
         n = len(doc["steps"])
@@ -347,11 +362,21 @@ class Arena:
         self.store.doc_put("room", code, room)
         return room
 
+    def hosts(self, sid, name):
+        """Whether this name is the host of the room that owns the chain."""
+        doc = self.store.get(sid)
+        host = doc.get("host") or next((r["host"] for r in self.store.doc_list("room", None) if r["session"] == sid), "")
+        return bool(host) and str(name).strip().lower() == host.lower()
+
     def room(self, code):
         r = self.store.doc_get("room", str(code).upper())
         if not r:
             raise LookupError("no such room")
         return r
+
+    def session_running(self, sid):
+        rooms = [r for r in self.store.doc_list("room") if r["session"] == sid]
+        return bool(rooms) and not any(r["done"] for r in rooms)
 
     def room_view(self, r):
         return {"code": r["code"], "title": r["title"], "visibility": r["visibility"], "host": r["host"], "done": r["done"],
@@ -507,7 +532,7 @@ class Arena:
             raise ValueError("write the reconstruction first")
         name = str(b.get("name", "")).strip()
         if doc.get("private"):
-            room = next((r for r in self.store.doc_list("room") if r["session"] == doc["id"]), None)
+            room = next((r for r in self.store.doc_list("room", None) if r["session"] == doc["id"]), None)
             if room:
                 self.seat_of(room, name)
         if not doc.get("analysis"):
@@ -542,7 +567,7 @@ class Arena:
             if lang == "en":
                 texts.append(raw)
                 continue
-            if lang not in LEX:
+            if not isinstance(lang, str) or lang not in LEX:
                 raise ValueError("language must be en, es, fr or de")
             text, unknown, total = translate_offline(raw, lang)
             ratio = round(len(unknown) / total, 2) if total else 1.0
@@ -782,7 +807,8 @@ class Arena:
                 raise ValueError("this chain had no lost or distorted points to fight")
             ids = {p["id"] for p in gaps}
             points = [p for p in doc["points"] if p["id"] in ids]
-            boss = {"name": "The Drift Wraith", "question": "Explain these ideas back correctly: " + "; ".join(p["text"] for p in points) + "."}
+            boss = {"name": "The Drift Wraith", "question": "%d idea(s) went missing or changed in '%s'. Explain them back correctly."
+                    % (len(points), doc["title"])}
             hp = 100
         else:
             points = analysis.parse_key_points(BOSS_ENTROPY["points"])
@@ -942,7 +968,7 @@ def route(arena, method, parts, body, query):
                 a.store.doc_put("profile", p["key"], p)
             return 200, a.public_profile(p)
         if len(r) == 2 and r[0] == "profile" and method == "GET":
-            return 200, a.public_profile(a.profile(r[1]))
+            return 200, a.public_profile(a.profile(unquote(r[1])))
         if r == ["leaderboard"] and method == "GET":
             return 200, {"individual": a.leaderboard(), "groups": a.group_board(),
                          "note": "Only players who opted in are ranked. Group scores are XP per member."}

@@ -105,13 +105,23 @@ class PgStore(Store):
             row = self.db.execute("select doc from wc_docs where kind=%s and id=%s", (kind, did)).fetchone()
         return row[0] if row else None
 
-    def doc_list(self, kind):
+    def doc_list(self, kind, limit=200):
         with self.lock:
-            rows = self.db.execute("select doc from wc_docs where kind=%s order by created desc limit 200", (kind,)).fetchall()
+            rows = self.db.execute("select doc from wc_docs where kind=%s order by created desc limit %s", (kind, limit)).fetchall()
         return [r[0] for r in rows]
 
     def info(self):
         return {"backend": "tiger", "hypertables": self.hypertables}
+
+
+class FallbackStore(Store):
+    """The SQLite store used after Tiger is lost. A chain read from Tiger is not in it yet, so saving adds it."""
+
+    def save(self, doc):
+        with self.lock:
+            self.db.execute("insert into sessions values(?,?,?) on conflict(id) do update set doc=excluded.doc",
+                            (doc["id"], time.time(), json.dumps(doc)))
+            self.db.commit()
 
 
 class ResilientStore:
@@ -138,7 +148,7 @@ class ResilientStore:
             except (psycopg.OperationalError, psycopg.InterfaceError):
                 pass
             self.log("storage: lost the Tiger connection, switching to SQLite. Sessions kept in Tiger will not show here until you restart with it reachable")
-            self.impl = Store(self.data_dir)
+            self.impl = FallbackStore(self.data_dir)
             return getattr(self.impl, name)(*a, **k)
 
         return call

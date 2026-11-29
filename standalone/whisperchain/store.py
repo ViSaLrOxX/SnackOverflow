@@ -99,8 +99,10 @@ class Store:
             row = self.db.execute("select doc from docs where kind=? and id=?", (kind, did)).fetchone()
         return json.loads(row[0]) if row else None
 
-    def doc_list(self, kind):
+    def doc_list(self, kind, limit=200):
+        """Newest first. A limit of None lists every document of the kind."""
         with self.lock:
-            rows = self.db.execute("select doc from docs where kind=? order by created desc limit 200", (kind,)).fetchall()
+            rows = self.db.execute("select doc from docs where kind=? order by created desc limit ?",
+                                   (kind, -1 if limit is None else limit)).fetchall()
         return [json.loads(r[0]) for r in rows]
 
