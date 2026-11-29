@@ -257,10 +257,14 @@ describe("loading a file", () => {
     await flush();
   };
   const file = new File(["x"], "notes.txt");
+  const scanned = (over: object = {}) => ({
+    filename: "notes.txt", flagged: false, status: "passed", can_use: true, unchecked_images: 0, flags: [], notices: [],
+    stages: [{ stage: "a", done: true }], message: "Fine", truncated: false, ...over,
+  });
 
   it("fills the text from a clean file", async () => {
     const server = backend({
-      "POST /api/scan": { filename: "notes.txt", flagged: false, flags: [], stages: [{ stage: "a", done: true }], message: "Fine", text: "Heat" },
+      "POST /api/scan": scanned({ text: "Heat" }),
     });
     const text = vi.fn();
     render(<UploadScan onText={text} />);
@@ -270,13 +274,14 @@ describe("loading a file", () => {
     await upload([file]);
     expect(server.calls[0].body.web_consent).toBe("true");
     expect(text).toHaveBeenCalledWith("Heat");
-    expect(body()).toContain("notes.txt: no problems found.");
+    expect(body()).toContain("notes.txt: nothing flagged, text loaded.");
   });
 
   it("explains a flagged file and skipped checks", async () => {
     backend({
       "POST /api/scan": {
-        filename: "bad.pdf", flagged: true, flags: [{ type: "x", detail: "Hidden script" }], message: "Blocked",
+        ...scanned({ filename: "bad.pdf", flagged: true, status: "flagged", can_use: false, message: "Blocked" }),
+        flags: [{ type: "x", detail: "Hidden script" }],
         stages: [{ stage: "a", done: false, note: "Web check skipped." }, { stage: "b", done: false, nsfw_note: "No image model." }],
       },
     });
@@ -287,6 +292,49 @@ describe("loading a file", () => {
     expect(body()).toContain("Hidden script");
     expect(body()).toContain("Web check skipped. No image model.");
     expect(text).not.toHaveBeenCalled();
+  });
+
+  it("keeps unchecked text back until asked, and says what is still in the box", async () => {
+    const server = backend({ "POST /api/scan": scanned({ text: "Heat" }) });
+    const text = vi.fn();
+    render(<UploadScan onText={text} limit={5} />);
+    await upload([file]);
+    expect(text).toHaveBeenLastCalledWith("Heat");
+    expect(body()).not.toContain("characters were loaded");
+    server.routes["POST /api/scan"] = scanned({
+      filename: "deck.pptx", status: "partial", can_use: false, unchecked_images: 1, message: "One image unchecked",
+      text: "Compressors", notices: [{ type: "near_duplicate", detail: "Overlaps an earlier upload" }],
+    });
+    await upload([file]);
+    expect(body()).toContain("deck.pptx: only partly checked.");
+    expect(body()).toContain("Overlaps an earlier upload");
+    expect(body()).toContain("The text from notes.txt is still in the box.");
+    expect(text).toHaveBeenCalledTimes(1);
+    await click("Load the text anyway");
+    expect(text).toHaveBeenLastCalledWith("Compr");
+    expect(body()).toContain("Only the first 5 characters were loaded.");
+    expect(body()).not.toContain("is still in the box");
+    expect(screen.queryByRole("button", { name: "Load the text anyway" })).toBeNull();
+    server.routes["POST /api/scan"] = scanned({
+      filename: "deck.pptx", flagged: true, status: "flagged", can_use: false, message: "Blocked", text: undefined,
+    });
+    await upload([file]);
+    expect(body()).toContain("deck.pptx was flagged and not loaded.");
+    expect(body()).toContain("The text from deck.pptx is still in the box.");
+  });
+
+  it("names an unchecked picture and an empty file, and notes a cut the server made", async () => {
+    const server = backend({ "POST /api/scan": scanned({ status: "unchecked", can_use: false, text: "" }) });
+    render(<UploadScan onText={() => {}} />);
+    await upload([file]);
+    expect(body()).toContain("notes.txt: images not checked.");
+    expect(screen.queryByRole("button", { name: "Load the text anyway" })).toBeNull();
+    server.routes["POST /api/scan"] = scanned({ text: "" });
+    await upload([file]);
+    expect(body()).toContain("notes.txt: nothing flagged, but it has no text to load.");
+    server.routes["POST /api/scan"] = scanned({ text: "Heat", truncated: true });
+    await upload([file]);
+    expect(body()).toContain("Only the first 30,000 characters were loaded.");
   });
 
   it("shows why a file could not be checked", async () => {

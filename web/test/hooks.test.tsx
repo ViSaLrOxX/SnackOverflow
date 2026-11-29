@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setTokenGetter } from "../src/api";
 import { parseRoute, useRoute, go } from "../src/hooks/useRoute";
 import { useRecorder } from "../src/hooks/useRecorder";
 import { useSessionSocket } from "../src/hooks/useSessionSocket";
@@ -93,6 +94,8 @@ describe("room updates", () => {
     const first = FakeSocket.all[0];
     expect(first.url).toBe("ws://app.test/ws/sessions/AB");
     first.onopen!();
+    await tick();
+    expect(first.sent).toEqual([]);
     first.say({ event: "session_updated" });
     first.say({ event: "other" });
     first.onmessage!({ data: "not json" });
@@ -118,6 +121,21 @@ describe("room updates", () => {
     FakeSocket.all.at(-1)!.onclose!();
     await tick(20_000);
     expect(FakeSocket.all).toHaveLength(11);
+  });
+
+  it("signs the socket in when there is a token, and closes it when none can be had", async () => {
+    setTokenGetter(async () => "tok");
+    renderHook(() => useSessionSocket("AB", () => {}));
+    FakeSocket.all[0].onopen!();
+    await tick();
+    expect(FakeSocket.all[0].sent).toEqual([{ token: "tok" }]);
+    setTokenGetter(async () => {
+      throw new Error("login required");
+    });
+    FakeSocket.all[0].onopen!();
+    await tick();
+    expect(FakeSocket.all[0].closed).toBe(true);
+    setTokenGetter(async () => null);
   });
 
   it("stops retrying when the server refuses the room", async () => {

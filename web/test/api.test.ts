@@ -35,7 +35,7 @@ const calls: [string, () => Promise<unknown>, string, string, object?][] = [
   ["session", () => api.session("C", "a b"), "GET", "/api/sessions/C?user_id=a%20b"],
   ["setReference", () => api.setReference("C", "u", spoken), "POST", "/api/sessions/C/reference", { user_id: "u", consent: "true", text: "words" }],
   ["approveKeyPoints", () => api.approveKeyPoints("C", "u", ["k"]), "PUT", "/api/sessions/C/key-points", { user_id: "u", key_points: ["k"] }],
-  ["handoff", () => api.handoff("C"), "GET", "/api/sessions/C/handoff"],
+  ["handoff", () => api.handoff("C", "a b"), "GET", "/api/sessions/C/handoff?user_id=a%20b"],
   ["submitTurn", () => api.submitTurn("C", "u", { text: "  ", consent: false }), "POST", "/api/sessions/C/turns", { user_id: "u", consent: "false", lang: "en" }],
   ["aiTurn", () => api.aiTurn("C", "u", "omit"), "POST", "/api/sessions/C/ai-turns", { user_id: "u", style: "omit" }],
   ["finish", () => api.finish("C", "u"), "POST", "/api/sessions/C/finish", { user_id: "u" }],

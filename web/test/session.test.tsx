@@ -141,7 +141,7 @@ describe("setting up", () => {
     });
     const { server } = await open(setup, {
       "POST /api/sessions/AB123/reference": saved,
-      "POST /api/scan": { filename: "n.txt", flagged: false, flags: [], stages: [], message: "ok", text: "From the file text" },
+      "POST /api/scan": { filename: "n.txt", flagged: false, status: "passed", flags: [], notices: [], stages: [], message: "ok", text: "From the file text" },
       "PUT /api/sessions/AB123/key-points": room({ status: "active" }),
     });
     await act(async () => void fireEvent.change(field("File to check"), { target: { files: [new File(["x"], "n.txt")] } }));
@@ -207,7 +207,7 @@ describe("taking a turn", () => {
     expect(body()).toContain("How your turn (1) came through");
     expect(body()).toContain("Compared as: “Heat moves”");
     expect(body()).toContain("not counted against you): noisy");
-    expect(body()).toContain("+30 XP for taking part.");
+    expect(body()).toContain("A turn that touches at least one key point earns 30 XP.");
     expect(body()).not.toContain("Something shifted");
   });
 
@@ -244,6 +244,18 @@ describe("taking a turn", () => {
     await update(finished({ reference_audio_url: null, turns: [] }));
     expect(button(/Start recording/)).toBeTruthy();
     removeMicrophone();
+  });
+
+  it("keeps the comparison and the results from people who may not see them yet", async () => {
+    const { server, update } = await open(room({ is_owner: false, turns: [turn(0, { user_id: "u1" })] }), {
+      "GET /api/sessions/AB123/handoff": { turn_index: 1, from: "Ben", is_ai: false, audio_url: null, transcript: "Heat moves." },
+    });
+    expect(body()).toContain("Your turn (1) is in");
+    expect(body()).toContain("How each turn compared stays hidden until the chain finishes");
+    expect(body()).not.toContain("Something shifted");
+    await update(finished({ is_owner: false, revealed: false, is_member: false, turns: [] }));
+    expect(body()).toContain("only the lecturer and the people in this chain can see its results");
+    expect(server.calls.some((c) => c.path.includes("/dna"))).toBe(false);
   });
 
   it("explains a failed handoff", async () => {

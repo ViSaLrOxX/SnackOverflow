@@ -171,7 +171,7 @@ describe("class page", () => {
   it("loads notes from a file", async () => {
     backend({
       "GET /api/dashboard": { ...dashboard, hardest_turn: null },
-      "POST /api/scan": { filename: "n.txt", flagged: false, flags: [], stages: [], message: "ok", text: "x".repeat(13000) },
+      "POST /api/scan": { filename: "n.txt", flagged: false, status: "passed", flags: [], notices: [], stages: [], message: "ok", text: "x".repeat(13000) },
     });
     render(<ClassPage />);
     await flush();
@@ -179,6 +179,7 @@ describe("class page", () => {
     await act(async () => void fireEvent.change(field("File to check"), { target: { files: [new File(["x"], "n.txt")] } }));
     await flush();
     expect(field("Notes").value).toHaveLength(12000);
+    expect(body()).toContain("Only the first 12,000 characters were loaded.");
   });
 
   it("explains an empty or unavailable dashboard", async () => {

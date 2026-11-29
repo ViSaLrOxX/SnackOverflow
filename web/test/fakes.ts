@@ -6,11 +6,15 @@ export class FakeSocket {
   onclose: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
   closed = false;
+  sent: unknown[] = [];
   constructor(public url: string) {
     FakeSocket.all.push(this);
   }
   say(message: object) {
     this.onmessage!({ data: JSON.stringify(message) });
+  }
+  send(data: string) {
+    this.sent.push(JSON.parse(data));
   }
   close() {
     this.closed = true;
