@@ -19,7 +19,7 @@ from ..wc import drift, uploadscan
 from ..wc.judge import parse_key_point
 from ..wc.sample import SAMPLE
 from .common import TEXT_LIMIT, actor, get_user, removed_on_failure, screen_text
-from .sessions import add_turn, clean_course, session_view
+from .sessions import add_turn, clean_course, load, require_owner, session_view
 
 router = APIRouter(prefix="/api", tags=["extras"])
 
@@ -130,9 +130,11 @@ def _library_path(user_id: str):
 
 @router.post("/scan")
 async def scan_upload(user_id: str = Form(...), file: UploadFile = File(...), web_consent: bool = Form(False),
-                      offline: bool = Form(False),
-                      db: AsyncSession = Depends(get_db)) -> dict:
+                      room_code: str | None = Form(None, max_length=8), db: AsyncSession = Depends(get_db)) -> dict:
     user = await get_user(db, user_id)
+    room = await load(db, room_code) if room_code is not None else None
+    if room is not None:
+        require_owner(room, user.id)
     data = await file.read(uploadscan.MAX_UPLOAD + 1)
     if not data:
         raise HTTPException(400, "The file is empty")
@@ -143,8 +145,8 @@ async def scan_upload(user_id: str = Form(...), file: UploadFile = File(...), we
     allowed, reason = web_consent, "Tick the web search box to look for the source online."
     if settings.offline_only:
         allowed, reason = False, "Offline only mode is on, so the source search was skipped."
-    elif offline:
-        allowed, reason = False, "This is an offline room, so the source search was skipped."
+    elif room is not None and room.offline:
+        allowed, reason = False, "This room is offline, so the source search was skipped."
     unlogged: list[datalog.DataLogUnavailable] = []
 
     async def note(*call) -> None:

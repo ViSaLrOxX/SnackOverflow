@@ -74,8 +74,8 @@ def screen_text(text: str) -> None:
 
 
 async def read_input(session_id: str, text: str | None, audio: UploadFile | None, consent: bool,
-                     min_chars: int = 1, screen: bool = False) -> SpokenInput:
-    spoken = await _read(session_id, text, audio, consent)
+                     min_chars: int = 1, screen: bool = False, keep_audio: bool = True) -> SpokenInput:
+    spoken = await _read(session_id, text, audio, consent, keep_audio)
     try:
         if len(spoken.text) > TEXT_LIMIT:
             raise HTTPException(413, f"Study text exceeds {TEXT_LIMIT:,} characters")
@@ -115,13 +115,17 @@ async def kept_if_saved(spoken: SpokenInput) -> AsyncIterator[None]:
         raise
 
 
-async def _read(session_id: str, text: str | None, audio: UploadFile | None, consent: bool) -> SpokenInput:
+async def _read(session_id: str, text: str | None, audio: UploadFile | None, consent: bool, keep_audio: bool) -> SpokenInput:
     if audio is not None and audio.filename:
         if not consent:
             raise HTTPException(400, "Recording consent is required to upload audio (consent=true)")
         data = await audio.read(storage.MAX_BYTES + 1)
         try:
-            path = await asyncio.to_thread(storage.save_audio, session_id, data, audio.filename)
+            path = None
+            if keep_audio:
+                path = await asyncio.to_thread(storage.save_audio, session_id, data, audio.filename)
+            else:
+                storage.audio_suffix(data, audio.filename)
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
         try:
@@ -129,13 +133,16 @@ async def _read(session_id: str, text: str | None, audio: UploadFile | None, con
         except (voice.VoiceUnavailable, datalog.DataLogUnavailable) as e:
             if text and text.strip():
                 return SpokenInput(text.strip(), "audio", path, None)
-            await asyncio.to_thread(storage.delete_file, path)
+            if path:
+                await asyncio.to_thread(storage.delete_file, path)
             raise HTTPException(503, str(e)) from e
         except httpx.HTTPError as e:
-            await asyncio.to_thread(storage.delete_file, path)
+            if path:
+                await asyncio.to_thread(storage.delete_file, path)
             raise HTTPException(502, f"Transcription failed: {e}") from e
         if not transcript:
-            await asyncio.to_thread(storage.delete_file, path)
+            if path:
+                await asyncio.to_thread(storage.delete_file, path)
             raise HTTPException(422, "No speech detected in the recording")
         return SpokenInput(transcript, "audio", path, confidence)
 

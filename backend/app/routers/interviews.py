@@ -77,7 +77,7 @@ async def answer(interview_id: str, user_id: str = Form(...), text: str | None =
         current = iv.turns[-1]
         try:
             with datalog.scope(f"user:{iv.user_id}", offline=iv.offline):
-                spoken = await read_input(f"interview-{iv.id}", text, audio, consent)
+                spoken = await read_input(f"interview-{iv.id}", text, audio, consent, keep_audio=False)
                 current.answer = spoken.text
                 current.feedback = await engine.feedback(iv, current.question, spoken.text)
                 iv.turns.append(InterviewTurn(id=new_id(), idx=len(iv.turns), question=await engine.next_question(iv)))

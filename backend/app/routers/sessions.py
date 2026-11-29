@@ -326,21 +326,21 @@ async def handoff(code: str, user_id: str | None = None, db: AsyncSession = Depe
 @router.post("/{code}/turns")
 async def submit_turn(code: str, user_id: str = Form(...), text: str | None = Form(None),
                       audio: UploadFile | None = File(None), consent: bool = Form(False),
-                      lang: Language = Form("en"), turn_index: int | None = Form(None, ge=0),
+                      lang: Language = Form("en"), turn_index: int = Form(..., ge=0),
                       db: AsyncSession = Depends(get_db)) -> dict:
     user = await get_user(db, user_id)
     async with hub.lock(code.upper()):
         session = await load(db, code)
         if session.status != "active":
             raise HTTPException(409, f"Session is {session.status}, not accepting turns")
-        if turn_index is not None and turn_index != len(session.turns):
-            raise HTTPException(409, "Someone else already took that turn. Reload to hear the latest voice.")
+        if turn_index != len(session.turns):
+            raise HTTPException(409, "The chain has moved on. Hear the latest whisper before submitting.")
         require_turn(session, user.id)
         speaker: str = user.name
         speaker_id: str | None = user.id
         if session.mode == "seats":
             seat = seat_at(session, len(session.turns))
-            assert seat is not None  # require_turn refused an empty seat
+            assert seat is not None
             speaker, speaker_id = seat["name"], seat["user_id"]
             if speaker_id == session.owner_id:
                 owner = await db.get(User, session.owner_id)
@@ -749,7 +749,6 @@ async def delete_session(code: str, user_id: str | None = Query(None), db: Async
         for model in (ConfidenceRecord, Practice):
             await db.execute(sql_delete(model).where(or_(model.session_id == session.id,
                                                          model.source_session == session.id)))
-        # Practice built on a key point from this room holds a copy of it.
         await db.execute(sql_delete(Challenge).where(Challenge.source_session == session.id))
         interviews = list(await db.scalars(select(Interview).where(Interview.source_session == session.id)))
         for interview in interviews:
