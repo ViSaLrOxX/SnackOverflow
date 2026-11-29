@@ -65,7 +65,7 @@ export function ShareWithModule() {
             </label>
             <label className="check">
               <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-              <span>From now on, add my practice, game and interview scores and my confidence ratings to this module's totals. The lecturer, and their organisation if they share the module, see totals only, once at least {data.min_students} students have results. My name and answers aren't shown. I can leave at any time and my results are removed from the totals.</span>
+              <span>From now on, add my quiz answers, practice, game and interview scores and my confidence ratings to this module's totals. The lecturer, and their organisation if they share the module, see totals only, once at least {data.min_students} students have results. My name and answers aren't shown. I can leave at any time and my results are removed from the totals.</span>
             </label>
             <button className="btn primary" disabled={busy || !agree || code.trim().length < 4}>Join module</button>
           </form>
