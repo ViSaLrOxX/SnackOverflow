@@ -4,7 +4,9 @@ import logging
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
@@ -17,6 +19,7 @@ from .routers import (arena, calibration, consent, extras, games, insight, insig
                       orgs, sessions, socratic, users)
 from .routers.common import actor
 from .services import storage, voice
+from .services.single_instance import single_instance
 from .wc import uploadscan
 
 logging.basicConfig(level=logging.INFO)
@@ -24,10 +27,11 @@ logging.basicConfig(level=logging.INFO)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    await init_db()
-    await datalog.load_consents()
     settings.storage_dir.mkdir(parents=True, exist_ok=True)
-    yield
+    with single_instance(settings.storage_dir):
+        await init_db()
+        await datalog.load_consents()
+        yield
 
 
 app = FastAPI(title="Whisper Chain API", lifespan=lifespan)
@@ -36,6 +40,15 @@ app = FastAPI(title="Whisper Chain API", lifespan=lifespan)
 @app.exception_handler(datalog.DataLogUnavailable)
 async def data_log_unavailable(_, error: datalog.DataLogUnavailable) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, status_code=503)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, error: RequestValidationError) -> Response:
+    try:
+        return await request_validation_exception_handler(request, error)
+    except RecursionError:
+        # The usual reply repeats what was sent, which cannot be done for very deeply nested JSON.
+        return JSONResponse({"detail": "the request body is nested too deeply"}, status_code=422)
 
 
 app.add_middleware(datalog.MarkAgentRequests)
