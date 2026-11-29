@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import { spokenUtterance, warmVoices } from "../speech";
 
 interface Recognition {
   lang: string;
@@ -91,7 +92,7 @@ export function useSpeech(userId: string, onHeard: (text: string) => void) {
     setEngine("browser");
     setSpeaking(true);
     await new Promise<void>((resolve) => {
-      const utterance = new SpeechSynthesisUtterance(text);
+      const utterance = spokenUtterance(text);
       utterance.onend = utterance.onerror = () => resolve();
       window.speechSynthesis.speak(utterance);
     });
@@ -100,11 +101,14 @@ export function useSpeech(userId: string, onHeard: (text: string) => void) {
     return true;
   }, [userId, canSpeak, stopSpeaking]);
 
-  useEffect(() => () => {
-    turn.current++;
-    recognition.current?.stop();
-    audio.current?.pause();
-    if (canSpeak) window.speechSynthesis.cancel();
+  useEffect(() => {
+    if (canSpeak) warmVoices();
+    return () => {
+      turn.current++;
+      recognition.current?.stop();
+      audio.current?.pause();
+      if (canSpeak) window.speechSynthesis.cancel();
+    };
   }, [canSpeak]);
 
   return { speak, stopSpeaking, listen, stopListening, speaking, listening, canListen, canSpeak, engine };
