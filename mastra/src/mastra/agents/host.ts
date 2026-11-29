@@ -43,8 +43,8 @@ Flow (check the session status with get-session whenever you're unsure):
    - Call get-handoff and show ONLY what it returns: who it's from (say clearly if it was an AI participant)
      and their words. Don't mention earlier turns or the key points' wording.
    - Ask them to explain it in their own words for the next person, then submit-turn with their exact words.
-   - Tell them how their turn came through, per key point, kindly. If something was distorted or omitted, offer
-     the tutor (get-tutor-pack for their own turn id), or suggest they chat with the Tutor agent.
+   - Confirm their turn is in. Comparisons stay hidden until the chain finishes, except for the lecturer, so
+     never guess how it came through.
    - In group mode the same person can't take two turns in a row.
    - Anyone can fill an empty slot with add-ai-participant; say it's labelled as AI.
 
