@@ -302,7 +302,6 @@ export function judge(keyPoint: string, text: string, wrong: string[] = [], refe
     const evidence = sentences(text).find((s) => wrongPresent(s, mistake)) ?? quote;
     return { status: "distorted", evidence, note: `It states the known mistake "${mistake}".` };
   }
-  const kpDenied = splitDenied(keyPoint).denied;
   const ruled = ruledOut(keyPoint, text, kept);
   if (ruled) {
     return { status: "distorted", evidence: quote, note: `It states "${ruled}", which the point itself rules out.` };
