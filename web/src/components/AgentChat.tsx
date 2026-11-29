@@ -42,7 +42,7 @@ export function AgentChat({ agent, scope = "main", context, compact = false }: {
   const [approval, setApproval] = useState<PendingApproval | null>(null);
   const [loading, setLoading] = useState(true);
   const abort = useRef<AbortController | null>(null);
-  const bottom = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setThread(storedThread(key));
@@ -64,8 +64,10 @@ export function AgentChat({ agent, scope = "main", context, compact = false }: {
     };
   }, [agent, thread]);
 
+  // Only the message list scrolls: scrolling an element into view would move the whole page as well.
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "nearest" });
+    const list = log.current!;
+    list.scrollTop = list.scrollHeight;
   }, [messages, activity]);
 
   const handlers = useCallback((replyId: string): StreamHandlers => ({
@@ -140,7 +142,7 @@ export function AgentChat({ agent, scope = "main", context, compact = false }: {
         </div>
         <button className="link small" onClick={newChat} disabled={busy}>New chat</button>
       </div>
-      <div className="chat-log" aria-live="polite">
+      <div className="chat-log" aria-live="polite" ref={log}>
         {loading ? (
           <p className="muted small">Loading conversation…</p>
         ) : messages.length === 0 ? (
@@ -168,7 +170,6 @@ export function AgentChat({ agent, scope = "main", context, compact = false }: {
             </div>
           </div>
         )}
-        <div ref={bottom} />
       </div>
       <ErrorNote error={error} onDismiss={() => setError(null)} />
       <form className="chat-input" onSubmit={submit}>
