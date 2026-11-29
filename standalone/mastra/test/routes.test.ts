@@ -223,7 +223,6 @@ test("starting with Auth0 settings turns sign in on", async (t) => {
   assert.equal((await fetch(url + "/", { redirect: "manual" })).headers.get("location"), "/login");
 });
 
-/** A request with any Host and Origin, which fetch does not allow. */
 function send(base: string, method: string, route: string, headers: Record<string, string>, body = "") {
   return new Promise<number>((resolve, reject) => {
     const req = http.request(base + route, { method, headers }, (res) => {
@@ -263,7 +262,6 @@ test("the local address rule and the sign-in address", () => {
   for (const host of ["", "10.0.0.5:4111", "localhost.evil", "evil.localhost:1"]) assert.ok(!sameOrigin({ host }, null), host);
   assert.ok(!sameOrigin({}, null));
   const auth = { domain: "d", clientId: "c", clientSecret: "s", baseUrl: "https://agents.example.com", sessionSecret: "x" };
-  // Behind a proxy the Host can be either the public name or the local one.
   assert.ok(sameOrigin({ host: "agents.example.com" }, auth));
   assert.ok(sameOrigin({ host: "agents.example.com", origin: "https://agents.example.com" }, auth));
   assert.ok(sameOrigin({ host: "127.0.0.1:4111", origin: "https://agents.example.com" }, auth));
