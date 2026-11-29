@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import json
+
 from typing import Annotated, Literal
 
 import httpx
@@ -10,10 +14,11 @@ from sqlalchemy import delete as sql_delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import datalog, facilitator
+from ..config import settings
 from ..ai.llm import structured
 from ..ai.schemas import GuideReply
 from ..db import (
-    ChainSession, ConceptChange, ConfidenceRecord, ConsentRecord, EgressLog, GameDoc, KeyPoint, Practice,
+    ChainSession, ConceptChange, ConfidenceRecord, ConsentRecord, EgressLog, GameDoc, Interview, KeyPoint, Practice,
     RepairAttempt, SessionLocal, Turn, User, get_db, new_id,
 )
 from ..services import knowledge_dna, participants, storage, voice, xp
@@ -21,6 +26,7 @@ from ..wc.judge import parse_key_point
 from ..wc.language import Language, resolve_language
 from ..services.realtime import hub
 from ..services.tutor import tutor_pack
+from ..socketauth import signed_in
 from .common import actor, get_user, read_input
 
 router = APIRouter(prefix="/api/sessions", tags=["whisper-chain"])
@@ -73,8 +79,15 @@ def require_owner(session: ChainSession, user_id: str) -> None:
         raise HTTPException(403, "Only the session owner (lecturer) can do this")
 
 
+FINISHED = ("repair", "complete")
+OUTSIDERS = "Only the lecturer and the people in this chain can do this"
+
+
 def revealed(session: ChainSession, user_id: str | None) -> bool:
-    return session.owner_id == user_id or session.status in ("repair", "complete")
+    if session.owner_id == user_id:
+        return True
+    return session.status in FINISHED and (
+        session.visibility == "public" or took_part(session, user_id))
 
 
 def took_part(session: ChainSession, user_id: str | None) -> bool:
@@ -86,10 +99,15 @@ def took_part(session: ChainSession, user_id: str | None) -> bool:
 
 def require_part(session: ChainSession, user_id: str) -> None:
     if not took_part(session, user_id):
-        raise HTTPException(403, "Only the lecturer and the people in this chain can do this")
+        raise HTTPException(403, OUTSIDERS)
 
 
-def turn_view(turn: Turn, show: bool) -> dict:
+def require_revealed(session: ChainSession, user_id: str | None, waiting: str) -> None:
+    if not revealed(session, user_id):
+        raise HTTPException(403, OUTSIDERS if session.status in FINISHED else waiting)
+
+
+def turn_view(turn: Turn, show: bool, compared: bool = True) -> dict:
     base = {"id": turn.id, "index": turn.idx, "speaker": turn.display_name, "user_id": turn.user_id,
             "is_ai": turn.is_ai, "ai_style": turn.ai_style, "input_mode": turn.input_mode, "lang": turn.lang or "en",
             "created_at": turn.created_at.isoformat()}
@@ -99,10 +117,13 @@ def turn_view(turn: Turn, show: bool) -> dict:
             "audio_url": storage.media_url(turn.audio_path),
             "transcription_confidence": turn.transcription_confidence,
             "transcription_concerns": turn.transcription_concerns,
+            "translation": turn.translation,
+        })
+    if show and compared:
+        base.update({
             "summary": turn.summary,
             "planted_change": turn.planted_change,
             "analysed_by": turn.analysed_by,
-            "translation": turn.translation,
             "changes": [{"key_point_id": c.key_point_id, "status": c.status, "evidence": c.evidence, "note": c.note}
                         for c in turn.changes],
         })
@@ -117,6 +138,7 @@ def session_view(session: ChainSession, user_id: str | None) -> dict:
         "id": session.id, "code": session.code, "topic": session.topic, "mode": session.mode,
         "visibility": session.visibility, "status": session.status, "max_turns": session.max_turns,
         "owner_id": session.owner_id, "is_owner": is_owner, "is_member": took_part(session, user_id),
+        "revealed": show_all,
         "offline": session.offline,
         "course": session.course if is_owner else None,
         "seats": [{"name": s["name"], "mine": s["user_id"] == user_id} if s else None for s in session.seats]
@@ -124,9 +146,8 @@ def session_view(session: ChainSession, user_id: str | None) -> dict:
         "reference_text": session.reference_text if show_all else None,
         "reference_audio_url": storage.media_url(session.reference_audio) if show_all else None,
         "key_points": [{"id": kp.id, "text": kp.text, "approved": kp.approved,
-                        "wrong": (kp.wrong or []) if show_all else []} for kp in session.key_points]
-        if show_all or mine else [],
-        "turns": [turn_view(t, show_all or t.id in mine) for t in session.turns],
+                        "wrong": kp.wrong or []} for kp in session.key_points] if show_all else [],
+        "turns": [turn_view(t, show_all or t.id in mine, show_all) for t in session.turns],
         "repairs": [{"id": r.id, "kind": r.kind, "text": r.text, "score": r.score, "success": r.success,
                      "results": r.results, "created_at": r.created_at.isoformat()} for r in session.repairs]
         if show_all else [],
@@ -173,7 +194,7 @@ async def add_turn(db: AsyncSession, session: ChainSession, *, text: str, displa
     session.turns.append(turn)
     if len(session.turns) >= session.max_turns:
         session.status = "repair"
-    if user_id and not is_ai:
+    if user_id and not is_ai and any(r.status != "omitted" for r in results):
         await xp.award(db, user_id, "chain_participation", session.id, ref_id=turn.id)
     await db.commit()
     await push(session)
@@ -218,8 +239,9 @@ async def set_reference(code: str, user_id: str = Form(...), text: str | None = 
         require_owner(session, user_id)
         if session.turns:
             raise HTTPException(409, "The chain has already started")
+        replaced = session.reference_audio
         with datalog.scope(session.id, offline=session.offline):
-            spoken = await read_input(session.id, text, audio, consent, min_chars=10)
+            spoken = await read_input(session.id, text, audio, consent, min_chars=10, screen=True)
             suggestions, extracted_by = await knowledge_dna.extract_key_points(session.topic, spoken.text)
         session.reference_text, session.reference_audio = spoken.text, spoken.audio_path
         session.key_points.clear()
@@ -227,6 +249,9 @@ async def set_reference(code: str, user_id: str = Form(...), text: str | None = 
                                   for i, t in enumerate(suggestions))
         session.status = "reference_pending"
         await db.commit()
+        if replaced:
+            await asyncio.to_thread(storage.delete_file, replaced)
+        await push(session)
     return {**session_view(session, user_id), "extracted_by": extracted_by}
 
 
@@ -256,18 +281,35 @@ async def approve_key_points(code: str, body: ApproveKeyPoints, db: AsyncSession
 @router.put("/{code}/course")
 async def set_course(code: str, body: SetCourse, db: AsyncSession = Depends(get_db)) -> dict:
     body.user_id = await actor(db, body.user_id)
-    session = await load(db, code)
-    require_owner(session, body.user_id)
-    session.course = clean_course(body.course)
-    await db.commit()
+    async with hub.lock(code.upper()):
+        session = await load(db, code)
+        require_owner(session, body.user_id)
+        session.course = clean_course(body.course)
+        await db.commit()
     return session_view(session, body.user_id)
 
 
+def require_turn(session: ChainSession, user_id: str) -> None:
+    if session.mode == "individual" and session.owner_id != user_id:
+        raise HTTPException(403, "This is a solo study room: only the person who opened it takes turns")
+    if session.mode == "group" and session.turns and session.turns[-1].user_id == user_id:
+        raise HTTPException(409, "Wait for someone else to take the next turn")
+    if session.mode == "seats":
+        index = len(session.turns)
+        seat = seat_at(session, index)
+        if seat is None:
+            raise HTTPException(409, f"Seat {index + 1} is empty: give it a name or fill it with an AI participant")
+        if seat["user_id"] != user_id and session.owner_id != user_id:
+            raise HTTPException(403, f"Seat {index + 1} belongs to {seat['name']}")
+
+
 @router.get("/{code}/handoff")
-async def handoff(code: str, db: AsyncSession = Depends(get_db)) -> dict:
+async def handoff(code: str, user_id: str | None = None, db: AsyncSession = Depends(get_db)) -> dict:
+    user = await get_user(db, user_id)
     session = await load(db, code)
     if session.status != "active":
         raise HTTPException(409, f"Session is {session.status}")
+    require_turn(session, user.id)
     if session.turns:
         last = session.turns[-1]
         translated = bool(last.translation)
@@ -290,30 +332,21 @@ async def submit_turn(code: str, user_id: str = Form(...), text: str | None = Fo
         session = await load(db, code)
         if session.status != "active":
             raise HTTPException(409, f"Session is {session.status}, not accepting turns")
-        if session.mode == "individual" and session.owner_id != user.id:
-            raise HTTPException(403, "This is a solo study room: only the person who opened it takes turns")
-        last = session.turns[-1] if session.turns else None
-        if session.mode == "group" and last and last.user_id == user.id:
-            raise HTTPException(409, "Wait for someone else to take the next turn")
+        require_turn(session, user.id)
         speaker, speaker_id = user.name, user.id
         if session.mode == "seats":
-            index = len(session.turns)
-            seat = seat_at(session, index)
-            if seat is None:
-                raise HTTPException(409, f"Seat {index + 1} is empty: give it a name or fill it with an AI participant")
-            if seat["user_id"] != user.id and session.owner_id != user.id:
-                raise HTTPException(403, f"Seat {index + 1} belongs to {seat['name']}")
+            seat = seat_at(session, len(session.turns))
             speaker, speaker_id = seat["name"], seat["user_id"]
             if speaker_id == session.owner_id:
                 owner = await db.get(User, session.owner_id)
                 if owner is None or owner.name.casefold() != speaker.casefold():
                     speaker_id = None
         with datalog.scope(session.id, offline=session.offline):
-            spoken = await read_input(session.id, text, audio, consent)
+            spoken = await read_input(session.id, text, audio, consent, screen=True)
             turn = await add_turn(db, session, text=spoken.text, display_name=speaker, user_id=speaker_id,
                                   input_mode=spoken.mode, audio_path=spoken.audio_path,
                                   confidence=spoken.confidence, lang=lang)
-    return turn_view(turn, show=True)
+    return turn_view(turn, show=True, compared=revealed(session, user.id))
 
 
 class TakeSeat(BaseModel):
@@ -425,30 +458,58 @@ async def finish_chain(code: str, body: UserRef, db: AsyncSession = Depends(get_
 async def get_dna(code: str, user_id: str | None = None, db: AsyncSession = Depends(get_db)) -> dict:
     user_id = await actor(db, user_id)
     session = await load(db, code)
-    if not revealed(session, user_id):
-        raise HTTPException(403, "Knowledge DNA is revealed when the chain finishes")
+    require_revealed(session, user_id, "Knowledge DNA is revealed when the chain finishes")
     return knowledge_dna.build_dna(session, reveal=True)
 
 
 @router.post("/{code}/replay")
 async def voiced_replay(code: str, body: UserRef, db: AsyncSession = Depends(get_db)) -> dict:
     body.user_id = await actor(db, body.user_id)
-    session = await load(db, code)
-    if not revealed(session, body.user_id):
-        raise HTTPException(403, "Replay is available when the chain finishes")
-    require_part(session, body.user_id)
-    dna = knowledge_dna.build_dna(session, reveal=True)
-    items = []
-    for row in dna["key_points"]:
-        if not row["first_change"]:
-            continue
+    async with hub.lock(f"replay:{code.upper()}"):
+        session = await load(db, code)
+        require_revealed(session, body.user_id, "Replay is available when the chain finishes")
+        require_part(session, body.user_id)
+        rows = [r for r in knowledge_dna.build_dna(session, reveal=True)["key_points"] if r["first_change"]]
         with datalog.scope(session.id, offline=session.offline):
-            line = await knowledge_dna.replay_line(session.topic, row["text"], row["first_change"])
-            audio = await voice.synthesize(line)
-        path = storage.save_audio(session.id, audio, "replay.mp3") if audio else None
+            key = replay_key(rows)
+            doc = await db.get(GameDoc, replay_id(session.id), populate_existing=True)
+            if doc is not None and doc.data["key"] == key:
+                items = doc.data["items"]
+            else:
+                items = await narrate(session, rows)
+                stale = doc.data["items"] if doc is not None else []
+                if doc is None:
+                    doc = GameDoc(id=replay_id(session.id), kind="replay", data={})
+                    db.add(doc)
+                doc.data = {"key": key, "session": session.id, "items": items}
+                await db.commit()
+                for item in stale:
+                    if item["audio_url"]:
+                        await asyncio.to_thread(storage.delete_file, item["audio_url"].removeprefix("/api/media/"))
+    return {"items": items, "voiced": any(i["audio_url"] for i in items)}
+
+
+def replay_id(session_id: str) -> str:
+    return f"r{session_id}"[:16]
+
+
+def replay_key(rows: list[dict]) -> str:
+    basis = {"rows": [[r["key_point_id"], r["first_change"]] for r in rows],
+             "voice": settings.tts_enabled and datalog.cloud_allowed("elevenlabs"),
+             "writer": bool(settings.provider_key(settings.analysis_provider))
+             and datalog.cloud_allowed(settings.analysis_provider)}
+    return hashlib.sha256(json.dumps(basis, sort_keys=True, default=str).encode()).hexdigest()
+
+
+async def narrate(session: ChainSession, rows: list[dict]) -> list[dict]:
+    items = []
+    for row in rows:
+        line = await knowledge_dna.replay_line(session.topic, row["text"], row["first_change"])
+        audio = await voice.synthesize(line)
+        path = await asyncio.to_thread(storage.save_audio, session.id, audio, "replay.mp3") if audio else None
         items.append({"key_point_id": row["key_point_id"], "turn_index": row["first_change"]["turn_index"],
                       "text": line, "audio_url": storage.media_url(path)})
-    return {"items": items, "voiced": any(i["audio_url"] for i in items)}
+    return items
 
 
 @router.post("/{code}/repairs")
@@ -464,7 +525,7 @@ async def submit_repair(code: str, user_id: str = Form(...),
         require_part(session, user.id)
         last = session.turns[-1] if session.turns else None
         with datalog.scope(session.id, offline=session.offline):
-            spoken = await read_input(session.id, text, audio, consent, min_chars=10)
+            spoken = await read_input(session.id, text, audio, consent, min_chars=10, screen=True)
             results, _, summary, _ = await knowledge_dna.analyse_text(
                 session.topic, session.key_points, knowledge_dna.english(last) if last else "", spoken.text,
                 session.reference_text or "")
@@ -482,12 +543,14 @@ async def submit_repair(code: str, user_id: str = Form(...),
 
         awarded = []
         if success:
+            members = sorted({t.user_id for t in session.turns if t.user_id} | {user.id})
+            await xp.reserve(db, members)
             awarded += await xp.award(db, user.id, "knowledge_repair", session.id, ref_id=session.id)
             if kind == "group_repair" and session.status != "complete":
                 session.status = "complete"
                 people = {t.user_id or t.display_name for t in session.turns if not t.is_ai} | {user.id}
                 if len(people) > 1:
-                    for uid in {t.user_id for t in session.turns if t.user_id} | {user.id}:
+                    for uid in members:
                         awarded += await xp.award(db, uid, "group_challenge", session.id, ref_id=session.id)
         await db.commit()
         await push(session)
@@ -504,9 +567,8 @@ async def turn_tutor(code: str, turn_id: str, body: UserRef, db: AsyncSession = 
     turn = next((t for t in session.turns if t.id == turn_id), None)
     if turn is None:
         raise HTTPException(404, "Turn not found")
+    require_revealed(session, body.user_id, "The tutor opens when the chain finishes")
     if turn.user_id != body.user_id:
-        if not revealed(session, body.user_id):
-            raise HTTPException(403, "You can open the tutor for your own turn while the chain runs")
         require_part(session, body.user_id)
     with datalog.scope(session.id, offline=session.offline):
         return await tutor_pack(session, turn)
@@ -527,34 +589,34 @@ class Question(BaseModel):
 
 
 def require_member(session: ChainSession, user_id: str) -> None:
-    if not revealed(session, user_id):
-        raise HTTPException(403, "Available when the chain finishes")
+    require_revealed(session, user_id, "Available when the chain finishes")
     require_part(session, user_id)
 
 
 @router.put("/{code}/verdicts")
 async def group_verdict(code: str, body: Verdict, db: AsyncSession = Depends(get_db)) -> dict:
     body.user_id = await actor(db, body.user_id)
-    session = await load(db, code)
-    if session.status not in ("repair", "complete"):
-        raise HTTPException(409, "Verdicts open when the chain finishes")
-    require_member(session, body.user_id)
-    turn = next((t for t in session.turns if t.id == body.turn_id), None)
-    change = next((c for c in turn.changes if c.key_point_id == body.key_point_id), None) if turn else None
-    if change is None:
-        raise HTTPException(404, "No such Knowledge DNA cell")
-    if body.status is None:
-        if change.auto_status:
-            change.status, change.auto_status, change.verdict_reason = change.auto_status, None, None
-    else:
-        if not body.reason.strip():
-            raise HTTPException(422, "Say why the group disagrees")
-        automatic = change.auto_status or change.status
-        change.status = body.status
-        change.auto_status = automatic
-        change.verdict_reason = body.reason.strip()
-    await db.commit()
-    await push(session)
+    async with hub.lock(code.upper()):
+        session = await load(db, code)
+        if session.status not in ("repair", "complete"):
+            raise HTTPException(409, "Verdicts open when the chain finishes")
+        require_member(session, body.user_id)
+        turn = next((t for t in session.turns if t.id == body.turn_id), None)
+        change = next((c for c in turn.changes if c.key_point_id == body.key_point_id), None) if turn else None
+        if change is None:
+            raise HTTPException(404, "No such Knowledge DNA cell")
+        if body.status is None:
+            if change.auto_status:
+                change.status, change.auto_status, change.verdict_reason = change.auto_status, None, None
+        else:
+            if not body.reason.strip():
+                raise HTTPException(422, "Say why the group disagrees")
+            automatic = change.auto_status or change.status
+            change.status = body.status
+            change.auto_status = automatic
+            change.verdict_reason = body.reason.strip()
+        await db.commit()
+        await push(session)
     return knowledge_dna.build_dna(session, reveal=True)
 
 
@@ -652,10 +714,9 @@ async def delete_session(code: str, user_id: str | None = Query(None), db: Async
     async with hub.lock(code.upper()):
         session = await load(db, code)
         require_owner(session, user_id)
-        storage.delete_session_files(session.id)
         await db.execute(sql_delete(EgressLog).where(EgressLog.scope == session.id))
         await db.execute(sql_delete(ConsentRecord).where(ConsentRecord.scope == session.id))
-        for doc in await db.scalars(select(GameDoc).where(GameDoc.kind == "boss")):
+        for doc in await db.scalars(select(GameDoc).where(GameDoc.kind.in_(["boss", "replay"]))):
             if doc.data.get("session") == session.id:
                 await db.delete(doc)
         for model in (ConfidenceRecord, Practice):
@@ -663,6 +724,7 @@ async def delete_session(code: str, user_id: str | None = Query(None), db: Async
         await db.delete(session)
         await db.commit()
         datalog.set_consent(session.id, None)
+        await asyncio.to_thread(storage.delete_session_files, session.id)
     await hub.broadcast(code.upper(), "session_updated", {"code": code.upper(), "status": "deleted"})
     return {"deleted": code.upper()}
 
@@ -670,9 +732,33 @@ async def delete_session(code: str, user_id: str | None = Query(None), db: Async
 ws_router = APIRouter()
 
 
+async def may_hear(db: AsyncSession, rel_path: str, user_id: str) -> bool:
+    folder = rel_path.split("/")[0]
+    if folder.startswith("interview-"):
+        interview = await db.get(Interview, folder.removeprefix("interview-"))
+        return interview is not None and interview.user_id == user_id
+    session = await db.get(ChainSession, folder)
+    if session is None:
+        return False
+    if revealed(session, user_id) or any(t.user_id == user_id and t.audio_path == rel_path for t in session.turns):
+        return True
+    current = session.turns[-1].audio_path if session.turns else session.reference_audio
+    if session.status != "active" or rel_path != current:
+        return False
+    try:
+        require_turn(session, user_id)
+    except HTTPException:
+        return False
+    return True
+
+
 @ws_router.websocket("/ws/sessions/{code}")
 async def session_socket(ws: WebSocket, code: str) -> None:
     await ws.accept()
+    if settings.auth_enabled and not await signed_in(ws):
+        await ws.send_json({"event": "error", "data": {"message": "Sign in required"}})
+        await ws.close(code=1008)
+        return
     async with SessionLocal() as db:
         exists = await db.scalar(select(ChainSession.id).where(ChainSession.code == code.upper()))
     if not exists:

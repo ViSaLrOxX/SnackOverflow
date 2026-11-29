@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from weakref import WeakValueDictionary
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
@@ -10,11 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import settings
 from ..db import SocraticTalk, get_db, new_id
 from ..services import socratic, voice
+from ..services.realtime import named_lock
 from ..wc.socratic_lessons import LESSONS
 from .common import get_user
 
 router = APIRouter(prefix="/api/socratic", tags=["socratic"])
-_locks: dict[str, asyncio.Lock] = {}
+_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
 class Start(BaseModel):
@@ -66,7 +68,7 @@ async def start(body: Start, db: AsyncSession = Depends(get_db)) -> dict:
 @router.post("/{talk_id}/reply")
 async def reply(talk_id: str, body: Reply, db: AsyncSession = Depends(get_db)) -> dict:
     await load(db, talk_id, body.user_id)
-    async with _locks.setdefault(talk_id, asyncio.Lock()):
+    async with named_lock(_locks, talk_id):
         talk = await db.scalar(select(SocraticTalk).where(SocraticTalk.id == talk_id)
                                .with_for_update().execution_options(populate_existing=True))
         if talk is None:

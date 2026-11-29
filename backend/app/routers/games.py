@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from weakref import WeakValueDictionary
 from datetime import date
 from types import SimpleNamespace
 
@@ -14,6 +15,7 @@ from ..ai.llm import structured
 from ..ai.schemas import GuideReply
 from ..db import GameDoc, get_db, new_id, now
 from ..services import confidence as calibration, knowledge_dna, xp
+from ..services.realtime import named_lock
 from ..wc.content import BOSS_ENTROPY, DETECTIVE
 from ..wc.interview_rules import clarity
 from ..wc.judge import parse_key_point
@@ -22,12 +24,12 @@ from .sessions import load as load_session
 from .sessions import require_member
 
 router = APIRouter(prefix="/api", tags=["games"])
-_locks: dict[str, asyncio.Lock] = {}
+_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 WEIGHTS = {"retained": 1.0, "partial": 0.5, "omitted": 0.0, "distorted": 0.0}
 
 
 def _lock(doc_id: str) -> asyncio.Lock:
-    return _locks.setdefault(doc_id, asyncio.Lock())
+    return named_lock(_locks, doc_id)
 
 
 def _points(lines: list[str]) -> list[dict]:
@@ -220,6 +222,7 @@ async def attack_boss(boss_id: str, body: Answer, db: AsyncSession = Depends(get
         awarded = []
         if d["won"]:
             kind = "group_challenge" if len(d["players"]) > 1 else "boss_defeated"
+            await xp.reserve(db, sorted(p["id"] for p in d["players"]))
             for p in d["players"]:
                 awarded += await xp.award(db, p["id"], kind, ref_id=doc.id)
         await db.commit()
@@ -304,6 +307,7 @@ async def submit_duel(duel_id: str, body: Answer, db: AsyncSession = Depends(get
         awarded = []
         if len(d["players"]) == 2:
             d["done"] = True
+            await xp.reserve(db, sorted(d["players"]))
             for uid, player in list(d["players"].items()):
                 previous = await _previous_score(db, uid, d["topic"], doc.id)
                 improved = previous is not None and player["score"] > previous

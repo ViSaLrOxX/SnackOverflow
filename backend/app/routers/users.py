@@ -3,13 +3,14 @@ from __future__ import annotations
 import unicodedata
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, BeforeValidator, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..auth import current_claims
+from .. import allowlist
+from ..auth import bearer_token, current_claims
 from ..db import User, XPEvent, get_db
 from ..services import xp
 from .common import get_user, user_for_claims
@@ -56,12 +57,15 @@ def _claims_name(claims: dict) -> str | None:
 
 
 @me_router.post("")
-async def sign_in(body: SignUp | None = None, db: AsyncSession = Depends(get_db)) -> dict:
+async def sign_in(request: Request, body: SignUp | None = None, db: AsyncSession = Depends(get_db)) -> dict:
     claims = current_claims()
     if claims is None:
         raise HTTPException(400, "Auth0 is not configured on the server; use POST /api/users")
     body = body or SignUp()
     user = await user_for_claims(db, claims)
+    if (body.role == "educator" and (user is None or user.role != "educator")
+            and not await allowlist.may_lecture(claims, bearer_token(request))):
+        raise HTTPException(403, "Lecturer accounts are limited to approved email addresses")
     if user is None:
         user = User(auth_sub=claims["sub"], name=body.name or _claims_name(claims) or "Learner",
                     role=body.role or "student", email=claims.get("email"))

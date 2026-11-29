@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 from collections import Counter
 
+import anyio.from_thread
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -15,10 +17,11 @@ from ..services import knowledge_dna, storage
 from ..wc import drift, uploadscan
 from ..wc.judge import parse_key_point
 from ..wc.sample import SAMPLE
-from .common import actor, get_user
+from .common import actor, get_user, screen_text
 from .sessions import add_turn, clean_course, session_view
 
 router = APIRouter(prefix="/api", tags=["extras"])
+TEXT_LIMIT = 30000
 
 
 class UserRef(BaseModel):
@@ -51,12 +54,13 @@ async def sample_chain(body: UserRef, db: AsyncSession = Depends(get_db)) -> dic
     texts = SAMPLE["transcripts"]
     session = _new_session(user.id, SAMPLE["title"], len(texts) - 1, True,
                            [parse_key_point(line) for line in SAMPLE["key_points"]], texts[0])
-    session.reference_audio = storage.save_audio(session.id, SAMPLE["audio"](0), "voice0.wav")
+    session.reference_audio = await asyncio.to_thread(
+        storage.save_audio, session.id, SAMPLE["audio"](0), "voice0.wav")
     db.add(session)
     await db.commit()
     with datalog.scope(session.id, offline=True):
         for i, text in enumerate(texts[1:], 1):
-            path = storage.save_audio(session.id, SAMPLE["audio"](i), f"voice{i}.wav")
+            path = await asyncio.to_thread(storage.save_audio, session.id, SAMPLE["audio"](i), f"voice{i}.wav")
             await add_turn(db, session, text=text, display_name=f"Sample voice {i} (synthetic)", is_ai=True,
                            input_mode="audio", audio_path=path)
     return session_view(session, user.id)
@@ -65,6 +69,7 @@ async def sample_chain(body: UserRef, db: AsyncSession = Depends(get_db)) -> dic
 @router.post("/lecture")
 async def lecture_to_chain(body: Lecture, db: AsyncSession = Depends(get_db)) -> dict:
     user = await get_user(db, body.user_id)
+    screen_text(body.notes)
     try:
         sentences = drift.pick_sentences(body.notes, body.points)
     except ValueError as e:
@@ -135,20 +140,30 @@ async def scan_upload(user_id: str = Form(...), file: UploadFile = File(...), we
     allowed, reason = web_consent, "Tick the web search box to look for the source online."
     if settings.offline_only:
         allowed, reason = False, "Offline only mode is on, so the source search was skipped."
-    calls: list[tuple[str, str, int]] = []
+    unlogged: list[datalog.DataLogUnavailable] = []
+
+    async def note(*call) -> None:
+        with datalog.scope(f"user:{user.id}"):
+            await datalog.record(*call)
+
+    def logged(*call) -> None:
+        try:
+            anyio.from_thread.run(note, *call)
+        except datalog.DataLogUnavailable as e:
+            unlogged.append(e)
+            raise
+
     try:
-        result = await run_in_threadpool(
-            uploadscan.scan, name, data, library, allowed, lambda *a: calls.append(a), reason)
+        result = await run_in_threadpool(uploadscan.scan, name, data, library, allowed, logged, reason)
+        if unlogged:
+            raise unlogged[0]
+        text = result.pop("text")
         if not result["flagged"]:
-            text = (await run_in_threadpool(uploadscan.read_upload, name, data))["text"]
-            result["text"] = text[:30000]
-            uploadscan.remember(_library_path(user.id), name, text)
+            result["text"] = text[:TEXT_LIMIT]
+            result["truncated"] = len(text) > TEXT_LIMIT
+            await run_in_threadpool(uploadscan.remember, _library_path(user.id), name, text)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    finally:
-        with datalog.scope(f"user:{user.id}"):
-            for service, purpose, size in calls:
-                await datalog.record(service, purpose, size)
     return result
 
 

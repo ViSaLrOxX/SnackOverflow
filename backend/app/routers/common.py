@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 
 import httpx
@@ -11,6 +12,7 @@ from .. import datalog
 from ..auth import current_claims
 from ..db import User
 from ..services import storage, voice
+from ..wc import uploadscan
 
 
 async def user_for_claims(db: AsyncSession, claims: dict) -> User | None:
@@ -47,34 +49,53 @@ class SpokenInput:
     confidence: float | None = None
 
 
+def screen_text(text: str) -> None:
+    notice = uploadscan.blocking_notice(text)
+    if notice:
+        raise HTTPException(422, f"This text carries a copyright notice (\"{notice}\"), "
+                                 "so Whisper Chain cannot handle it")
+
+
 async def read_input(session_id: str, text: str | None, audio: UploadFile | None, consent: bool,
-                     min_chars: int = 1) -> SpokenInput:
+                     min_chars: int = 1, screen: bool = False) -> SpokenInput:
+    spoken = await _read(session_id, text, audio, consent)
+    try:
+        if len(spoken.text) < min_chars:
+            raise HTTPException(400, f"{'Say' if spoken.mode == 'audio' else 'Write'} at least {min_chars} characters")
+        if screen:
+            screen_text(spoken.text)
+    except HTTPException:
+        if spoken.audio_path:
+            await asyncio.to_thread(storage.delete_file, spoken.audio_path)
+        raise
+    return spoken
+
+
+async def _read(session_id: str, text: str | None, audio: UploadFile | None, consent: bool) -> SpokenInput:
     if audio is not None and audio.filename:
         if not consent:
             raise HTTPException(400, "Recording consent is required to upload audio (consent=true)")
         data = await audio.read(storage.MAX_BYTES + 1)
         try:
-            path = storage.save_audio(session_id, data, audio.filename)
+            path = await asyncio.to_thread(storage.save_audio, session_id, data, audio.filename)
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
         try:
             transcript, confidence = await voice.transcribe(data, audio.filename)
-        except voice.VoiceUnavailable as e:
+        except (voice.VoiceUnavailable, datalog.DataLogUnavailable) as e:
             if text and text.strip():
                 return SpokenInput(text.strip(), "audio", path, None)
-            storage.delete_file(path)
+            await asyncio.to_thread(storage.delete_file, path)
             raise HTTPException(503, str(e)) from e
         except httpx.HTTPError as e:
-            storage.delete_file(path)
+            await asyncio.to_thread(storage.delete_file, path)
             raise HTTPException(502, f"Transcription failed: {e}") from e
         if not transcript:
-            storage.delete_file(path)
+            await asyncio.to_thread(storage.delete_file, path)
             raise HTTPException(422, "No speech detected in the recording")
         return SpokenInput(transcript, "audio", path, confidence)
 
     if text and text.strip():
-        if len(text.strip()) < min_chars:
-            raise HTTPException(400, f"Write at least {min_chars} characters")
         return SpokenInput(text.strip(), "text")
     raise HTTPException(400, "Send either an audio file or text")
 

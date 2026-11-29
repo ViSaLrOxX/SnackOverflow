@@ -20,6 +20,7 @@ from ..wc.socratic_bank import BY_ID, QUESTIONS
 from .common import actor, get_user
 from .games import _lock
 from .sessions import load as load_session
+from .sessions import revealed
 
 router = APIRouter(prefix="/api", tags=["learning"])
 HIDDEN = {"partial": "only partly covered", "distorted": "changed in a way that alters the meaning"}
@@ -126,6 +127,8 @@ async def _source(db: AsyncSession, user: User, body: NewPractice) -> dict:
             raise HTTPException(404, "Turn not found")
         if turn.user_id != user.id:
             raise HTTPException(403, "You can ask for guidance on your own turn")
+        if not revealed(session, user.id):
+            raise HTTPException(403, "Guidance on your turn opens when the chain finishes")
         missed = {c.key_point_id for c in turn.changes if c.status != "retained"}
         chosen = [k for k in session.key_points if k.id in missed] or list(session.key_points)
         if not chosen:
