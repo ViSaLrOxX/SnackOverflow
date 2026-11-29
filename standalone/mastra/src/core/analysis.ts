@@ -21,8 +21,6 @@ export function parseKeyPoints(text: string): Point[] {
   return points;
 }
 
-// Phrases that deny the whole statement after them, however far away its words are. Matched against
-// space-joined tokens, so apostrophes are already gone.
 const DENIAL = new RegExp(
   "(?<![\\p{L}\\p{N}])(?:none of (?:this|that|it) (?:means|shows|proves|says|suggests)" +
     "|(?:this|that|it) (?:does not|doesnt) (?:mean|show|prove|say|suggest)" +
@@ -32,7 +30,6 @@ const DENIAL = new RegExp(
   "u",
 );
 
-/** Positions in tokens(text) of the words a denying phrase covers: from the phrase to the end of its clause. */
 export function deniedPositions(text: string): Set<number> {
   const covered = new Set<number>();
   let start = 0;
