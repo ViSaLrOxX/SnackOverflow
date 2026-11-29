@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 from collections import defaultdict
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
+from weakref import WeakValueDictionary
 
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import datalog
 from ..db import ChainSession, ConceptChange, KeyPoint, Turn, User, XPEvent, now
+from .realtime import named_lock
 
 XP = {
     "daily_challenge": 20,
@@ -18,7 +23,10 @@ XP = {
     "group_challenge": 100,
     "seven_day_streak": 150,
     "boss_defeated": 60,
+    "detective_solved": 20,
+    "duel_completed": 20,
 }
+LEVEL_XP = 200
 
 DAILY_CAP = {"daily_challenge": 1, "seven_day_streak": 1}
 DEFAULT_CAP = 5
@@ -32,7 +40,31 @@ BADGES = {
     "improver": ("Improved on a previous attempt", "improvement"),
     "daily": ("Daily challenge", "daily_challenge"),
     "team_player": ("Group challenge", "group_challenge"),
+    "detective": ("Case solved", "detective_solved"),
+    "duellist": ("Duel finished", "duel_completed"),
 }
+
+_user_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+
+@asynccontextmanager
+async def guard(*user_ids: str | None) -> AsyncIterator[None]:
+    """Hold these learners' XP from the first cap check until the caller has committed, so two games
+    finishing at once can't both slip under a daily cap. Locks are taken in a fixed order."""
+    locks = [named_lock(_user_locks, u) for u in sorted({u for u in user_ids if u})]
+    held: list[asyncio.Lock] = []
+    try:
+        for lock in locks:
+            await lock.acquire()
+            held.append(lock)
+        yield
+    finally:
+        for lock in reversed(held):
+            lock.release()
+
+
+def level(total: int) -> dict:
+    return {"level": total // LEVEL_XP + 1, "into_level": total % LEVEL_XP, "level_size": LEVEL_XP}
 
 
 def _day(dt: datetime) -> date:
@@ -98,7 +130,7 @@ async def total_xp(db: AsyncSession, user_id: str) -> int:
     return int(await db.scalar(select(func.coalesce(func.sum(XPEvent.points), 0)).where(XPEvent.user_id == user_id)))
 
 
-async def leaderboard(db: AsyncSession, scope: str, days: int, limit: int = 20) -> list[dict]:
+async def leaderboard(db: AsyncSession, scope: str, days: int, limit: int | None = 20) -> list[dict]:
     since = now() - timedelta(days=days)
     rows = (await db.execute(
         select(XPEvent.user_id, XPEvent.session_id, XPEvent.points, User.name, User.leaderboard_opt_in)
@@ -120,7 +152,7 @@ async def leaderboard(db: AsyncSession, scope: str, days: int, limit: int = 20) 
             for sid in points if sid in sessions and len(members[sid]) > 1 and sessions[sid].visibility == "public"
             and not (sessions[sid].offline and datalog.from_agent())
         ]
-        board.sort(key=lambda r: r["xp_per_member"], reverse=True)
+        board.sort(key=lambda r: (-r["xp_per_member"], r["session_code"]))
         return board[:limit]
 
     totals: dict[str, int] = defaultdict(int)
@@ -130,7 +162,7 @@ async def leaderboard(db: AsyncSession, scope: str, days: int, limit: int = 20) 
             totals[user_id] += pts
             names[user_id] = name
     board = [{"user_id": u, "name": names[u], "xp": x} for u, x in totals.items()]
-    board.sort(key=lambda r: r["xp"], reverse=True)
+    board.sort(key=lambda r: (-r["xp"], r["name"].casefold(), r["user_id"]))
     return board[:limit]
 
 
