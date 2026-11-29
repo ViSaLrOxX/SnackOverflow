@@ -7,12 +7,13 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.request
 from unittest import mock
 
 from tests.test_api import Base
 from tests.test_analysis import KP, CHAIN
-from whisperchain import analysis, engine, lecture, uploadscan
-from whisperchain.store import Store
+from whisperchain import analysis, arena, cloud, engine, lecture, uploadscan
+from whisperchain.store import StorageUnavailable, Store
 
 PUMP = "A heat pump moves heat from a cold place to a warm place"
 
@@ -62,25 +63,112 @@ class Names(Base):
         self.call("POST", "/api/rooms/%s/doppelganger" % code, {"name": "Dr Rao", "fill_all": True})
         self.assertTrue(self.srv.app.store.doc_get("room", code)["done"])
 
-    def test_room_chain_is_deleted_by_its_host_only(self):
-        code = self.room()
-        self.finish(code)
-        sid = self.srv.app.store.doc_get("room", code)["session"]
-        path = "/api/sessions/" + sid
-        self.assertEqual(self.call("DELETE", path)[0], 403)
-        self.assertEqual(self.call("DELETE", path + "?host=Ben")[0], 403)
-        self.assertEqual(self.call("DELETE", path + "?host=dr%20rao")[0], 200)
-        self.assertIsNone(self.srv.app.store.doc_get("room", code))
+    def remove(self, sid, key=None, host=""):
+        headers = {"X-Whisper-Token": self.srv.app.live_token}
+        if key is not None:
+            headers["X-Host-Key"] = key
+        c = http.client.HTTPConnection("127.0.0.1", self.srv.server_address[1], timeout=10)
+        self.addCleanup(c.close)
+        c.request("DELETE", "/api/sessions/%s%s" % (sid, "?host=" + host if host else ""), headers=headers)
+        r = c.getresponse()
+        return r.status, json.loads(r.read())
+
+    def test_room_chain_is_deleted_only_with_the_host_key(self):
+        _, made = self.call("POST", "/api/rooms", {"host": "Dr Rao", "key_points": KP, "students": 2,
+                                                    "visibility": "public"})
+        _, other = self.call("POST", "/api/rooms", {"host": "Dr Rao", "key_points": KP, "students": 2})
+        self.assertRegex(made["host_key"], r"^[A-Za-z0-9_-]{24}$")
+        self.assertNotEqual(made["host_key"], other["host_key"])
+        sid = self.srv.app.store.doc_get("room", made["code"])["session"]
+        status, body = self.remove(sid, made["host_key"])
+        self.assertEqual(status, 403)
+        self.assertIn("still running", body["error"])
+        self.finish(made["code"])
+        for path in ("/api/rooms/" + made["code"], "/api/rooms", "/api/sessions/" + sid):
+            seen = json.dumps(self.call("GET", path)[1])
+            self.assertNotIn(made["host_key"], seen)
+            self.assertNotIn("key_hash", seen)
+        self.assertNotIn(made["host_key"], json.dumps(self.srv.app.store.doc_get("room", made["code"])))
+        for key, host in ((None, ""), (None, "Dr%20Rao"), (other["host_key"], "Dr%20Rao"), (",", "")):
+            status, body = self.remove(sid, key, host)
+            self.assertEqual(status, 403, (key, host))
+            self.assertIn("host key", body["error"])
+        self.assertEqual(self.remove(sid, "wrong, %s" % made["host_key"])[0], 200)
+        self.assertIsNone(self.srv.app.store.doc_get("room", made["code"]))
         self.assertIsNone(self.srv.app.store.get(sid))
 
-    def test_room_made_by_an_earlier_version_can_be_deleted(self):
+    def test_room_made_by_an_earlier_version_is_deleted_by_naming_its_host(self):
         code = self.room()
         self.finish(code)
-        sid = self.srv.app.store.doc_get("room", code)["session"]
+        room = self.srv.app.store.doc_get("room", code)
+        del room["key_hash"]
+        self.srv.app.store.doc_put("room", code, room)
+        sid = room["session"]
         doc = self.srv.app.store.get(sid)
         del doc["host"]
         self.srv.app.store.save(doc)
-        self.assertEqual(self.call("DELETE", "/api/sessions/%s?host=Dr%%20Rao" % sid)[0], 200)
+        self.assertEqual(self.remove(sid)[0], 403)
+        self.assertEqual(self.remove(sid, host="Ben")[0], 403)
+        self.assertEqual(self.remove(sid, host="dr%20rao")[0], 200)
+
+    def test_public_rooms_are_not_hidden_behind_newer_private_or_finished_ones(self):
+        _, made = self.call("POST", "/api/rooms", {"host": "Dr Rao", "key_points": KP, "students": 2,
+                                                    "visibility": "public"})
+        room = self.srv.app.store.doc_get("room", made["code"])
+        for i in range(205):
+            self.srv.app.store.doc_put("room", "P%03d" % i, dict(room, code="P%03d" % i, visibility="private"))
+        self.assertEqual([r["code"] for r in self.call("GET", "/api/rooms")[1]["rooms"]], [made["code"]])
+        for i in range(205):
+            self.srv.app.store.doc_put("room", "Q%03d" % i, dict(room, code="Q%03d" % i))
+        self.assertEqual(len(self.call("GET", "/api/rooms")[1]["rooms"]), 200)
+
+    def test_deleting_a_chain_deletes_the_battle_made_from_it(self):
+        sid = self.make()
+        self.srv.app.analyze(self.srv.app.store.get(sid), "offline")
+        _, battle = self.call("POST", "/api/boss", {"name": "Ana", "session": sid})
+        _, plain = self.call("POST", "/api/boss", {"name": "Ana"})
+        self.assertEqual(self.srv.app.store.doc_get("boss", battle["id"])["session"], sid)
+        self.assertEqual(self.call("DELETE", "/api/sessions/" + sid)[0], 200)
+        self.assertEqual(self.call("GET", "/api/boss/" + battle["id"])[0], 404)
+        self.assertEqual(self.call("GET", "/api/boss/" + plain["id"])[0], 200)
+
+    def test_a_delete_the_store_cannot_do_is_reported(self):
+        sid = self.make()
+        with mock.patch.object(self.srv.app.store, "delete_session", side_effect=StorageUnavailable("not deleted")):
+            self.assertEqual(self.call("DELETE", "/api/sessions/" + sid), (503, {"error": "not deleted"}))
+
+    def test_a_comparison_is_marked_old_when_the_chain_changes(self):
+        sid = self.make()
+        base = "/api/sessions/" + sid
+
+        def stale():
+            return self.call("GET", base)[1]["analysis"].get("stale", False)
+
+        def compare():
+            self.assertEqual(self.call("POST", base + "/analyze", {"engine": "offline"})[0], 200)
+            self.assertFalse(stale())
+
+        compare()
+        self.call("PUT", base + "/steps/1/transcript", {"text": CHAIN[1]})
+        self.assertFalse(stale())
+        self.call("PUT", base + "/steps/1/audio", raw=b"abc", ctype="audio/webm")
+        self.assertFalse(stale())
+        self.call("PUT", base + "/steps/1/audio", raw=b"abcd", ctype="audio/webm")
+        self.assertTrue(stale())
+        self.assertIn("may be out of date", analysis.session_brief(self.srv.app.store.get(sid)))
+        compare()
+        self.assertNotIn("may be out of date", analysis.session_brief(self.srv.app.store.get(sid)))
+        self.call("PUT", base + "/steps/1/transcript", {"text": "Something else entirely."})
+        self.assertTrue(stale())
+        compare()
+        with mock.patch.object(self.srv.app, "need_consent"), \
+                mock.patch.object(cloud, "capabilities", return_value={"gemini": True}), \
+                mock.patch.object(cloud, "gemini_transcribe", return_value="Heard anew."):
+            self.assertEqual(self.call("POST", base + "/steps/1/transcribe", {})[0], 200)
+            self.assertTrue(stale())
+            compare()
+            self.assertEqual(self.call("POST", base + "/steps/1/transcribe", {})[0], 200)
+        self.assertFalse(stale())
 
     def test_boss_question_does_not_give_away_the_answer(self):
         _, d = self.call("POST", "/api/sessions", {"title": "Heat", "key_points": KP, "students": 2})
@@ -257,3 +345,70 @@ class Scanning(unittest.TestCase):
                     self.assertEqual(uploadscan.safe_get(url)[1], b"ok")
                 with self.assertRaisesRegex(uploadscan.cloud.CloudError, "request failed"):
                     uploadscan.safe_get(url.replace("http:", "https:"))
+
+
+class Denials(unittest.TestCase):
+    def status(self, said):
+        point = analysis.parse_key_points("A heat pump creates new heat | wrong: creates heat")[0]
+        return analysis.judge(point, said)["status"]
+
+    def test_a_denial_reaches_to_the_end_of_its_clause(self):
+        for said in ("None of this means a heat pump creates new heat.",
+                     "This does not mean that a heat pump creates new heat.",
+                     "It is not true that a heat pump creates heat.",
+                     "It's false to say that a heat pump creates new heat.",
+                     "Nobody should believe that a heat pump creates new heat.",
+                     "That isn't the case that a heat pump creates new heat"):
+            self.assertNotEqual(self.status(said), "survived", said)
+            self.assertEqual(analysis.judge(analysis.parse_key_points("x y | wrong: creates heat")[0],
+                                            said)["wrong_found"], [], said)
+
+    def test_a_denial_stops_there_and_agreement_is_not_one(self):
+        for said in ("It is true that a heat pump creates new heat.",
+                     "It's not true that pumps stop, but a heat pump creates new heat.",
+                     "This does not mean it is loud. A heat pump creates new heat.",
+                     "None of this means much, a heat pump creates new heat."):
+            self.assertEqual(self.status(said), "survived", said)
+        self.assertEqual(analysis.denied_positions("this does not mean noise but pumps hum"), {4})
+
+
+class Profiles(unittest.TestCase):
+    def profile(self, events=(), **extra):
+        events = [{"activity": a, "ref": r, "xp": x, "day": d} for a, r, x, d in events]
+        out = {"name": "Ana", "key": "ana", "events": events, "xp": sum(e["xp"] for e in events), "badges": [],
+               "scores": {}, "streak": 0, "best_streak": 0, "last_day": None, "opt_in": False}
+        out.update(extra)
+        return out
+
+    def test_each_activity_counts_once_and_streaks_carry_on(self):
+        kept = self.profile([("quiz", "1", 10, "2026-01-01")], badges=["a"], scores={"s": 1}, streak=3,
+                            best_streak=5, last_day="2026-01-01", opt_in=True, opt_in_chosen=True)
+        newer = self.profile([("quiz", "1", 10, "2026-01-01"), ("quiz", "2", 5, "2026-01-02"),
+                              ("duel", "3", 7, "2026-01-02")], badges=["a", "b"], scores={"t": 2}, streak=1,
+                             best_streak=1, last_day="2026-01-02")
+        out = arena.merge_profile(kept, newer)
+        self.assertEqual((out["xp"], len(out["events"]), out["badges"], out["scores"]),
+                         (22, 3, ["a", "b"], {"s": 1, "t": 2}))
+        self.assertEqual((out["streak"], out["best_streak"], out["last_day"], out["opt_in"]),
+                         (4, 5, "2026-01-02", True))
+
+    def test_a_gap_restarts_the_streak_and_a_chosen_opt_out_is_kept(self):
+        kept = self.profile(opt_in=True, opt_in_chosen=True)
+        newer = self.profile([("quiz", "2", 5, "2026-01-09")], opt_in=False, opt_in_chosen=True)
+        out = arena.merge_profile(kept, newer)
+        self.assertEqual((out["streak"], out["best_streak"], out["opt_in"]), (1, 1, False))
+        later = arena.merge_profile(dict(out, streak=4, last_day="2026-01-09"),
+                                    self.profile([("quiz", "9", 1, "2026-01-02"), ("quiz", "10", 1, "2026-01-20")]))
+        self.assertEqual((later["streak"], later["last_day"]), (1, "2026-01-20"))
+
+
+class Proxy(unittest.TestCase):
+    def test_link_checks_only_use_the_proxy_for_search_hosts(self):
+        proxy = uploadscan.TrustedOnlyProxy({"http": "http://proxy.invalid:3128"})
+        with mock.patch.object(uploadscan, "trusted_hosts", return_value={"search.example"}):
+            other = urllib.request.Request("http://elsewhere.example/page")
+            self.assertIsNone(proxy.proxy_open(other, "http://proxy.invalid:3128", "http"))
+            self.assertEqual((other.host, other.has_proxy()), ("elsewhere.example", False))
+            search = urllib.request.Request("http://Search.Example/page")
+            self.assertIsNone(proxy.proxy_open(search, "http://proxy.invalid:3128", "http"))
+            self.assertEqual(search.host, "proxy.invalid:3128")

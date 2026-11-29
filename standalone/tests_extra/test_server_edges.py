@@ -1,6 +1,5 @@
 import base64
 import io
-import json
 import os
 import sys
 import tempfile
@@ -8,7 +7,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-from tests.test_analysis import CHAIN, KP
+from tests.test_analysis import KP
 from tests.test_api import Base
 from whisperchain import agent, cloud, server, uploadscan
 from whisperchain.store import Store
@@ -61,7 +60,8 @@ class Requests(Base):
 
     def test_input_checks(self):
         sid = self.compared()
-        post = lambda tail, body: self.call("POST", self.url(sid, tail), body)[0]
+        def post(tail, body):
+            return self.call("POST", self.url(sid, tail), body)[0]
         self.assertEqual(post("/steps/0/transcribe", {"provider": "other"}), 400)
         self.assertEqual(post("/narrate", {"text": " "}), 400)
         self.assertEqual(post("/challenge", {"point_id": "p1", "message": " "}), 400)
@@ -71,7 +71,8 @@ class Requests(Base):
     def test_mastra_calls_are_logged_only_with_consent(self):
         os.environ["GEMINI_API_KEY"] = "k"
         sid = self.make()
-        log = lambda body: self.call("POST", self.url(sid, "/egress"), body)
+        def log(body):
+            return self.call("POST", self.url(sid, "/egress"), body)
         self.assertEqual(log({"service": "other"})[0], 400)
         self.assertEqual(log({"service": "mastra-gemini"})[0], 403)
         self.consent(sid)
@@ -81,7 +82,8 @@ class Requests(Base):
     def test_challenge_confirmation_keeps_one_dispute(self):
         sid = self.compared()
         voice = {"point_id": "p1", "message": "we heard it", "source": "voice", "step": 1, "status": "survived"}
-        confirm = lambda i: self.call("POST", self.url(sid, "/challenges/%d/confirm" % i), {})[1]
+        def confirm(i):
+            return self.call("POST", self.url(sid, "/challenges/%d/confirm" % i), {})[1]
         for i in range(2):
             self.call("POST", self.url(sid, "/challenge"), voice)
             self.assertEqual(confirm(i)["disputes"], ["p1"])
