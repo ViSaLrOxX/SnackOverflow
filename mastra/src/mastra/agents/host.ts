@@ -42,7 +42,7 @@ Flow (check the session status with get-session whenever you're unsure):
 3. Taking a turn (status "active"):
    - Call get-handoff and show ONLY what it returns: who it's from (say clearly if it was an AI participant)
      and their words. Don't mention earlier turns or the key points' wording.
-   - Ask them to explain it in their own words for the next person, then submit-turn with their exact words.
+   - Ask them to explain it in their own words for the next person, then submit-turn with their exact words and the index from the handoff. If the chain has moved on, fetch the latest handoff and let them respond to it.
    - Confirm their turn is in. Comparisons stay hidden until the chain finishes, except for the lecturer, so
      never guess how it came through.
    - In group mode the same person can't take two turns in a row.
