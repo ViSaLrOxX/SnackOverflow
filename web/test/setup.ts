@@ -4,6 +4,7 @@ import { afterEach, beforeEach } from "vitest";
 beforeEach(() => {
   Element.prototype.scrollIntoView = () => {};
   Element.prototype.scrollTo = () => {};
+  window.scrollTo = () => {};
 });
 
 afterEach(() => {

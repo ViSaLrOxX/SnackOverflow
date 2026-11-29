@@ -294,6 +294,7 @@ describe("arena", () => {
       await type(within(card()).getByLabelText("Confidence from 0 to 100 percent"), "70");
       await act(async () => within(card()).getByRole("button", { name: "Lock it in" }).click());
       const answer = within(card()).getByPlaceholderText(/What's wrong/);
+      expect(answer).toHaveProperty("maxLength", 4000);
       expect(within(card()).getByRole("button", { name: "Submit my explanation" })).toHaveProperty("disabled", true);
       await type(answer, " It is conserved ");
       await submit(answer);
@@ -302,6 +303,7 @@ describe("arena", () => {
       if (i < 2) {
         await click("New case");
         await type(field("Topic (optional)"), " Circuits ");
+        expect(field("Correct fact (optional)")).toHaveProperty("maxLength", 1000);
         await type(field("Correct fact (optional)"), " Conserved ");
         await click("Open a case");
         expect(server.last("POST", "detective").body).toEqual({ user_id: "u1", topic: "Circuits", fact: "Conserved" });
@@ -645,6 +647,33 @@ describe("app shell", () => {
     world.identity = { status: "ready", user: null };
     view.rerender(<App />);
     expect(body()).toContain("Join");
+  });
+
+  it("starts each new page at the top", async () => {
+    quiet();
+    const top = vi.spyOn(window, "scrollTo");
+    const move = async (hash: string) => {
+      await act(async () => {
+        window.location.hash = hash;
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      });
+      await flush();
+    };
+    world.identity = { status: "signed-out" };
+    const view = render(<App />);
+    expect(top).not.toHaveBeenCalled();
+    resetWorld();
+    view.rerender(<App />);
+    await flush();
+    expect(top.mock.calls).toEqual([[0, 0]]);
+    await move("#/coach");
+    expect(top).toHaveBeenCalledTimes(2);
+    // Choosing another assistant stays on the same page, so it does not jump.
+    await move("#/coach/tutor");
+    expect(top).toHaveBeenCalledTimes(2);
+    await move("#/arena");
+    expect(top).toHaveBeenCalledTimes(3);
+    top.mockRestore();
   });
 
   it.each([

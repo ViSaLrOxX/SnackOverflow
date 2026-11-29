@@ -59,6 +59,24 @@ describe("chatting with a guide", () => {
     expect(bubbles()).toEqual(["Welcome back"]);
   });
 
+  it("follows new messages inside the message list without moving the page", async () => {
+    const reply = held();
+    const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(900);
+    const page = vi.spyOn(Element.prototype, "scrollIntoView");
+    await mount();
+    const log = document.querySelector(".chat-log")!;
+    await type(box(), "hi");
+    await submit(box());
+    expect(log.scrollTop).toBe(900);
+    height.mockReturnValue(1400);
+    await reply.say((h) => h.onText("A long answer"));
+    expect(log.scrollTop).toBe(1400);
+    expect(page).not.toHaveBeenCalled();
+    await reply.finish();
+    height.mockRestore();
+    page.mockRestore();
+  });
+
   it("keeps one thread per learner, guide and room", async () => {
     const view = await mount();
     const first = vi.mocked(loadThread).mock.calls[0][1];
