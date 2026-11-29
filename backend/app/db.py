@@ -179,6 +179,8 @@ class Interview(Base):
     offline: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String(16), default="active")
     summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # the room whose key point this record holds a copy of, so that deleting the room deletes it
+    source_session: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
     turns: Mapped[list[InterviewTurn]] = relationship(
         order_by="InterviewTurn.idx", cascade="all, delete-orphan", lazy="selectin")
@@ -206,6 +208,8 @@ class Challenge(Base):
     answer: Mapped[str | None] = mapped_column(Text, nullable=True)
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     offline: Mapped[bool] = mapped_column(Boolean, default=False)
+    # the room whose key point this record holds a copy of, so that deleting the room deletes it
+    source_session: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
 
 
@@ -250,6 +254,8 @@ class ConfidenceRecord(Base):
     offline: Mapped[bool] = mapped_column(Boolean, default=False)
     course_id: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
     statuses: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # the room whose key point this record holds a copy of, so that deleting the room deletes it
+    source_session: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now, index=True)
 
 
@@ -310,6 +316,8 @@ class Practice(Base):
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     session_id: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
     offline: Mapped[bool] = mapped_column(Boolean, default=False)
+    # the room whose key point this record holds a copy of, so that deleting the room deletes it
+    source_session: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
 
 
@@ -345,9 +353,10 @@ ADDED_COLUMNS = {
     "key_points": {"wrong": "JSON"},
     "turns": {"lang": "VARCHAR(8)", "translation": "TEXT"},
     "concept_changes": {"auto_status": "VARCHAR(16)", "verdict_reason": "TEXT"},
-    "interviews": {"offline": "BOOLEAN NOT NULL DEFAULT FALSE"},
-    "challenges": {"offline": "BOOLEAN NOT NULL DEFAULT FALSE"},
-    "confidence_records": {"course_id": "VARCHAR(16)", "statuses": "JSON"},
+    "interviews": {"offline": "BOOLEAN NOT NULL DEFAULT FALSE", "source_session": "VARCHAR(16)"},
+    "challenges": {"offline": "BOOLEAN NOT NULL DEFAULT FALSE", "source_session": "VARCHAR(16)"},
+    "confidence_records": {"course_id": "VARCHAR(16)", "statuses": "JSON", "source_session": "VARCHAR(16)"},
+    "practice_items": {"source_session": "VARCHAR(16)"},
     "calibration_answers": {"course_id": "VARCHAR(16)"},
 }
 
