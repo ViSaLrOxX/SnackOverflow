@@ -152,8 +152,6 @@ const BAD_JSON = { error: "the request body must be a JSON object" };
 
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
-/** The same rule as the Python app: a browser may only call this server from this server's own page. With sign-in
- * off the address must also be a local one, so another site cannot reach it by pointing its own name here. */
 export function sameOrigin(headers: http.IncomingHttpHeaders, auth: AuthConfig | null): boolean {
   const host = (headers.host || "").toLowerCase();
   if (!auth && !LOCAL_HOST.test(host)) return false;
