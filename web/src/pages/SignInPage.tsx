@@ -22,7 +22,12 @@ export function SignInPage() {
         </ol>
         {identity.provider !== "local" ? (
           <>
-            <button className="btn primary big" onClick={identity.login}>Sign in or join</button>
+            <button className="btn primary big" onClick={() => identity.login()}>Sign in</button>
+            <p>New here? Choose how you are joining.</p>
+            <div className="row wrap">
+              <button className="btn" onClick={() => identity.login("student")}>Join as a student</button>
+              <button className="btn" onClick={() => identity.login("educator")}>Join as a lecturer</button>
+            </div>
             <p className="muted small">Secure sign-in with Auth0.</p>
             <ErrorNote error={identity.error} />
           </>
