@@ -1,10 +1,18 @@
+import dataclasses
+import os
+import sys
+import types
+
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app import main
 from app.ai import llm, schemas
+from app.config import settings
 from app.db import CalibrationAnswer, GameDoc, new_id
 from app.routers import sessions
-from app.services import insight, voice
+from app.services import insight, knowledge_dna, single_instance, voice
 from app.wc import calibration_bank as bank
 from app.wc import uploadscan
 
@@ -251,3 +259,92 @@ def test_copy_notices_are_still_found(text):
 @pytest.mark.parametrize("text", SUBJECT_MATTER)
 def test_subject_matter_is_not_a_copy_notice(text):
     assert uploadscan.marker_scan(text, {}) == []
+
+
+def hold(folder):
+    import fcntl
+
+    fd = os.open(folder / single_instance.LOCK_NAME, os.O_RDWR | os.O_CREAT)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    return fd
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="takes the lock with fcntl")
+def test_only_one_server_may_use_a_data_folder(tmp_path):
+    with single_instance.single_instance(tmp_path):
+        with single_instance.single_instance(tmp_path):
+            pass
+        with pytest.raises(BlockingIOError):
+            hold(tmp_path)
+    other = hold(tmp_path)
+    try:
+        with pytest.raises(single_instance.AlreadyRunning, match="--workers 1"):
+            with single_instance.single_instance(tmp_path):
+                raise AssertionError("two servers at once")
+    finally:
+        os.close(other)
+    with single_instance.single_instance(tmp_path):
+        pass
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="takes the lock with fcntl")
+def test_a_second_server_does_not_start(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "settings", dataclasses.replace(settings, storage_dir=tmp_path / "data"))
+    (tmp_path / "data").mkdir()
+    other = hold(tmp_path / "data")
+    try:
+        with pytest.raises(single_instance.AlreadyRunning):
+            with TestClient(main.app):
+                raise AssertionError("two servers at once")
+    finally:
+        os.close(other)
+
+
+def test_windows_takes_the_same_lock(tmp_path, monkeypatch):
+    calls = []
+    fake = types.SimpleNamespace(LK_NBLCK=2, locking=lambda fd, mode, size: calls.append((mode, size)))
+    monkeypatch.setitem(sys.modules, "msvcrt", fake)
+    monkeypatch.setattr(single_instance.sys, "platform", "win32")
+    with single_instance.single_instance(tmp_path):
+        pass
+    assert calls == [(2, 1)]
+
+
+def test_detective_texts_are_limited(client, make_user):
+    uid = make_user("Dee")
+    long_fact = {"user_id": uid, "fact": "Resistors dissipate energy " * 100}
+    assert client.post("/api/challenges/detective", json=long_fact).status_code == 422
+    case = ok(client.post("/api/challenges/detective", json={"user_id": uid, "fact": "Resistors dissipate energy"}))
+    url = f"/api/challenges/{case['id']}/answer"
+    assert client.post(url, json={"user_id": uid, "answer": "x" * 4001}).status_code == 422
+    ok(client.post(url, json={"user_id": uid, "answer": "x" * 4000}))
+
+
+def test_key_points_are_limited(client, make_user):
+    owner = make_user("Lee", "educator")
+    long_point = "Heat moves " * 100
+    duel = {"user_id": owner, "topic": "Heat", "key_points": [long_point]}
+    assert client.post("/api/duels", json=duel).status_code == 422
+    code = chain(client, owner)
+    body = {"user_id": owner, "key_points": [long_point]}
+    assert client.put(f"/api/sessions/{code}/key-points", json=body).status_code == 422
+
+
+def test_suggested_key_points_fit_the_limit(run, monkeypatch):
+    async def long_reply(*args):
+        return schemas.ExtractedKeyPoints(key_points=["x" * 900]), "fake"
+
+    monkeypatch.setattr(knowledge_dna, "structured", long_reply)
+    assert run(knowledge_dna.extract_key_points, "Topic", "text")[0] == ["x" * knowledge_dna.KEY_POINT_LIMIT]
+
+
+@pytest.mark.parametrize("raw", [b'{"a":' * 2000 + b"1" + b"}" * 2000, b"[" * 2000 + b"]" * 2000])
+def test_deeply_nested_requests_are_refused(client, raw):
+    reply = client.post("/api/lecture", content=raw, headers={"content-type": "application/json"})
+    assert (reply.status_code, reply.json()) == (422, {"detail": "the request body is nested too deeply"})
+
+
+def test_an_interview_gap_is_limited(client, make_user):
+    body = {"user_id": make_user("Ivy"), "mode": "viva", "topic": "Heat", "target_gap": "x" * 1001}
+    reply = client.post("/api/interviews", json=body)
+    assert reply.status_code == 422 and reply.json()["detail"][0]["loc"] == ["body", "target_gap"]
