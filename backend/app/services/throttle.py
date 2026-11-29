@@ -28,7 +28,7 @@ class Limiter:
             raise HTTPException(429, f"Too many wrong {self.name} attempts. Try again in {wait} seconds.",
                                 headers={"Retry-After": str(wait)})
 
-    def fail(self, key: str) -> None:
+    def record(self, key: str) -> None:
         now = time.monotonic()
         self._trim(key, now)
         self.hits[key].append(now)
@@ -36,11 +36,25 @@ class Limiter:
             for old in list(self.hits)[:1000]:
                 self._trim(old, now)
 
+    def refund(self, key: str) -> None:
+        queue = self.hits.get(key)
+        if queue:
+            queue.pop()
+            if not queue:
+                del self.hits[key]
+
     def clear(self, key: str) -> None:
         self.hits.pop(key, None)
 
     def reset(self) -> None:
         self.hits.clear()
+
+
+def attempt(*guards: tuple[Limiter, str]) -> None:
+    for limiter, key in guards:
+        limiter.check(key)
+    for limiter, key in guards:
+        limiter.record(key)
 
 
 join_by_user = Limiter(5, 600, "invite code")
