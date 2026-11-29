@@ -614,20 +614,39 @@ legal clearance.
 While a chain is running, other players' transcripts, recordings and the DNA stay hidden. You see only your
 own turn and the handoff. The owner sees everything, and everyone does once repair starts.
 
+### Who can do what in a room
+
+You are **in** a room if you opened it, have taken a turn in it, or hold a seat in it. The server enforces this.
+
+| Action | Who |
+|---|---|
+| Open and read a room, hear the handoff | anyone with the code |
+| Take a turn or a seat in a group or named-seat room | anyone with the code, which is how you join |
+| Take a turn in a solo room | the person who opened it |
+| Add an AI turn, repair, replay, verdicts, ask about a finding, report, facilitator, boss from the chain | people in the room |
+| Tutor for a turn | the speaker, or anyone in the room once the chain has finished |
+| Reference, key points, module, fill with AI, finish, consent, data log, delete | the person who opened it |
+
+The names recorded with a room's cloud consent are returned only to the person who opened it. Deleting a room also
+deletes that consent record. Agents calling the API never see offline rooms, including in the public room list and
+the group leaderboard.
+
 ## XP and badges
 
 | Activity | XP | Counted per day |
 |---|---|---|
 | Whisper Chain turn | 30 | up to 5 |
 | Successful knowledge repair | 50 | up to 5 |
-| Group challenge completed, or co-op boss defeated | 100 | up to 5 |
+| Group challenge completed (two or more people), or co-op boss defeated | 100 | up to 5 |
 | Daily challenge or detective solved | 20 | once |
 | Boss defeated solo | 60 | up to 5 |
 | Mock interview completed | 50 | up to 5 |
 | Better than last time (interview or duel) | 40 | up to 5 |
 | Every 7-day streak | 150 | once |
 
-Badges mark the first time you earn each kind of XP.
+Badges mark the first time you earn each kind of XP. A group repair counts as a group challenge when the people who
+spoke in the chain and the person repairing it add up to at least two. Named speakers sharing one screen count
+separately.
 
 ## ElevenLabs tutor agent
 
@@ -649,7 +668,7 @@ Help them find the difference themselves, one short question at a time. Never sh
 ## Tests
 
 `./test.sh` from the top folder runs everything and fails if any part drops below 100% coverage. At the last run the
-backend had 118 pytest tests plus the 18 scripts, the web app 387 tests, `mastra/` 57, the standalone Python 463
+backend had 133 pytest tests plus the 18 scripts, the web app 388 tests, `mastra/` 57, the standalone Python 465
 (8 of them skipped without `psycopg`), its TypeScript 72 and its page scripts 104. The scripts have been run on Linux
 only. On Windows, try them from Git Bash with the virtual environment active.
 
@@ -824,8 +843,21 @@ has been used.**
 speech recognition, browser voice and ElevenLabs SDK are replaced with fakes, so layout, styling and real devices are
 not tested by them.
 
-**Known limits left as they are.** Submitting a repair and adding an AI turn do not check that the caller is in the
-room. With Auth0 on, the standalone agent server asks for sign-in on its scoring routes too, so the Python app then
+**Access rules.** `tests/test_participation.py` covers who can add AI turns, repair, replay, open a tutor and speak
+in a solo room, the group reward, offline rooms in lists, consent removal, and requests arriving at the same moment
+(turn and finish, repairs, interview answers, detective and daily answers). The same-moment tests ran on SQLite.
+
+**Known limits left as they are.**
+- A room code is the invitation: anyone who has it can read the room and join a running group chain, which puts them in
+  the room.
+- Results show the lecturer's original explanation, so someone in the room can paste it as their repair.
+- A player who joins a co-op boss battle and never answers still gets the reward.
+- Calls that can cost money (tutor, ask, replay, lesson speech, interview marking) have no rate limit.
+- The live-update websocket needs no sign-in. It sends only a room's status and turn count.
+- Calibration questions can be answered again after the answer has been shown.
+- The duel's "better than last time" XP can be earned by reusing a topic with easier key points.
+
+With Auth0 on, the standalone agent server asks for sign-in on its scoring routes too, so the Python app then
 scores locally. `facilitator.py` and `socratic_agent.py` in `backend/app/` repeat much of the same setup code.
 
 **The rest of the app.**
@@ -836,7 +868,7 @@ The offline comparison is word matching. It misses paraphrases that keep the mea
 
 ## Standalone build
 
-`standalone/` holds Whisper Chain v4.6.1 (keyless), the stdlib-only build (Python 3.10 standard library, plain JavaScript front end, SQLite) with its own Mastra layer and tests. It is a complete second implementation of the same idea. See `standalone/README.md`, `standalone/BUILD.md`, `standalone/DEMO.md` and `standalone/TECHSTACK.md`. Run it with `python3 -m whisperchain serve` from that folder, which serves on port 8470. Its own Tiger Data store is `TIGER_DATABASE_URL` with `requirements-tiger.txt` (psycopg), and `standalone/deploy/` has its Dockerfile and Vultr notes. The Tiger Data support in the main app goes through `DATABASE_URL` and asyncpg instead, with the unreachable-host fallback and the `sslmode` handling ported from that store.
+`standalone/` holds Whisper Chain v4.6.1 (keyless), the stdlib-only build (Python 3.10 standard library, plain JavaScript front end, SQLite) with its own Mastra layer and tests. It is a complete second implementation of the same idea. See `standalone/README.md`, `standalone/BUILD.md`, `standalone/DEMO.md` and `standalone/TECHSTACK.md`. Run it with `python3 -m whisperchain serve` from that folder, which serves on port 8470. Its own Tiger Data store is `TIGER_DATABASE_URL` with `requirements-tiger.txt` (psycopg), and `standalone/deploy/` has its Dockerfile and Vultr notes. It has no accounts: whoever types a name is treated as that person, so run it only for people you trust. In a room chain, only a name that holds a seat can submit a reverse whisper. The Tiger Data support in the main app goes through `DATABASE_URL` and asyncpg instead, with the unreachable-host fallback and the `sslmode` handling ported from that store.
 
 
 ## Responsible AI notes
@@ -874,7 +906,8 @@ This build merges two independent implementations of the same two features. The 
 - Wrong organisation and module codes are throttled in memory: 5 per user and 20 per address in 10 minutes, then 429 with Retry-After. Each attempt is counted before the code is looked up, so guesses sent all at once are limited too. The counters reset on restart and are per server process.
 - The per-address limit uses the address the backend sees. Behind a reverse proxy everyone shares the proxy's address unless uvicorn is told to trust it: set `FORWARDED_ALLOW_IPS` to the proxy's IP. In development the Vite proxy makes every browser look like the same address.
 - A person chooses student or lecturer when signing up, with Auth0 as well as in dev mode. The lecturer-only checks separate the two roles but do not prove anyone is a lecturer.
-- Submitting a repair or adding an AI turn does not check that the caller took part in that session.
+- Adding an AI turn, repairing, replaying a chain and opening someone else's tutor need the caller to be in the room, and only the person who opened a solo room can speak in it. See "Who can do what in a room".
+- Turns, repairs, finishing, deleting and setting up a room are handled one at a time per room, and so are the answers to one interview or detective case. The locks live in the server process.
 - Stripe events: a different subscription cannot replace a live one (it is accepted only once the current one has ended), older events by event time are ignored, and ids over 64 characters are refused instead of cut short.
 
 ## Role dashboards
