@@ -113,7 +113,7 @@ async def _anthropic(system: str, prompt: str, schema: type[BaseModel]) -> str |
     )
     if response.stop_reason == "refusal":
         return None
-    return "".join(b.text for b in response.content if b.type == "text")  # type: ignore[union-attr]
+    return "".join(b.text for b in response.content if b.type == "text")
 
 
 def _compatible_endpoint(provider: str) -> tuple[str, str, str]:
