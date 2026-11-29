@@ -125,7 +125,7 @@ async def join_organisation(body: JoinOrg, request: Request, db: AsyncSession = 
     found = await db.scalar(select(Organisation.id).where(Organisation.invite_code == code))
     if found is None:
         raise HTTPException(404, "No organisation has that code")
-    throttle.join_by_user.clear(user.id)
+    throttle.join_by_user.refund(user.id)
     throttle.join_by_ip.refund(ip)
     async with _lock(f"org:{found}"), _lock(f"org-user:{user.id}"):
         if await _membership(db, user.id):

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -74,10 +76,24 @@ async def read_input(session_id: str, text: str | None, audio: UploadFile | None
         if screen:
             screen_text(spoken.text)
     except HTTPException:
-        if spoken.audio_path:
-            await asyncio.to_thread(storage.delete_file, spoken.audio_path)
+        await discard_recording(spoken)
         raise
     return spoken
+
+
+async def discard_recording(spoken: SpokenInput) -> None:
+    if spoken.audio_path:
+        await asyncio.to_thread(storage.delete_file, spoken.audio_path)
+
+
+@asynccontextmanager
+async def kept_if_saved(spoken: SpokenInput) -> AsyncIterator[None]:
+    """Deletes the recording when the work it was sent for fails, since nothing would then point to it."""
+    try:
+        yield
+    except Exception:
+        await discard_recording(spoken)
+        raise
 
 
 async def _read(session_id: str, text: str | None, audio: UploadFile | None, consent: bool) -> SpokenInput:

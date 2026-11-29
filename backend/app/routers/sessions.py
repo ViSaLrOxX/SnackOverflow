@@ -27,7 +27,7 @@ from ..wc.language import Language, resolve_language
 from ..services.realtime import hub
 from ..services.tutor import tutor_pack
 from ..socketauth import signed_in
-from .common import KeyPointLine, actor, get_user, read_input
+from .common import KeyPointLine, actor, get_user, kept_if_saved, read_input
 
 router = APIRouter(prefix="/api/sessions", tags=["whisper-chain"])
 
@@ -242,13 +242,14 @@ async def set_reference(code: str, user_id: str = Form(...), text: str | None = 
         replaced = session.reference_audio
         with datalog.scope(session.id, offline=session.offline):
             spoken = await read_input(session.id, text, audio, consent, min_chars=10, screen=True)
-            suggestions, extracted_by = await knowledge_dna.extract_key_points(session.topic, spoken.text)
-        session.reference_text, session.reference_audio = spoken.text, spoken.audio_path
-        session.key_points.clear()
-        session.key_points.extend(KeyPoint(id=new_id(), idx=i, text=t, approved=False)
-                                  for i, t in enumerate(suggestions))
-        session.status = "reference_pending"
-        await db.commit()
+            async with kept_if_saved(spoken):
+                suggestions, extracted_by = await knowledge_dna.extract_key_points(session.topic, spoken.text)
+                session.reference_text, session.reference_audio = spoken.text, spoken.audio_path
+                session.key_points.clear()
+                session.key_points.extend(KeyPoint(id=new_id(), idx=i, text=t, approved=False)
+                                          for i, t in enumerate(suggestions))
+                session.status = "reference_pending"
+                await db.commit()
         if replaced:
             await asyncio.to_thread(storage.delete_file, replaced)
         await push(session)
@@ -325,13 +326,15 @@ async def handoff(code: str, user_id: str | None = None, db: AsyncSession = Depe
 @router.post("/{code}/turns")
 async def submit_turn(code: str, user_id: str = Form(...), text: str | None = Form(None),
                       audio: UploadFile | None = File(None), consent: bool = Form(False),
-                      lang: Language = Form("en"),
+                      lang: Language = Form("en"), turn_index: int | None = Form(None, ge=0),
                       db: AsyncSession = Depends(get_db)) -> dict:
     user = await get_user(db, user_id)
     async with hub.lock(code.upper()):
         session = await load(db, code)
         if session.status != "active":
             raise HTTPException(409, f"Session is {session.status}, not accepting turns")
+        if turn_index is not None and turn_index != len(session.turns):
+            raise HTTPException(409, "Someone else already took that turn. Reload to hear the latest voice.")
         require_turn(session, user.id)
         speaker, speaker_id = user.name, user.id
         if session.mode == "seats":
@@ -343,9 +346,10 @@ async def submit_turn(code: str, user_id: str = Form(...), text: str | None = Fo
                     speaker_id = None
         with datalog.scope(session.id, offline=session.offline):
             spoken = await read_input(session.id, text, audio, consent, screen=True)
-            turn = await add_turn(db, session, text=spoken.text, display_name=speaker, user_id=speaker_id,
-                                  input_mode=spoken.mode, audio_path=spoken.audio_path,
-                                  confidence=spoken.confidence, lang=lang)
+            async with kept_if_saved(spoken):
+                turn = await add_turn(db, session, text=spoken.text, display_name=speaker, user_id=speaker_id,
+                                      input_mode=spoken.mode, audio_path=spoken.audio_path,
+                                      confidence=spoken.confidence, lang=lang)
     return turn_view(turn, show=True, compared=revealed(session, user.id))
 
 
@@ -541,33 +545,34 @@ async def submit_repair(code: str, user_id: str = Form(...),
         last = session.turns[-1] if session.turns else None
         with datalog.scope(session.id, offline=session.offline):
             spoken = await read_input(session.id, text, audio, consent, min_chars=10, screen=True)
-            results, _, summary, _ = await knowledge_dna.analyse_text(
-                session.topic, session.key_points, knowledge_dna.english(last) if last else "", spoken.text,
-                session.reference_text or "")
-        final_kept = sum(c.status == "retained" for c in last.changes) if last else 0
+            async with kept_if_saved(spoken):
+                results, _, summary, _ = await knowledge_dna.analyse_text(
+                    session.topic, session.key_points, knowledge_dna.english(last) if last else "", spoken.text,
+                    session.reference_text or "")
+                final_kept = sum(c.status == "retained" for c in last.changes) if last else 0
 
-        weights = {"retained": 1.0, "partial": 0.5, "omitted": 0.0, "distorted": 0.0}
-        score = round(sum(weights[r.status] for r in results) / max(1, len(results)), 2)
-        success = all(r.status == "retained" for r in results)
-        attempt = RepairAttempt(
-            id=new_id(), user_id=user.id, kind=kind, text=spoken.text, audio_path=spoken.audio_path,
-            score=score, success=success,
-            results=[{"key_point_id": r.key_point_id, "status": r.status, "evidence": r.evidence, "note": r.note}
-                     for r in results])
-        session.repairs.append(attempt)
+                weights = {"retained": 1.0, "partial": 0.5, "omitted": 0.0, "distorted": 0.0}
+                score = round(sum(weights[r.status] for r in results) / max(1, len(results)), 2)
+                success = all(r.status == "retained" for r in results)
+                attempt = RepairAttempt(
+                    id=new_id(), user_id=user.id, kind=kind, text=spoken.text, audio_path=spoken.audio_path,
+                    score=score, success=success,
+                    results=[{"key_point_id": r.key_point_id, "status": r.status, "evidence": r.evidence, "note": r.note}
+                             for r in results])
+                session.repairs.append(attempt)
 
-        awarded = []
-        if success:
-            members = sorted({t.user_id for t in session.turns if t.user_id} | {user.id})
-            await xp.reserve(db, members)
-            awarded += await xp.award(db, user.id, "knowledge_repair", session.id, ref_id=session.id)
-            if kind == "group_repair" and session.status != "complete":
-                session.status = "complete"
-                people = {t.user_id or t.display_name for t in session.turns if not t.is_ai} | {user.id}
-                if len(people) > 1:
-                    for uid in members:
-                        awarded += await xp.award(db, uid, "group_challenge", session.id, ref_id=session.id)
-        await db.commit()
+                awarded = []
+                if success:
+                    members = sorted({t.user_id for t in session.turns if t.user_id} | {user.id})
+                    await xp.reserve(db, members)
+                    awarded += await xp.award(db, user.id, "knowledge_repair", session.id, ref_id=session.id)
+                    if kind == "group_repair" and session.status != "complete":
+                        session.status = "complete"
+                        people = {t.user_id or t.display_name for t in session.turns if not t.is_ai} | {user.id}
+                        if len(people) > 1:
+                            for uid in members:
+                                awarded += await xp.award(db, uid, "group_challenge", session.id, ref_id=session.id)
+                await db.commit()
         await push(session)
     return {"id": attempt.id, "kind": kind, "score": score, "success": success, "summary": summary,
             "recovered": sum(r.status == "retained" for r in results), "final_recording_kept": final_kept,
@@ -726,7 +731,7 @@ async def report(code: str, user_id: str | None = None, db: AsyncSession = Depen
 @router.delete("/{code}")
 async def delete_session(code: str, user_id: str | None = Query(None), db: AsyncSession = Depends(get_db)) -> dict:
     user_id = await actor(db, user_id)
-    async with hub.lock(code.upper()):
+    async with hub.lock(f"replay:{code.upper()}"), hub.lock(code.upper()):
         session = await load(db, code)
         require_owner(session, user_id)
         await db.execute(sql_delete(EgressLog).where(EgressLog.scope == session.id))

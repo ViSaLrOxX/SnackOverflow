@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import datalog
 from ..db import Interview, InterviewTurn, get_db, new_id
-from ..services import interview as engine
+from ..services import interview as engine, storage
 from ..services import confidence as calibration, xp
 from .common import actor, get_user, read_input
 from .games import _lock
@@ -32,7 +32,7 @@ class UserRef(BaseModel):
 
 def view(iv: Interview) -> dict:
     return {"id": iv.id, "mode": iv.mode, "topic": iv.topic, "target_gap": iv.target_gap,
-            "pressure": iv.pressure, "status": iv.status, "summary": iv.summary,
+            "pressure": iv.pressure, "offline": iv.offline, "status": iv.status, "summary": iv.summary,
             "turns": [{"index": t.idx, "question": t.question, "answer": t.answer, "feedback": t.feedback}
                       for t in iv.turns]}
 
@@ -74,11 +74,14 @@ async def answer(interview_id: str, user_id: str = Form(...), text: str | None =
         if iv.status != "active":
             raise HTTPException(409, "Interview has ended")
         current = iv.turns[-1]
-        with datalog.scope(f"user:{iv.user_id}", offline=iv.offline):
-            spoken = await read_input(f"interview-{iv.id}", text, audio, consent)
-            current.answer = spoken.text
-            current.feedback = await engine.feedback(iv, current.question, spoken.text)
-            iv.turns.append(InterviewTurn(id=new_id(), idx=len(iv.turns), question=await engine.next_question(iv)))
+        try:
+            with datalog.scope(f"user:{iv.user_id}", offline=iv.offline):
+                spoken = await read_input(f"interview-{iv.id}", text, audio, consent)
+                current.answer = spoken.text
+                current.feedback = await engine.feedback(iv, current.question, spoken.text)
+                iv.turns.append(InterviewTurn(id=new_id(), idx=len(iv.turns), question=await engine.next_question(iv)))
+        finally:
+            storage.delete_session_files(f"interview-{iv.id}")
         outcome = None
         if iv.mode in SCORED_MODES:
             topic = "Interview practice" if iv.topic == engine.NO_TOPIC else iv.topic
@@ -123,6 +126,7 @@ async def end(interview_id: str, body: UserRef, db: AsyncSession = Depends(get_d
             if prev and prev.summary and avg is not None and avg > (prev.summary.get("average_score") or 0):
                 awarded += await xp.award(db, iv.user_id, "improvement", ref_id=iv.id)
 
+        storage.delete_session_files(f"interview-{iv.id}")
         iv.status = "complete"
         iv.summary = {
             "average_score": avg,

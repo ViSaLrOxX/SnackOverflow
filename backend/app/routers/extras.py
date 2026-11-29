@@ -14,6 +14,7 @@ from .. import datalog
 from ..config import settings
 from ..db import ChainSession, KeyPoint, get_db, new_id
 from ..services import knowledge_dna, storage
+from ..services.knowledge_dna import KEY_POINT_LIMIT
 from ..wc import drift, uploadscan
 from ..wc.judge import parse_key_point
 from ..wc.sample import SAMPLE
@@ -74,7 +75,7 @@ async def lecture_to_chain(body: Lecture, db: AsyncSession = Depends(get_db)) ->
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     session = _new_session(user.id, body.title.strip() or "Lecture notes", body.students, body.offline,
-                           [(s.rstrip(".!?"), []) for s in sentences], " ".join(sentences))
+                           [(drift.key_point(s, KEY_POINT_LIMIT), []) for s in sentences], " ".join(sentences))
     session.course = clean_course(body.course)
     db.add(session)
     await db.commit()
@@ -127,6 +128,7 @@ def _library_path(user_id: str):
 
 @router.post("/scan")
 async def scan_upload(user_id: str = Form(...), file: UploadFile = File(...), web_consent: bool = Form(False),
+                      offline: bool = Form(False),
                       db: AsyncSession = Depends(get_db)) -> dict:
     user = await get_user(db, user_id)
     data = await file.read(uploadscan.MAX_UPLOAD + 1)
@@ -139,6 +141,8 @@ async def scan_upload(user_id: str = Form(...), file: UploadFile = File(...), we
     allowed, reason = web_consent, "Tick the web search box to look for the source online."
     if settings.offline_only:
         allowed, reason = False, "Offline only mode is on, so the source search was skipped."
+    elif offline:
+        allowed, reason = False, "This is an offline room, so the source search was skipped."
     unlogged: list[datalog.DataLogUnavailable] = []
 
     async def note(*call) -> None:

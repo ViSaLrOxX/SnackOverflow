@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import allowlist
 from ..auth import bearer_token, current_claims
+from ..config import settings
 from ..db import User, XPEvent, get_db
 from ..services import xp
 from .common import get_user, user_for_claims
@@ -92,6 +93,13 @@ async def who_am_i(db: AsyncSession = Depends(get_db)) -> dict:
     if user is None:
         raise HTTPException(404, "Not signed up yet: POST /api/me")
     return user_view(user)
+
+
+@me_router.get("/access")
+async def access() -> dict:
+    """Whether sign-in is limited to listed addresses. The sign-in check has already refused anyone else, so
+    the agent server asks here to apply the same list."""
+    return {"restricted": settings.auth_enabled and bool(settings.auth0_allowed_emails)}
 
 
 @router.post("")

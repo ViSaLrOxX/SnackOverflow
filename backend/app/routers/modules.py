@@ -97,7 +97,7 @@ async def join_module(body: Join, request: Request, db: AsyncSession = Depends(g
     course = await db.scalar(select(Course).where(Course.join_code == courses.clean_code(body.code)))
     if course is None:
         raise HTTPException(404, "No module has that code")
-    throttle.module_by_user.clear(user.id)
+    throttle.module_by_user.refund(user.id)
     throttle.module_by_ip.refund(ip)
     if course.owner_id == user.id:
         raise HTTPException(409, "This is your own module")
