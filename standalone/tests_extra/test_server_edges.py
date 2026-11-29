@@ -89,6 +89,15 @@ class Requests(Base):
         for _ in range(2):
             self.assertEqual(self.call("POST", self.url(sid, "/challenge"), typed)[1]["disputes"], ["p1"])
 
+    def test_a_voice_challenge_with_an_odd_status_or_step_changes_no_verdict(self):
+        sid = self.compared()
+        for i, (status, step) in enumerate((({"a": 1}, 1), ("survived", True))):
+            self.call("POST", self.url(sid, "/challenge"),
+                      {"point_id": "p1", "message": "m", "source": "voice", "step": step, "status": status})
+            code, body = self.call("POST", self.url(sid, "/challenges/%d/confirm" % i), {})
+            self.assertEqual((code, body["state"]), (200, "confirmed"))
+        self.assertEqual(self.call("GET", self.url(sid))[1]["verdicts"], [])
+
     def test_resolving_something_that_was_not_disputed(self):
         sid = self.compared()
         self.assertEqual(self.call("POST", self.url(sid, "/resolve"), {"point_id": "p1"})[1]["disputes"], [])
