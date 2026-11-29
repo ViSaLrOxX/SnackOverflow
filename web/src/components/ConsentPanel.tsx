@@ -16,7 +16,7 @@ export function ConsentPanel({ code }: { code: string }) {
   const { busy, error, run } = useAction();
 
   const refresh = useCallback(async () => {
-    setConsent(await api.sessionConsent(code));
+    setConsent(await api.sessionConsent(code, me.id));
     setLog(await api.dataLog(code, me.id));
   }, [code, me.id]);
 

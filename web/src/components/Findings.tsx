@@ -22,8 +22,7 @@ export function Findings({ session, dna, onDna }: { session: ChainSession; dna: 
   const row = dna.key_points.find((k) => k.key_point_id === keyPoint) ?? dna.key_points[0];
   const turnId = turn || row?.first_change?.turn_id || dna.turns[0]?.id;
   const cell = row?.cells.find((c) => c.turn_id === turnId);
-  const member = session.is_owner || session.turns.some((t) => t.user_id === me.id);
-  if (!member || !row || !cell) return null;
+  if (!session.is_member || !row || !cell) return null;
 
   const rule = (next: ConceptStatus | null) => judge.run(async () => {
     setKeyPoint(row.key_point_id);
