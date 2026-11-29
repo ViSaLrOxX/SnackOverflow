@@ -5,7 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
-import { arena, ask, defaultArenaRunner, defaultRunner, loadEnv, makeServer, start } from "../src/server.ts";
+import { arena, ask, defaultArenaRunner, defaultRunner, loadEnv, makeServer, sameOrigin, start } from "../src/server.ts";
 import { mastra } from "../src/mastra/index.ts";
 import { fakeApi, listen, type Reply, type Seen } from "./fake.ts";
 
@@ -221,4 +221,53 @@ test("starting with Auth0 settings turns sign in on", async (t) => {
   });
   assert.match(lines[0], /Sign in is on \(Auth0 d\.example\)/);
   assert.equal((await fetch(url + "/", { redirect: "manual" })).headers.get("location"), "/login");
+});
+
+/** A request with any Host and Origin, which fetch does not allow. */
+function send(base: string, method: string, route: string, headers: Record<string, string>, body = "") {
+  return new Promise<number>((resolve, reject) => {
+    const req = http.request(base + route, { method, headers }, (res) => {
+      res.resume();
+      res.on("end", () => resolve(res.statusCode!));
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+test("requests from other websites are refused before anything is passed on", async (t) => {
+  const fake = await api(t);
+  const base = await agentsPage(t, fake.url);
+  const own = new URL(base).host;
+  const foreign: Record<string, string>[] = [
+    { host: "attacker.example" },
+    { host: "localhost.attacker.example:4111" },
+    { host: own, origin: "http://attacker.example" },
+    { host: own, origin: "null" },
+    { host: own, origin: "not an address" },
+    { host: "attacker.example", origin: "http://attacker.example" },
+  ];
+  for (const headers of foreign) {
+    for (const [method, route] of [["GET", "/api/sessions"], ["POST", "/api/sessions/a/consent"], ["GET", "/"], ["POST", "/engine/duel"]]) {
+      assert.equal(await send(base, method, route, headers, method === "POST" ? "{}" : ""), 403, route + JSON.stringify(headers));
+    }
+  }
+  assert.equal(fake.seen.length, 0);
+  assert.equal(await send(base, "POST", "/api/sessions", { host: own, origin: base }, "{}"), 200);
+  assert.equal(await send(base, "GET", "/api/sessions", { host: "localhost:4111", origin: "http://localhost:4111" }), 200);
+  assert.equal(fake.seen.length, 2);
+});
+
+test("the local address rule and the sign-in address", () => {
+  for (const host of ["localhost", "LocalHost:4111", "127.0.0.1:9", "[::1]:4111"]) assert.ok(sameOrigin({ host }, null), host);
+  for (const host of ["", "10.0.0.5:4111", "localhost.evil", "evil.localhost:1"]) assert.ok(!sameOrigin({ host }, null), host);
+  assert.ok(!sameOrigin({}, null));
+  const auth = { domain: "d", clientId: "c", clientSecret: "s", baseUrl: "https://agents.example.com", sessionSecret: "x" };
+  // Behind a proxy the Host can be either the public name or the local one.
+  assert.ok(sameOrigin({ host: "agents.example.com" }, auth));
+  assert.ok(sameOrigin({ host: "agents.example.com", origin: "https://agents.example.com" }, auth));
+  assert.ok(sameOrigin({ host: "127.0.0.1:4111", origin: "https://agents.example.com" }, auth));
+  assert.ok(!sameOrigin({ host: "agents.example.com", origin: "https://evil.example" }, auth));
+  assert.ok(!sameOrigin({ host: "agents.example.com", origin: "null" }, auth));
+  assert.ok(!sameOrigin({ origin: "https://evil.example" }, auth));
 });
