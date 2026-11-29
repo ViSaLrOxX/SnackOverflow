@@ -77,9 +77,13 @@ async def withdraw_session_consent(code: str, user_id: str | None = None, db: As
 
 
 @router.get("/sessions/{code}/consent")
-async def get_session_consent(code: str, db: AsyncSession = Depends(get_db)) -> dict:
+async def get_session_consent(code: str, user_id: str | None = None, db: AsyncSession = Depends(get_db)) -> dict:
+    user_id = await actor(db, user_id)
     session = await load(db, code)
-    return await view(db, session.id)
+    shown = await view(db, session.id)
+    if session.owner_id != user_id:
+        shown["names"] = []
+    return shown
 
 
 @router.put("/consent")

@@ -90,22 +90,23 @@ async def daily() -> dict:
 @router.post("/daily/answer")
 async def answer_daily(body: Answer, db: AsyncSession = Depends(get_db)) -> dict:
     user = await get_user(db, body.user_id)
-    case, day = todays_case()
-    points = _points(case["points"].split("\n"))
-    with datalog.scope(f"user:{user.id}"):
-        results, marked_by = await _marked("Daily challenge: " + case["statement"], points, body.text)
-    correct = all(r.status == "retained" for r in results)
-    outcome = await calibration.record(
-        db, user.id, topic=case["topic"], source="daily", confidence=body.confidence,
-        accuracy=calibration.score([r.status for r in results]),
-        question=f"Someone claims \u201c{case['statement']}\u201d What is wrong with that, and what really happens?",
-        points=_ideas(points), marked_by=marked_by, ref_id=f"daily-{day}", once=True,
-        statuses=[r.status for r in results], answer=body.text)
-    awarded = await xp.award(db, user.id, "daily_challenge", ref_id=f"daily-{day}") if correct else []
-    await db.commit()
-    return {"correct": correct, "calibration": outcome, "xp_awarded": _awards(awarded),
-            "rows": [{"point": p["text"] if correct or r.status == "retained" else _hidden_label(i, r.status),
-                      "status": r.status} for i, (p, r) in enumerate(zip(points, results), 1)]}
+    async with _lock(f"daily:{user.id}"):
+        case, day = todays_case()
+        points = _points(case["points"].split("\n"))
+        with datalog.scope(f"user:{user.id}"):
+            results, marked_by = await _marked("Daily challenge: " + case["statement"], points, body.text)
+        correct = all(r.status == "retained" for r in results)
+        outcome = await calibration.record(
+            db, user.id, topic=case["topic"], source="daily", confidence=body.confidence,
+            accuracy=calibration.score([r.status for r in results]),
+            question=f"Someone claims \u201c{case['statement']}\u201d What is wrong with that, and what really happens?",
+            points=_ideas(points), marked_by=marked_by, ref_id=f"daily-{day}", once=True,
+            statuses=[r.status for r in results], answer=body.text)
+        awarded = await xp.award(db, user.id, "daily_challenge", ref_id=f"daily-{day}") if correct else []
+        await db.commit()
+        return {"correct": correct, "calibration": outcome, "xp_awarded": _awards(awarded),
+                "rows": [{"point": p["text"] if correct or r.status == "retained" else _hidden_label(i, r.status),
+                          "status": r.status} for i, (p, r) in enumerate(zip(points, results), 1)]}
 
 
 class NewBoss(BaseModel):
