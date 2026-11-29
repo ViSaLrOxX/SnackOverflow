@@ -140,9 +140,10 @@ class App:
         elif sid:
             reason = "No consent recorded for web search, so the source search was skipped."
         res = uploadscan.scan(name, data, self.library(), allowed, log, reason)
+        doc_text = res.pop("text")
         if not res["flagged"]:
-            doc_text = uploadscan.read_upload(name, data)["text"]
             res["text"] = doc_text[:30000]
+            res["truncated"] = len(doc_text) > 30000
             if b.get("remember", True):
                 self.remember_scan(name, doc_text)
         return res
@@ -229,6 +230,8 @@ class App:
         if not isinstance(notes, str):
             raise ValueError("notes must be text")
         notes = notes[:12000]
+        if uploadscan.blocking_notice(notes):
+            raise ValueError("these notes carry a copyright notice. Use your own wording or openly licensed material")
         sents = lecture.pick_sentences(notes, points)
         doc = self.new_session({"title": title, "key_points": lecture.key_point_lines(sents), "students": students,
                                 "instructions": "Practice chain built from lecture notes. The student texts are generated, not recorded."})
