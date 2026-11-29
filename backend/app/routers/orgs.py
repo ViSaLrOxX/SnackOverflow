@@ -120,15 +120,13 @@ async def create_organisation(body: NewOrg, db: AsyncSession = Depends(get_db)) 
 async def join_organisation(body: JoinOrg, request: Request, db: AsyncSession = Depends(get_db)) -> dict:
     user = await get_lecturer(db, body.user_id)
     ip = request.client.host if request.client else "unknown"
-    throttle.join_by_user.check(user.id)
-    throttle.join_by_ip.check(ip)
+    throttle.attempt((throttle.join_by_user, user.id), (throttle.join_by_ip, ip))
     code = courses.clean_code(body.code)
     found = await db.scalar(select(Organisation.id).where(Organisation.invite_code == code))
     if found is None:
-        throttle.join_by_user.fail(user.id)
-        throttle.join_by_ip.fail(ip)
         raise HTTPException(404, "No organisation has that code")
     throttle.join_by_user.clear(user.id)
+    throttle.join_by_ip.refund(ip)
     async with _lock(f"org:{found}"), _lock(f"org-user:{user.id}"):
         if await _membership(db, user.id):
             raise HTTPException(409, "You're already in an organisation")

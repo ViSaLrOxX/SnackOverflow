@@ -93,14 +93,12 @@ async def join_module(body: Join, request: Request, db: AsyncSession = Depends(g
     if not body.agree:
         raise HTTPException(400, "Agree to share your results before joining")
     ip = request.client.host if request.client else "unknown"
-    throttle.module_by_user.check(user.id)
-    throttle.module_by_ip.check(ip)
+    throttle.attempt((throttle.module_by_user, user.id), (throttle.module_by_ip, ip))
     course = await db.scalar(select(Course).where(Course.join_code == courses.clean_code(body.code)))
     if course is None:
-        throttle.module_by_user.fail(user.id)
-        throttle.module_by_ip.fail(ip)
         raise HTTPException(404, "No module has that code")
     throttle.module_by_user.clear(user.id)
+    throttle.module_by_ip.refund(ip)
     if course.owner_id == user.id:
         raise HTTPException(409, "This is your own module")
     async with _lock(f"member:{user.id}"):
