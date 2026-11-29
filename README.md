@@ -475,6 +475,10 @@ Its limits: on a small set of author-written cases the local checks flagged all 
 no notice and a heavily paraphrased upload, and wrongly flagged a lecture about copyright law and notes quoting a
 licence line. The picture model has not been tried on explicit images. A pass is not legal clearance.
 
+Pages found by the web search are fetched directly, so that the address behind each one can be checked. `HTTP_PROXY`
+and `HTTPS_PROXY` are used only for the search services themselves. On a network that allows web access only through a
+proxy, the found pages cannot be read.
+
 ## How the offline comparison works
 
 It matches words. On top of that it marks a point distorted when a listed wrong claim appears, when a word's
@@ -512,7 +516,7 @@ another machine, or one with a different storage folder, so never point two back
 - A person chooses student or lecturer when signing up. With Auth0, `AUTH0_LECTURER_EMAILS` limits who can choose lecturer; without it, and in dev mode, the lecturer-only checks separate the two roles but do not prove anyone is a lecturer. In local mode `POST /api/users` creates educator accounts with no check at all, so set the list before a real deployment.
 - Reading a private room's results, adding an AI turn, repairing, replaying a chain and opening a tutor need the caller to be in the room, and only the person who may speak next gets the handoff. See "Who can do what in a room".
 - A rejected or failed turn, explanation or repair leaves no recording behind, a replaced explanation's recording is deleted, and a room's files are removed only after the room is deleted from the database.
-- Recordings saved by earlier builds stay in `storage/interview-*` until you remove them.
+- Recordings saved by earlier builds stay in `storage/interview-*` until you remove them: from `backend/`, `python -m app.purge_interview_recordings` lists them and adding `--delete` removes them.
 - A live-update listener that stops reading is dropped after 3 seconds, so it does not hold up the others.
 - Turns, repairs, finishing, deleting and setting up a room are handled one at a time per room, and so are the answers to one interview or detective case. The locks live in the server process, so only one may run.
 - Stripe events: a different subscription cannot replace a live one (it is accepted only once the current one has ended), older events by event time are ignored, and ids over 64 characters are refused instead of cut short.
@@ -521,7 +525,7 @@ another machine, or one with a different storage folder, so never point two back
 - Offline rooms: the file check never offers the web search, and the recorder asks for the typed fallback transcript because offline rooms are never sent for transcription. Switching from Record to Type stops the microphone.
 - Interview recordings are transcribed and then deleted, even if transcription fails, and ending an interview clears any that are left. Only the transcript is kept.
 - `POST /api/scan` takes an `offline` field from the caller. It can only switch the web search off, and the server cannot tell which room a loose upload belongs to.
-- Standalone: a room's chain is closed to the generic session routes while the room runs, and once it is done its voices can be read, but its voices, consent and analysis cannot be rewritten. Nobody can delete a running room's chain through the session routes, because the host's name is public. After the room is done, the host can delete it by typing the host name.
+- Standalone: a room's chain is closed to the generic session routes while the room runs, and once it is done its voices can be read, but its voices, consent and analysis cannot be rewritten. Nobody can delete a running room's chain through the session routes. After the room is done, deleting its chain needs the room's host key, which is shown to whoever creates the room and kept in that browser. A room made by an earlier version is deleted by typing the host name.
 
 Typed text limits: 30,000 characters for explanations, turns and notes, 500 for each key point, 1,000 for a detective
 fact and 4,000 for a detective answer.
@@ -576,6 +580,10 @@ fact and 4,000 for a detective answer.
 | Voice conversation | `POST /api/practice/{id}/voice {user_id}` → signed URL and agent variables |
 | Leaderboards | `GET /api/leaderboard?scope=individual|group&days=7` (individual is opt-in: `PATCH /api/users/{id} {leaderboard_opt_in: true}`) |
 | Delete a room and its recordings | `DELETE /api/sessions/{code}?user_id=` |
+
+Deleting a room also deletes the interviews, detective cases, practice questions and confidence records that were built
+from its key points or turns, for everyone who has them. Records made by earlier builds from a copied key point carry no
+link to the room, so they stay.
 
 While a chain is running, other players' transcripts and recordings, the key points, the DNA and the replay stay
 hidden. You see your own words and the handoff, but not how your turn compared, and the tutor waits too, so nobody
@@ -787,8 +795,8 @@ Copy `backend/.env.example` to `backend/.env`, `web/.env.example` to `web/.env.l
 ## Tests
 
 `./test.sh` from the top folder runs everything and fails if any part drops below 100% coverage. At the last run the
-backend had 231 pytest tests plus the 18 scripts, the web app 420 tests, `mastra/` 59, the standalone Python 508
-(1 skipped with `psycopg` installed, 8 without it), its TypeScript 75 and its page scripts 107. The scripts have been run on Linux
+backend had 240 pytest tests plus the 18 scripts, the web app 420 tests, `mastra/` 59, the standalone Python 524
+(1 skipped with `psycopg` installed; more are skipped without it), its TypeScript 75 and its page scripts 119. The scripts have been run on Linux
 only. On Windows, try them from Git Bash with the virtual environment active.
 
 Set up once (Python 3.11 or newer, Node.js 22.13 or newer):
@@ -810,6 +818,9 @@ pip install -r backend/requirements-dev.txt -r standalone/requirements-dev.txt
 | `standalone/` | `bash cov.sh` | `unittest` in `tests/` and `tests_extra/` | lines and branches of `whisperchain/` |
 | `standalone/mastra/` | `npm run coverage` | Node's test runner | lines, branches and functions of `src/` and `web/` |
 | `standalone/ui_tests/` | `npm run coverage` | Vitest in jsdom | statements, branches, functions and lines of `app.js` and `arena.js` in `standalone/whisperchain/static/` |
+
+Lint and type checks are separate from `test.sh`. With `pip install ruff mypy`, run `ruff check .` from the top folder,
+and `mypy` in `backend/` and in `standalone/`. Their settings are in `ruff.toml` and the two `mypy.ini` files.
 
 With `google-chrome` on the PATH, `test.sh` also runs the two browser click-throughs (`standalone/tests/run_browser.py`
 and `standalone/mastra/test/browser.ts`). Without it they are skipped and the script says so.
