@@ -24,10 +24,26 @@ BLOCKED_NOTICES = ("copyright notice", "all rights reserved")
 MAX_IMAGES = 200
 MAX_IMAGE_SECONDS = 10.0
 
+_COPIED = r"(?:copied|reproduced|redistributed|distributed|shared)"
+_FORBIDDEN = r"(?:(?:may|must|should|shall)\s+not|cannot|(?:is|are)\s+not\s+to|not\s+to)\s+be\s+" + _COPIED
+NOTICE_ABOUT_DOCUMENT = (
+    r"\b(?:(?:this|these)\s+(?:[\w-]+\s+){0,2}?(?:document|materials?|publication|handouts?|slides?|deck|notes|booklet|"
+    r"worksheet|presentation|resource|book|paper|content|work)|(?:lecture|course|class)\s+(?:notes|slides|materials?|handouts?))"
+    r"\b[^.]{0,60}?\b" + _FORBIDDEN)
+NOTICE_WITHOUT_PERMISSION = (
+    r"\b(?:(?:do|may|must|should|shall)\s+not|cannot|not\s+to)\s+(?:be\s+)?(?:copy|reproduce|redistribute|distribute|share|"
+    + _COPIED + r")\b[^.]{0,60}?\b(?:without\s+(?:[\w-]+\s+){0,2}?(?:written|prior)\s+(?:written\s+)?(?:permission|consent)|"
+    r"without\s+(?:the\s+)?permission\s+(?:of|from)\s+the\s+(?:author|publisher|copyright|owner)|"
+    r"in\s+any\s+form|in\s+whole\s+or\s+(?:in\s+)?part)")
+NOTICE_ON_ITS_OWN = (
+    r"(?:^[\W_]*|[.!?;:|]\s+)(?:please\s+)?(?:(?:not\s+to\s+be|(?:may|must)\s+not\s+be)\s+" + _COPIED +
+    r"|do\s+not\s+(?:copy|reproduce|redistribute|distribute)(?:\s+(?:or|and)\s+(?:copy|reproduce|redistribute|distribute|share))?)"
+    r"\s*(?:[.!|]|$)")
+
 LICENCE_PATTERNS = [
     ("copyright notice", re.compile(r"(?:\(c\)|\u00a9|copyright)\s*(?:\(c\)|\u00a9)?\s*(?:19|20)\d\d[^\n]{0,80}", re.I)),
     ("all rights reserved", re.compile(r"all\s+rights\s+reserved", re.I)),
-    ("do not copy or distribute", re.compile(r"(?:do\s+not|may\s+not|must\s+not|not\s+to\s+be)\s+(?:be\s+)?(?:copied|reproduced|redistributed|distributed|shared)", re.I)),
+    ("do not copy or distribute", re.compile("|".join((NOTICE_ABOUT_DOCUMENT, NOTICE_WITHOUT_PERMISSION, NOTICE_ON_ITS_OWN)), re.I | re.M)),
     ("publisher or exam-board material", re.compile(r"(?:reproduced|used)\s+(?:with|by)\s+permission|permission\s+to\s+reproduce", re.I)),
     ("licence terms", re.compile(r"(?:creative\s+commons|cc[\s-]by(?:[\s-](?:sa|nc|nd))*|open\s+government\s+licence|licen[cs]ed\s+under)[^\n]{0,60}", re.I)),
     ("confidential marking", re.compile(r"\b(?:confidential|proprietary)\b[^\n]{0,40}\b(?:do\s+not|not\s+for)\b", re.I)),
