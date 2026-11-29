@@ -78,11 +78,11 @@ export const submitTurn = createTool({
   id: "submit-turn",
   description:
     "Submit the participant's own paraphrase, word for word as they wrote it. Never rewrite, correct or " +
-    "improve it first. How the turn compared is returned only to the lecturer until the chain finishes.",
-  inputSchema: z.object({ code, userId, paraphrase: z.string().min(1) }),
-  execute: async ({ code, userId, paraphrase }, ctx) =>
+    "improve it first. Use the turn_index from get-handoff. How the turn compared is returned only to the lecturer until the chain finishes.",
+  inputSchema: z.object({ code, userId, paraphrase: z.string().min(1), turnIndex: z.number().int().nonnegative() }),
+  execute: async ({ code, userId, paraphrase, turnIndex }, ctx) =>
     asUser(ctx, userId, (api, uid) =>
-      api.sendForm(`/api/sessions/${enc(code)}/turns`, { user_id: uid, text: paraphrase })),
+      api.sendForm(`/api/sessions/${enc(code)}/turns`, { user_id: uid, text: paraphrase, turn_index: String(turnIndex) })),
 });
 
 export const addAIParticipant = createTool({
