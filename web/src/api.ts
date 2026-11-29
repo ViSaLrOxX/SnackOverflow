@@ -146,7 +146,8 @@ export const api = {
       json("POST", { user_id: userId, key_point_id: keyPointId, question })),
   report: (code: string, userId: string) =>
     request<Record<string, unknown>>(`/api/sessions/${code}/report?user_id=${encodeURIComponent(userId)}`),
-  sessionConsent: (code: string) => request<ConsentState>(`/api/sessions/${code}/consent`),
+  sessionConsent: (code: string, userId: string) =>
+    request<ConsentState>(`/api/sessions/${code}/consent?user_id=${encodeURIComponent(userId)}`),
   giveSessionConsent: (code: string, userId: string, names: string[], providers: string[]) =>
     request<ConsentState>(`/api/sessions/${code}/consent`, json("PUT", { user_id: userId, names, providers })),
   withdrawSessionConsent: (code: string, userId: string) =>

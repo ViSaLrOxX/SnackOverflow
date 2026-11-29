@@ -110,6 +110,7 @@ export interface ChainSession {
   max_turns: number;
   owner_id: string;
   is_owner: boolean;
+  is_member: boolean;
   offline: boolean;
   reference_text: string | null;
   reference_audio_url: string | null;
