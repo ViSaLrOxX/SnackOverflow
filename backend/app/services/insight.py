@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import Any
 from collections import Counter, defaultdict
 from datetime import datetime
 
@@ -180,13 +181,13 @@ def _aggregate(events: Events) -> list[dict]:
     by_topic: dict[str, dict[str, dict[str, list]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
     for student, tk, ck, at, kind in events.rows:
         by_topic[tk][ck][student].append((at, kind))
-    topics = []
+    topics: list[dict[str, Any]] = []
     for tk, concepts in by_topic.items():
         students = {s for per in concepts.values() for s in per}
         if len(students) < MIN_COHORT:
             continue
         misconceptions = repaired = 0
-        listed = []
+        listed: list[dict[str, Any]] = []
         for ck, per in concepts.items():
             struggling = 0
             for timeline in per.values():

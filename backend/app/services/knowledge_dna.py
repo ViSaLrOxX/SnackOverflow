@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Any
 from dataclasses import dataclass
 
 from ..ai.llm import embed, structured
 from ..ai.schemas import ExtractedKeyPoints, ReplayLine, Translation, TurnAnalysis
 from ..config import settings
-from ..db import ChainSession, KeyPoint, Turn
+from ..db import ChainSession, Turn
 from ..wc import judge
 from ..wc.translate import translate_offline
 from . import heuristics
@@ -83,7 +85,7 @@ async def translate(text: str, lang: str) -> tuple[str, str]:
 
 
 async def analyse_text(
-    topic: str, key_points: list[KeyPoint], previous: str, text: str, reference: str = ""
+    topic: str, key_points: Sequence[Any], previous: str, text: str, reference: str = ""
 ) -> tuple[list[PointResult], str, str, str]:
     listing = "\n".join(f"{i}. {kp.text}" for i, kp in enumerate(key_points))
     prompt = f"TOPIC: {topic}\n\nKEY POINTS:\n{listing}\n\nPREVIOUS TURN:\n{previous}\n\nTHIS TURN:\n{text}"
@@ -115,7 +117,7 @@ async def analyse_text(
     return results, "", summary, "heuristic+cohere" if assisted else "heuristic"
 
 
-async def _paraphrase_assist(key_points: list[KeyPoint], results: list[PointResult], text: str) -> bool:
+async def _paraphrase_assist(key_points: Sequence[Any], results: list[PointResult], text: str) -> bool:
     doubtful = [i for i, r in enumerate(results) if r.status in ("partial", "omitted")]
     sentences = judge.sentence_list(text)
     if not (doubtful and sentences and settings.paraphrase_enabled):

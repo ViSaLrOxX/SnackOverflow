@@ -45,7 +45,7 @@ FLIPS = [
     ("single", "multi"), ("oxygen", "nitrogen"), ("supply", "demand"),
 ]
 
-_PARTNERS = {}
+_PARTNERS: dict[str, set[str]] = {}
 for _x, _y in FLIPS:
     _PARTNERS.setdefault(_x, set()).add(_y)
     _PARTNERS.setdefault(_y, set()).add(_x)
@@ -212,11 +212,11 @@ def _new_negations(key_point: str, text: str, reference: str) -> list[str]:
     point = tokens(key_point)
     kp_denied = _split_denied(key_point)[1]
     opposites = {y for x, y in FLIPS if x in point} | {x for x, y in FLIPS if y in point}
-    found = []
+    found: list[str] = []
     kept, denied = _split_denied(text)
     if (opposites - point) & kept:
         return found
-    neg_clause_stems = set()
+    neg_clause_stems: set[str] = set()
     for clause in _CLAUSE_BREAK.split(key_point):
         words = _words(clause)
         if any(w in NEG for w in words):

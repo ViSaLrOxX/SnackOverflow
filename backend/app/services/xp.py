@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import Any
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
@@ -61,7 +62,7 @@ async def award(db: AsyncSession, user_id: str | None, kind: str,
     made = await db.scalar(select(func.count()).select_from(XPEvent).where(
         XPEvent.user_id == user_id, XPEvent.kind == kind, XPEvent.created_at >= midnight,
         XPEvent.created_at < midnight + timedelta(days=1)))
-    if made >= DAILY_CAP.get(kind, DEFAULT_CAP):
+    if (made or 0) >= DAILY_CAP.get(kind, DEFAULT_CAP):
         return []
     events = [XPEvent(user_id=user_id, session_id=session_id, kind=kind, points=XP[kind], ref_id=ref_id)]
     db.add(events[0])
@@ -95,7 +96,8 @@ async def current_streak(db: AsyncSession, user_id: str) -> int:
 
 
 async def total_xp(db: AsyncSession, user_id: str) -> int:
-    return int(await db.scalar(select(func.coalesce(func.sum(XPEvent.points), 0)).where(XPEvent.user_id == user_id)))
+    total = await db.scalar(select(func.coalesce(func.sum(XPEvent.points), 0)).where(XPEvent.user_id == user_id))
+    return int(total or 0)
 
 
 async def leaderboard(db: AsyncSession, scope: str, days: int, limit: int = 20) -> list[dict]:
@@ -114,7 +116,7 @@ async def leaderboard(db: AsyncSession, scope: str, days: int, limit: int = 20) 
                 points[session_id] += pts
                 members[session_id].add(user_id)
         sessions = {s.id: s for s in await db.scalars(select(ChainSession).where(ChainSession.id.in_(points)))}
-        board = [
+        board: list[dict[str, Any]] = [
             {"session_code": sessions[sid].code, "topic": sessions[sid].topic, "members": len(members[sid]),
              "xp_per_member": round(points[sid] / len(members[sid]), 1)}
             for sid in points if sid in sessions and len(members[sid]) > 1 and sessions[sid].visibility == "public"
@@ -132,6 +134,19 @@ async def leaderboard(db: AsyncSession, scope: str, days: int, limit: int = 20) 
     board = [{"user_id": u, "name": names[u], "xp": x} for u, x in totals.items()]
     board.sort(key=lambda r: r["xp"], reverse=True)
     return board[:limit]
+
+
+async def gap_room(db: AsyncSession, user_id: str, text: str | None) -> str | None:
+    """The room a practice target was copied from: the latest one where this user lost or changed that key point."""
+    if not text:
+        return None
+    return await db.scalar(
+        select(Turn.session_id)
+        .join(ConceptChange, ConceptChange.turn_id == Turn.id)
+        .join(KeyPoint, KeyPoint.id == ConceptChange.key_point_id)
+        .where(Turn.user_id == user_id, ConceptChange.status.in_(["distorted", "omitted"]), KeyPoint.text == text.strip())
+        .order_by(Turn.created_at.desc())
+        .limit(1))
 
 
 async def knowledge_gaps(db: AsyncSession, user_id: str, limit: int = 10) -> list[dict]:

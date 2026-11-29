@@ -52,7 +52,7 @@ async def record(db: AsyncSession, user_id: str, *, topic: str, source: str, con
                  question: str = "", points: list[dict] | None = None, bank_id: str | None = None,
                  marked_by: str = "rules", ref_id: str | None = None, session_id: str | None = None,
                  offline: bool = False, once: bool = False, statuses: list[str] | None = None,
-                 answer: str = "") -> dict | None:
+                 answer: str = "", source_session: str | None = None) -> dict | None:
     if once and ref_id:
         earlier = await db.scalar(select(ConfidenceRecord.id).where(
             ConfidenceRecord.user_id == user_id, ConfidenceRecord.source == source,
@@ -70,6 +70,7 @@ async def record(db: AsyncSession, user_id: str, *, topic: str, source: str, con
         id=new_id(), user_id=user_id, topic=name, source=source, question=question, points=points or [],
         bank_id=bank_id, confidence=-1 if confidence is None else confidence, accuracy=accuracy,
         marked_by=marked_by, ref_id=ref_id, session_id=session_id, offline=offline, course_id=course_id,
+        source_session=source_session,
         statuses=_results(points or [], statuses, answer) if course_id else None, created_at=now())
     db.add(row)
     return None if confidence is None else {**view(confidence, accuracy), "record_id": row.id}

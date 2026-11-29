@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import Any
 import json
 import re
 from collections import Counter
@@ -145,7 +146,8 @@ def _concepts(data: ClassData) -> tuple[list[dict], list[dict], int]:
     grouped: dict[str, list[Heard]] = {}
     for h in data.heard:
         grouped.setdefault(_key(h.concept), []).append(h)
-    rows, claims = [], []
+    rows: list[dict[str, Any]] = []
+    claims: list[dict[str, Any]] = []
     for items in grouped.values():
         text = items[-1].concept
         students = {h.student for h in items}
@@ -173,7 +175,7 @@ def _concepts(data: ClassData) -> tuple[list[dict], list[dict], int]:
 
 
 def _materials(data: ClassData, minimum: int) -> list[dict]:
-    rows = []
+    rows: list[dict[str, Any]] = []
     for material in data.materials.values():
         heard = [h for h in data.heard if h.room in material.rooms]
         students = {h.student for h in heard}
@@ -199,7 +201,7 @@ def _topics(data: ClassData, minimum: int) -> list[dict]:
     grouped: dict[str, list[Practised]] = {}
     for p in data.practice:
         grouped.setdefault(_key(p.topic), []).append(p)
-    rows = []
+    rows: list[dict[str, Any]] = []
     for items in grouped.values():
         students: dict[str, list[Practised]] = {}
         for p in items:
@@ -209,12 +211,14 @@ def _topics(data: ClassData, minimum: int) -> list[dict]:
         rated = [[p for p in mine if p.confidence is not None] for mine in students.values()]
         rated = [mine for mine in rated if mine]
         enough_rated = len(rated) >= minimum
-        sure_but_wrong = sum(any(calibration.needs_revision(p.confidence, p.accuracy) for p in mine) for mine in rated)
+        sure_but_wrong = sum(any(p.confidence is not None and calibration.needs_revision(p.confidence, p.accuracy)
+                                 for p in mine) for mine in rated)
         rows.append({
             "topic": items[-1].topic, "students": len(students),
             "accuracy": int(_mean([_mean([p.accuracy for p in mine]) for mine in students.values()]) + 0.5),
             "rated_students": len(rated) if enough_rated else None,
-            "confidence": int(_mean([_mean([p.confidence for p in mine]) for mine in rated]) + 0.5)
+            "confidence": int(_mean([_mean([p.confidence for p in mine if p.confidence is not None])
+                                     for mine in rated]) + 0.5)
             if enough_rated else None,
             "rated_accuracy": int(_mean([_mean([p.accuracy for p in mine]) for mine in rated]) + 0.5)
             if enough_rated else None,
@@ -232,7 +236,7 @@ def recommend(concepts: list[dict], topics: list[dict] | None = None) -> dict | 
         note = (f"In practice, {sure['confidently_wrong']}% of the students who rated their confidence on "
                 f"“{sure['topic']}” were sure of an answer that missed.")
     if not concepts:
-        if not note:
+        if not note or sure is None:
             return None
         return {"text": f"Check understanding of “{sure['topic']}” early in the next lecture.", "why": note,
                 "concept": sure["topic"], "by": "rules"}
@@ -271,7 +275,7 @@ def _from_concepts(concepts: list[dict]) -> dict:
 def summarise(data: ClassData, minimum: int | None = None) -> dict:
     minimum = minimum or settings.insights_min_students
     enough = len(data.students) >= minimum
-    result = {"enough": enough, "min_students": minimum, "students": len(data.students), "rooms": len(data.rooms),
+    result: dict[str, Any] = {"enough": enough, "min_students": minimum, "students": len(data.students), "rooms": len(data.rooms),
               "includes_ai": bool(data.ai), "practice_students": None, "misconceptions": None, "repair": None,
               "concepts": [], "hidden_concepts": 0, "recurring": [], "materials": [], "topics": [],
               "recommendation": None}

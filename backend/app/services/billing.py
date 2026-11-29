@@ -100,7 +100,8 @@ def apply(org: Organisation, kind: str, item: dict, created: int) -> bool:
     if kind.startswith("checkout.session."):
         if item.get("mode") != "subscription" or item.get("payment_status") not in ("paid", "no_payment_required"):
             return False
-        subscription, status = _text(item.get("subscription")), "active"
+        subscription = _text(item.get("subscription"))
+        status: str | None = "active"
     else:
         subscription = _text(item.get("id"))
         status = "canceled" if kind == "customer.subscription.deleted" else _text(item.get("status"))
