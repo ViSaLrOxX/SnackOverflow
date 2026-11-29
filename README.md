@@ -7,6 +7,8 @@ distorted) and where it first changed. The group then repairs the explanation, a
 detective cases and a Socratic tutor. Learners can rate their confidence before answering and see how it compares
 with their accuracy. Lecturers get a dashboard of where ideas drift across their chains.
 
+Whisper Chain is our entry for the HackSheffield 11 hackathon in Sheffield.
+
 ## Run it locally
 
 Three parts, one terminal each. Start them in this order: **backend, then Mastra, then the web app**.
