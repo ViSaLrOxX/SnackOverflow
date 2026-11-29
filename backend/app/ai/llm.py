@@ -27,6 +27,11 @@ def _candidates(task: Task) -> list[str]:
     return [p for p in dict.fromkeys([preferred, *ORDER]) if settings.provider_key(p)]
 
 
+def model_available(task: Task) -> bool:
+    """Whether any provider is both configured and allowed to receive a request right now."""
+    return datalog.cloud_allowed() and any(datalog.cloud_allowed(p) for p in _candidates(task))
+
+
 async def structured(task: Task, system: str, prompt: str, schema: type[T]) -> tuple[T | None, str | None]:
     if not datalog.cloud_allowed():
         return None, None
