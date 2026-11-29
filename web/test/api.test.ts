@@ -155,6 +155,18 @@ describe("requests", () => {
     expect([server.calls[0].body.file.name, server.calls[0].body.web_consent]).toEqual(["a.txt", "true"]);
   });
 
+  it("keeps the web search off for an offline file", async () => {
+    const server = backend({ "POST /api/scan": {} });
+    await api.scanUpload("u", new File(["a"], "a.txt"), true, true);
+    expect([server.calls[0].body.web_consent, server.calls[0].body.offline]).toEqual(["false", "true"]);
+  });
+
+  it("says which turn a submission was written for", async () => {
+    const server = backend({ "POST /api/sessions/C/turns": {} });
+    await api.submitTurn("C", "u", { text: "words", consent: false }, "en", 2);
+    expect(server.calls[0].body.turn_index).toBe("2");
+  });
+
   it.each([
     [fail("Nope", 403), "Nope"],
     [reply(422, { detail: [{ loc: ["body", "topic"], msg: "required" }, { msg: "bad" }] }), "topic: required; input: bad"],

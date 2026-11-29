@@ -196,7 +196,7 @@ describe("taking a turn", () => {
     expect(body()).toContain("translated to English");
     await type(screen.getByPlaceholderText("Explain it in your own words…"), "La chaleur bouge");
     await submit(button(/Pass it on/));
-    expect(server.last("POST", "turns").body).toEqual({ user_id: "u1", consent: "false", text: "La chaleur bouge", lang: "fr" });
+    expect(server.last("POST", "turns").body).toEqual({ user_id: "u1", consent: "false", text: "La chaleur bouge", lang: "fr", turn_index: "0" });
     await update(room({
       is_owner: false, turns: [turn(0, {
         user_id: "u1", translation: "Heat moves", transcription_concerns: "noisy",
