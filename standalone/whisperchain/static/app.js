@@ -392,7 +392,6 @@
 
   function buildCards() {
     var box = $("cards"), drafts = {};
-    // Rebuilding must not lose typing: keep a box that differs from what it was filled with, unless the saved text moved on.
     if (box.dataset.session === sid()) LABELS.forEach(function (label, i) {
       var old = $("tr-" + i);
       if (old && old.value !== old.dataset.saved && STATE.doc.steps[i].transcript === old.dataset.saved) drafts[i] = old.value;
@@ -402,16 +401,18 @@
     var canTranscribe = !!tProvider;
     LABELS.forEach(function (label, i) {
       var step = STATE.doc.steps[i];
+      var editable = !STATE.doc.editable_steps || STATE.doc.editable_steps.indexOf(i) !== -1;
       var card = el("div", "card"); card.id = "card-" + i;
       card.appendChild(el("h3", "", label + (i === 0 ? " (about 30 seconds)" : " (hears only " + LABELS[i - 1] + ")")));
       var row = el("div", "row");
       var rec = el("button", "", step.has_audio ? "Record again" : "Record"); rec.type = "button"; rec.id = "rec-" + i;
       rec.onclick = function () { toggleRecord(i, rec, status); };
       var status = el("span", "muted", step.has_audio ? "Recording saved on this laptop" : "No recording yet"); status.id = "rs-" + i;
-      row.appendChild(rec); row.appendChild(status); card.appendChild(row);
+      if (editable) row.appendChild(rec);
+      row.appendChild(status); card.appendChild(row);
       if (step.has_audio) { var a = el("audio"); a.controls = true; a.id = "audio-" + i; a.src = "/api/sessions/" + sid() + "/steps/" + i + "/audio?t=" + Date.now(); card.appendChild(a); }
       var lab = el("label", "", "Transcript"); lab.htmlFor = "tr-" + i; card.appendChild(lab);
-      var ta = el("textarea"); ta.rows = 3; ta.id = "tr-" + i; ta.dataset.saved = step.transcript;
+      var ta = el("textarea"); ta.rows = 3; ta.id = "tr-" + i; ta.dataset.saved = step.transcript; ta.readOnly = !editable;
       ta.value = i in drafts ? drafts[i] : step.transcript; card.appendChild(ta);
       var chain = sid();
       function stored() { if (sid() === chain) { ta.dataset.saved = STATE.doc.steps[i].transcript; renderResults(); } }
@@ -422,8 +423,8 @@
           .catch(function (e) { msg.textContent = e.message; });
       };
       var msg = el("span", "muted", i in drafts ? "Not saved yet" : ""); msg.id = "tm-" + i;
-      row2.appendChild(save);
-      if (step.has_audio && canTranscribe) {
+      if (editable) row2.appendChild(save);
+      if (editable && step.has_audio && canTranscribe) {
         var tx = el("button", "secondary", "Transcribe with " + (tProvider === "gemini" ? "Gemini" : "ElevenLabs")); tx.type = "button"; tx.id = "tx-" + i;
         tx.onclick = function () {
           msg.textContent = "Sending this recording to " + (tProvider === "gemini" ? "Gemini" : "ElevenLabs") + "...";
@@ -825,27 +826,12 @@
     };
     $("wipe").onclick = function () {
       if (!window.confirm("Delete this chain, its recordings and its log?")) return;
-      var url = "/api/sessions/" + sid(), held = STATE.doc.private ? hostKeys() : [];
+      var url = "/api/sessions/" + sid();
       function gone() { window.location.reload(); }
       function failed(e) { say("wipe-msg", e.message, true); }
-      function askForKey() {
-        var typed = window.prompt("This chain belongs to a room. Paste the room's host key to delete it and its room. For a room made by an older version, type the host's name.");
-        if (!typed) return;
-        var key = typed.trim();
-        say("wipe-msg", "");
-        // a key goes in a header so that it never appears in an address
-        var isKey = /^[A-Za-z0-9_-]{24}$/.test(key);
-        api("DELETE", isKey ? url : url + "?host=" + encodeURIComponent(key), undefined, undefined, isKey ? { "X-Host-Key": key } : {}).then(gone).catch(failed);
-      }
       say("wipe-msg", "");
-      if (!STATE.doc.private) { api("DELETE", url).then(gone).catch(failed); return; }
-      if (!held.length) { askForKey(); return; }
-      api("DELETE", url, undefined, undefined, { "X-Host-Key": held.join(",") }).then(gone).catch(function (e) { failed(e); if (/host key/.test(e.message)) askForKey(); });
+      api("DELETE", url).then(gone).catch(failed);
     };
-  }
-
-  function hostKeys() {
-    try { return [].concat(JSON.parse(localStorage.getItem("wc-host-keys")) || []); } catch (e) { return []; }
   }
 
   sampleSection(); askSection(); setupSection(); consentSection(); resultsSection(); repairSection(); dataSection(); focusMode();

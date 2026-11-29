@@ -68,29 +68,17 @@
     }).catch(function (e) { fail(o, e); });
   }
 
-  var HOST_KEYS = {};
-  // kept in this browser so that "delete this chain" can send it
-  function keepHostKey(code, key) {
-    HOST_KEYS[code] = key;
-    try {
-      var kept = [].concat(JSON.parse(localStorage.getItem("wc-host-keys")) || []);
-      localStorage.setItem("wc-host-keys", JSON.stringify([key].concat(kept).slice(0, 50)));
-    } catch (e) { return; }
-  }
-
   function roomView(r) {
     S.room = r.code;
     var o = clear(document.getElementById("a-room-out"));
     o.appendChild(el("p", "", "Room code " + r.code + " (" + r.visibility + "), host " + r.host + (r.done ? ", finished" : "")));
     o.appendChild(list(r.seats.map(function (s) { return s.label + ": " + (s.ai || s.name || "empty") + (s.filled ? " (recorded)" : ""); })));
-    if (HOST_KEYS[r.code]) o.appendChild(el("p", "hint", "Host key: " + HOST_KEYS[r.code] + ". Keep it. It is needed to delete this room and its chain."));
     document.getElementById("a-code").value = r.code;
   }
   function createRoom() {
     var o = document.getElementById("a-room-out");
     guard(o, function () {
       api("POST", "/api/rooms", { host: me(), title: v("a-r-title"), key_points: v("a-r-kp"), students: +v("a-r-n"), visibility: v("a-r-vis") }).then(function (r) {
-        keepHostKey(r.code, r.host_key);
         roomView(r);
         return api("GET", "/api/rooms/" + r.code + "/turn?name=" + encodeURIComponent(S.player)).then(showTurn);
       }).catch(function (e) { fail(o, e); });
