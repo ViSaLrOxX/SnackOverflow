@@ -278,7 +278,9 @@ with TestClient(app) as c:
     turn = expect(c.post(f"{base}/turns", data={**mine, "text": "Mitochondria create energy from nothing."}))
     expect(c.post("/api/practice", json={"user_id": bo, "mode": "tutor", "session_code": code,
                                          "turn_id": turn["turn_id"] if "turn_id" in turn else turn["id"]}), 403)
-    hidden = start(mode="tutor", session_code=code, turn_id=turn.get("turn_id") or turn.get("id"))
+    expect(c.post("/api/practice", json={**mine, "mode": "tutor", "session_code": code, "turn_id": turn["id"]}), 403)
+    expect(c.post(f"{base}/finish", json={"user_id": bo}))
+    hidden = start(mode="tutor", session_code=code, turn_id=turn["id"])
     assert hidden["offline"] and hidden["consent_scope"] == "room" and hidden["answer"] is None
     rate(hidden, 99)
     expect(c.post(f"/api/practice/{hidden['id']}/reply", json={**mine, "text": "They create energy."}))

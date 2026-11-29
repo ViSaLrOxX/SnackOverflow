@@ -38,10 +38,12 @@ with TestClient(app) as c:
              (s3, "Generates heat using electricity."),
              (s4, "Converts electricity directly into heat.")]
     for i, (uid, text) in enumerate(chain):
-        h = ok(c.get(f"/api/sessions/{code}/handoff"))
+        h = ok(c.get(f"/api/sessions/{code}/handoff", params={"user_id": uid}))
         assert h["turn_index"] == i
         turn = ok(c.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": text}))
-        print(f"turn {i + 1} {turn['speaker']}:", [ch["status"] for ch in turn["changes"]])
+        assert ("changes" in turn) == (i == len(chain) - 1), "comparisons stay hidden until the chain finishes"
+        compared = ok(c.get(f"/api/sessions/{code}", params={"user_id": lecturer}))["turns"][i]["changes"]
+        print(f"turn {i + 1} {turn['speaker']}:", [ch["status"] for ch in compared])
         if i == 0:
             r = c.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": "again"})
             assert r.status_code == 409, "same student twice in a row should be blocked"

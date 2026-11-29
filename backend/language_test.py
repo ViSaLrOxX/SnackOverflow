@@ -88,7 +88,7 @@ with TestClient(app) as c:
     for uid, text in [(a, "Müller and Schrödinger worked on heat."), (b, "El calor fluye del objeto caliente al frío."),
                       (d, "El zxyqw blorp nada aqui para todos.")]:
         c.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": text})
-        handoffs.append(c.get(f"/api/sessions/{code}/handoff").json())
+        handoffs.append(c.get(f"/api/sessions/{code}/handoff", params={"user_id": lecturer}).json())
     check("English turn is passed on as it was", handoffs[0]["translated_from"] is None
           and handoffs[0]["transcript"] == "Müller and Schrödinger worked on heat.")
     check("Spanish turn is passed on in English and flagged", handoffs[1]["translated_from"] == "es"
@@ -124,7 +124,7 @@ with TestClient(app) as c:
     check("English text under a foreign picker stays English with the source kept",
           english_picker["lang"] == "en" and english_picker.get("translation") is None
           and "English" in (english_picker.get("transcription_concerns") or ""))
-    handoff = c.get(f"/api/sessions/{mixed}/handoff").json()
+    handoff = c.get(f"/api/sessions/{mixed}/handoff", params={"user_id": lecturer}).json()
     check("that turn is handed on untranslated", handoff["translated_from"] is None
           and handoff["transcript"] == "Heat flows from the hot drink into the cold ice.")
 

@@ -109,8 +109,9 @@ with TestClient(app) as c:
     fr = ok(c.post(f"/api/sessions/{s}/turns", data={
         "user_id": amy, "lang": "fr", "text": "Une pompe deplace la chaleur existante"}))
     assert fr["translation"] and "Needs review" in fr["transcription_concerns"] and "heat" in fr["translation"]
-    seen = ok(c.get(f"/api/sessions/{s}", params={"user_id": amy}))["key_points"][0]
-    assert seen["wrong"] == [] and "|" not in seen["text"]
+    assert ok(c.get(f"/api/sessions/{s}", params={"user_id": amy}))["key_points"] == []
+    seen = ok(c.get(f"/api/sessions/{s}", params={"user_id": guide}))["key_points"][0]
+    assert seen["wrong"] == ["creates heat"] and "|" not in seen["text"]
     ok(c.post(f"/api/sessions/{s}/turns", data={"user_id": ben, "text": "A heat pump creates heat."}))
     d = ok(c.get(f"/api/sessions/{s}/dna", params={"user_id": amy}))
     assert d["key_points"][0]["cells"][1]["status"] == "distorted"
@@ -199,7 +200,7 @@ with TestClient(app) as c:
     marked = scan("book.txt", b"Copyright 2024 Example Press. All rights reserved. Chapter one.")
     assert marked["flagged"] and "text" not in marked
     again = scan("copy.txt", clean_text.encode())
-    assert again["flagged"] and again["flags"][0]["type"] == "near_duplicate", again
+    assert not again["flagged"] and again["notices"][0]["type"] == "near_duplicate", again
     assert not scan("copy.txt", clean_text.encode(), amy)["flagged"], "libraries are per user"
     assert c.get("/api/media/../scan_libraries/%s.json" % guide).status_code == 404
     blob = io.BytesIO()
