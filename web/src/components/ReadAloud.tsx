@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-export function ReadAloud({ text, label = "Read aloud" }: { text: string; label?: string }) {
+export function ReadAloud({ text, lang, label = "Read aloud" }: { text: string; lang?: string; label?: string }) {
   const [speaking, setSpeaking] = useState(false);
   const supported = typeof window !== "undefined" && "speechSynthesis" in window;
 
@@ -13,6 +13,7 @@ export function ReadAloud({ text, label = "Read aloud" }: { text: string; label?
     window.speechSynthesis.cancel();
     if (speaking) return setSpeaking(false);
     const utterance = new SpeechSynthesisUtterance(text);
+    if (lang) utterance.lang = lang;
     utterance.onend = utterance.onerror = () => setSpeaking(false);
     setSpeaking(true);
     window.speechSynthesis.speak(utterance);
