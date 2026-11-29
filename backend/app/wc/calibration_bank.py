@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 TOPICS = ["Thermodynamics", "Electronics", "Mechanics"]
 
 QUESTIONS: list[dict] = [
@@ -69,7 +71,7 @@ QUESTIONS: list[dict] = [
 
 BY_ID = {q["id"]: q for q in QUESTIONS}
 
-EXAMPLE = [
+EXAMPLE: list[dict[str, Any]] = [
     {"topic": "Thermodynamics", "confidence": 95, "accuracy": 40},
     {"topic": "Electronics", "confidence": 50, "accuracy": 90},
     {"topic": "Mechanics", "confidence": 85, "accuracy": 85},

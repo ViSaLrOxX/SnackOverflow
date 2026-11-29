@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 DETECTIVE = [
     {"id": "d1", "topic": "Electronics", "statement": "Resistors consume current in a series circuit.",
      "points": "Current is conserved around a series circuit | wrong: consume current, use up current, current is used up\n"
@@ -12,7 +14,7 @@ DETECTIVE = [
                "Air resistance causes the difference seen in air"},
 ]
 
-BOSS_ENTROPY = {
+BOSS_ENTROPY: dict[str, Any] = {
     "name": "Entropy Dragon", "topic": "Thermodynamics", "hp": 100,
     "question": "Why can a heat pump have a coefficient of performance above one?",
     "points": "A heat pump moves heat instead of converting work directly into heat | wrong: creates heat, makes heat, converts electricity into heat\n"
@@ -20,7 +22,7 @@ BOSS_ENTROPY = {
               "Coefficient of performance is the heat delivered divided by the work input",
 }
 
-BANK = {
+BANK: dict[str, list[dict[str, Any]]] = {
     "technical": [
         {"q": "Explain how a heat pump can deliver more heat than the electrical energy it uses.",
          "kw": ["moves", "heat", "cold", "electricity", "work", "compressor"], "follow": "Which part of the cycle does the work, and where does the extra heat come from?"},

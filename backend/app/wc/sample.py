@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from typing import Any
 from pathlib import Path
 
 AUDIO_DIR = Path(__file__).resolve().parent / "sample_audio"
 
-SAMPLE = {
+SAMPLE: dict[str, Any] = {
     "title": 'How heat pumps work',
     "key_points": [
         'A heat pump moves existing heat instead of creating it | wrong: creates heat, create heat, makes heat',

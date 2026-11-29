@@ -64,7 +64,7 @@ def drift(previous: str, pattern: str) -> tuple[str, str]:
         return (previous.rstrip(".") + ". This always works at any temperature.",
                 "Planted an unsupported claim: it always works.")
     if pattern == "sceptic":
-        words = " ".join(sents[0].split()[:6]).rstrip(".,")
-        return ("I am not sure. Does it really work that way? %s." % words,
+        opening = " ".join(sents[0].split()[:6]).rstrip(".,")
+        return ("I am not sure. Does it really work that way? %s." % opening,
                 "Replied with doubt instead of an explanation.")
     raise ValueError("Unknown pattern: " + pattern)

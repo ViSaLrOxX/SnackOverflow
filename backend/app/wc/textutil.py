@@ -35,7 +35,7 @@ def stems(text):
 
 
 def surface_map(text):
-    m = {}
+    m: dict[str, str] = {}
     for w, s in content(text):
         m.setdefault(s, w)
     return m

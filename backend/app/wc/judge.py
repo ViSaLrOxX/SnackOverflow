@@ -52,7 +52,8 @@ def closest_sentence(text: str, point: set[str], tokenise) -> str:
 def verified(quote: str | None, transcript: str) -> bool | None:
     if not quote or not quote.strip():
         return None
-    flat = lambda s: re.sub(r"\s+", " ", s.lower()).strip(" .\"'“”")
+    def flat(s):
+        return re.sub(r"\s+", " ", s.lower()).strip(" .\"'“”")
     return flat(quote) in flat(transcript)
 
 
