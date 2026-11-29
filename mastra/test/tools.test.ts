@@ -26,7 +26,7 @@ const cases: [Tool, object, string, string, object?][] = [
     { user_id: "u 1", text: "Heat moves from cold" }],
   [chain.approveKeyPoints, { ...room, keyPoints: ["a"] }, "PUT", "/api/sessions/AB12C/key-points", { user_id: "u 1", key_points: ["a"] }],
   [chain.getHandoff, room, "GET", "/api/sessions/AB12C/handoff?user_id=u%201"],
-  [chain.submitTurn, { ...room, paraphrase: "p" }, "POST", "/api/sessions/AB12C/turns", { user_id: "u 1", text: "p" }],
+  [chain.submitTurn, { ...room, paraphrase: "p", turnIndex: 0 }, "POST", "/api/sessions/AB12C/turns", { user_id: "u 1", text: "p", turn_index: "0" }],
   [chain.addAIParticipant, { ...room, style: "omit" }, "POST", "/api/sessions/AB12C/ai-turns", { user_id: "u 1", style: "omit" }],
   [chain.finishChain, room, "POST", "/api/sessions/AB12C/finish", { user_id: "u 1" }],
   [chain.getKnowledgeDNA, room, "GET", "/api/sessions/AB12C/dna?user_id=u%201"],
