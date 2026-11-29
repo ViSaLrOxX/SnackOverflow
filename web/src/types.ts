@@ -268,6 +268,7 @@ export interface Practice {
 }
 
 export interface Interview {
+  offline: boolean;
   id: string;
   mode: InterviewMode;
   topic: string;

@@ -109,8 +109,11 @@ export const api = {
     request<ChainSession>(`/api/sessions/${code}/key-points`, json("PUT", { user_id: userId, key_points: keyPoints })),
   handoff: (code: string, userId: string) =>
     request<Handoff>(`/api/sessions/${code}/handoff?user_id=${encodeURIComponent(userId)}`),
-  submitTurn: (code: string, userId: string, input: SpokenInput, lang: Lang = "en") =>
-    request<Turn>(`/api/sessions/${code}/turns`, { method: "POST", body: spokenForm(userId, input, { lang }) }),
+  submitTurn: (code: string, userId: string, input: SpokenInput, lang: Lang = "en", turnIndex?: number) =>
+    request<Turn>(`/api/sessions/${code}/turns`, {
+      method: "POST",
+      body: spokenForm(userId, input, turnIndex === undefined ? { lang } : { lang, turn_index: String(turnIndex) }),
+    }),
   aiTurn: (code: string, userId: string, style: AIStyle) =>
     request<Turn>(`/api/sessions/${code}/ai-turns`, json("POST", { user_id: userId, style })),
   finish: (code: string, userId: string) =>
@@ -201,10 +204,11 @@ export const api = {
     request<{ url: string }>(`/api/orgs/${orgId}/billing/portal`, json("POST", { user_id: userId })),
   setCourse: (code: string, userId: string, course: string) =>
     request<ChainSession>(`/api/sessions/${code}/course`, json("PUT", { user_id: userId, course })),
-  scanUpload: (userId: string, file: File, webConsent: boolean) => {
+  scanUpload: (userId: string, file: File, webConsent: boolean, offline = false) => {
     const form = new FormData();
     form.append("user_id", userId);
-    form.append("web_consent", String(webConsent));
+    form.append("web_consent", String(webConsent && !offline));
+    form.append("offline", String(offline));
     form.append("file", file);
     return request<ScanResult>("/api/scan", { method: "POST", body: form });
   },
