@@ -284,3 +284,18 @@ test("the local address rule and the sign-in address", () => {
   assert.ok(!sameOrigin({ host: "agents.example.com", origin: "null" }, auth));
   assert.ok(!sameOrigin({ origin: "https://evil.example" }, auth));
 });
+
+test("the API proxy keeps room browser credentials on both sides of the response", async (t) => {
+  const cookie = "wc_room_ABC123_0=seat-key";
+  const upstream = http.createServer((req, res) => {
+    res.writeHead(200, { "Set-Cookie": cookie + "; Path=/api/; HttpOnly; SameSite=Strict" });
+    res.end(req.headers.cookie || "");
+  });
+  const apiUrl = await listen(upstream);
+  t.after(() => upstream.close());
+  const base = await agentsPage(t, apiUrl);
+  const result = await fetch(base + "/api/rooms/ABC123", { headers: { Cookie: cookie } });
+  assert.equal(await result.text(), cookie);
+  assert.deepEqual(result.headers.getSetCookie(), [cookie + "; Path=/api/; HttpOnly; SameSite=Strict"]);
+  assert.equal(result.headers.get("cache-control"), "no-store");
+});
