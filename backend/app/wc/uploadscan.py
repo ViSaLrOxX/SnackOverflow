@@ -20,6 +20,9 @@ SHINGLE = 5
 LOCAL_FLAG = 0.5
 SOURCE_FLAG = 0.35
 NSFW_FLAG = 0.7
+BLOCKED_NOTICES = ("copyright notice", "all rights reserved")
+MAX_IMAGES = 200
+MAX_IMAGE_SECONDS = 10.0
 
 LICENCE_PATTERNS = [
     ("copyright notice", re.compile(r"(?:\(c\)|\u00a9|copyright)\s*(?:\(c\)|\u00a9)?\s*(?:19|20)\d\d[^\n]{0,80}", re.I)),
@@ -140,12 +143,57 @@ def office_parts(data):
                 tag = el.tag.rsplit("}", 1)[-1].lower()
                 if el.text and el.text.strip() and len(list(el)) == 0:
                     meta[tag] = el.text.strip()[:200]
-    media = [n for n in names if n.startswith(("ppt/media/", "word/media/"))]
-    images = []
-    for n in media[:40]:
-        if n.lower().endswith(IMAGE_EXT):
-            images.append((n.rsplit("/", 1)[-1], read_part(z, n, deadline)))
-    return "\n".join(text), meta, images
+    media = [n for n in names if n.startswith(("ppt/media/", "word/media/")) and not n.endswith("/")]
+    images, skipped, held = [], 0, 0
+    deadline = time.monotonic() + MAX_IMAGE_SECONDS
+    for n in media:
+        size = z.getinfo(n).file_size
+        if (not n.lower().endswith(IMAGE_EXT) or len(images) >= MAX_IMAGES or size > MAX_PART_BYTES
+                or held + size > MAX_TOTAL_BYTES):
+            skipped += 1
+            continue
+        held += size
+        images.append((n.rsplit("/", 1)[-1], read_part(z, n, deadline)))
+    return "\n".join(text), meta, images, skipped
+
+
+def pdf_images(data):
+    present = len(re.findall(rb"/Subtype\s*/Image", data))
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        return [], present
+    try:
+        pages = PdfReader(io.BytesIO(data)).pages
+        count = len(pages)
+    except Exception:
+        return [], max(1, present)
+    images, skipped, held = [], 0, 0
+    deadline = time.monotonic() + MAX_IMAGE_SECONDS
+    for number in range(count):
+        if time.monotonic() > deadline:
+            skipped += count - number
+            break
+        try:
+            keys = list(pages[number].images.keys())
+        except Exception:
+            skipped += 1
+            continue
+        for key in keys:
+            if len(images) >= MAX_IMAGES or held >= MAX_TOTAL_BYTES or time.monotonic() > deadline:
+                skipped += 1
+                continue
+            try:
+                found = pages[number].images[key]
+                raw = found.data
+            except Exception:
+                skipped += 1
+                continue
+            held += len(raw)
+            images.append(("page %d %s" % (number + 1, found.name), raw))
+    if present and not images and not skipped:
+        skipped = present
+    return images, skipped
 
 
 def pdf_parts(data):
@@ -210,15 +258,16 @@ def read_upload(filename, data):
         raise OverflowError("file too large")
     if name.endswith((".pptx", ".docx")):
         try:
-            text, meta, images = office_parts(data)
+            text, meta, images, skipped = office_parts(data)
         except ValueError:
             raise
         except Exception:
             raise ValueError("this file is damaged or password protected, so it could not be read")
-        return {"kind": "office", "text": text, "meta": meta, "images": images}
+        return {"kind": "office", "text": text, "meta": meta, "images": images, "skipped": skipped}
     if name.endswith(".pdf") or data[:5] == b"%PDF-":
         text, meta = pdf_parts(data)
-        return {"kind": "pdf", "text": text, "meta": meta, "images": []}
+        images, skipped = pdf_images(data)
+        return {"kind": "pdf", "text": text, "meta": meta, "images": images, "skipped": skipped}
     if name.endswith(IMAGE_EXT):
         return {"kind": "image", "text": "", "meta": image_meta(data), "images": [(os.path.basename(name), data)]}
     if name.endswith((".txt", ".md", ".html", ".htm", ".rtf", ".csv", ".srt", ".vtt")) or not os.path.splitext(name)[1]:
@@ -245,6 +294,13 @@ def marker_scan(text, meta):
 
 def open_licence(found):
     return bool(found) and all(OPEN_LICENCE.search(f["excerpt"]) or f["kind"] == "licence terms" for f in found)
+
+
+def blocking_notice(text):
+    found = marker_scan(text, {})
+    if open_licence(found):
+        return ""
+    return next((f["excerpt"] for f in found if f["kind"] in BLOCKED_NOTICES), "")
 
 
 def local_matches(text, library):
@@ -495,22 +551,26 @@ def scan(filename, data, library=(), crawl_allowed=False, log=None, crawl_blocke
     stages.append({"stage": "local scan", "done": True, "markers": found, "metadata": doc["meta"],
                    "words": len(words(text))})
 
-    near = local_matches(text, library) if text else []
-    for m in near:
-        flags.append({"type": "near_duplicate", "detail": "%d%% of the wording overlaps with %s" % (round(m["score"] * 100), m["name"]), "where": "text"})
+    near = local_matches(text, [item for item in library if item["name"] != filename]) if text else []
+    notices = [{"type": "near_duplicate", "detail": "%d%% of the wording overlaps with the earlier upload %s" % (round(m["score"] * 100), m["name"])} for m in near]
     stages[0]["near_duplicates"] = near
 
     images = []
     ok, why = nsfw_available() if doc["images"] else (True, "")
-    for name, img in doc["images"][:40]:
+    for name, img in doc["images"]:
         score, err = nsfw_score(img) if ok else (None, why)
         item = {"name": name, "nsfw_score": None if score is None else round(score, 3), "note": err}
         images.append(item)
         if score is not None and score >= NSFW_FLAG:
             flags.append({"type": "nsfw", "detail": "%s scored %d%% on the NSFW classifier" % (name, round(score * 100)), "where": "image"})
+    checked = sum(i["nsfw_score"] is not None for i in images)
+    unchecked = len(images) - checked + doc.get("skipped", 0)
     stages[0]["images"] = images
-    stages[0]["nsfw_checked"] = bool(doc["images"]) and ok
-    stages[0]["nsfw_note"] = "" if ok else why
+    stages[0]["nsfw_checked"] = bool(checked) and not unchecked
+    note = "" if ok else why
+    if unchecked:
+        note = ("%d image(s) could not be checked. %s" % (unchecked, note)).strip()
+    stages[0]["nsfw_note"] = note
 
     sources = []
     crawl_note = ""
@@ -529,25 +589,32 @@ def scan(filename, data, library=(), crawl_allowed=False, log=None, crawl_blocke
         final = "flagged for review"
     stages.append({"stage": "final scan", "done": True, "flags": len(flags), "result": final})
 
-    can_handle = not flags
+    status = "passed"
+    if flags:
+        status = "flagged"
+    elif unchecked:
+        status = "partial" if checked else "unchecked"
     return {"filename": filename, "kind": doc["kind"], "bytes": len(data), "flagged": bool(flags), "flags": flags,
-            "stages": stages, "sources": sources, "can_use": can_handle,
-            "message": message(flags, sources, crawl_allowed),
-            "caveat": "This is a flag with the source found, not a verdict. It cannot tell fair use, a licence you hold, or your own work."}
+            "stages": stages, "sources": sources, "can_use": status == "passed", "status": status,
+            "unchecked_images": unchecked, "notices": notices, "text": text,
+            "message": message(flags, sources, crawl_allowed, unchecked),
+            "caveat": "This is copyright-risk screening, not a verdict. It misses copied material with no notice or known match, and cannot tell fair use, a licence you hold, or your own work."}
 
 
-def message(flags, sources, crawled):
+def message(flags, sources, crawled, unchecked=0):
+    if not flags and unchecked:
+        return "No problem found in the text, but not every image was checked, so this upload has not passed."
     if not flags:
         return "Nothing flagged. That does not prove the material is free to use."
     kinds = {f["type"] for f in flags}
     parts = []
-    if kinds & {"copyright_marker", "near_duplicate", "source_found"}:
+    if kinds & {"copyright_marker", "source_found"}:
         parts.append("This upload may be copyrighted material and Whisper Chain cannot handle it.")
     if "nsfw" in kinds:
         parts.append("An image in this upload was flagged as not safe for work.")
     if sources:
         parts.append("Closest source found: " + sources[0]["url"])
-    elif not crawled and kinds & {"copyright_marker", "near_duplicate"}:
+    elif not crawled and "copyright_marker" in kinds:
         parts.append("No web search was run, so no source was looked up.")
     return " ".join(parts)
 
