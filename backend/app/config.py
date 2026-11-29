@@ -21,6 +21,13 @@ def _env(name: str, default: str = "") -> str:
     return os.getenv(name, "").strip() or default
 
 
+def _unit(name: str, default: float, low: float = 0.0, high: float = 1.0) -> float:
+    try:
+        return min(high, max(low, float(_env(name, str(default)))))
+    except ValueError:
+        return default
+
+
 def _at_least(raw: str, floor: int) -> int:
     return max(floor, int(raw)) if raw.isdigit() else floor
 
@@ -119,6 +126,10 @@ class Settings:
     elevenlabs_stt_model: str = _env("ELEVENLABS_STT_MODEL", "scribe_v1")
     elevenlabs_tts_model: str = _env("ELEVENLABS_TTS_MODEL", "eleven_multilingual_v2")
     elevenlabs_voice_id: str = _env("ELEVENLABS_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb")
+    elevenlabs_stability: float = _unit("ELEVENLABS_STABILITY", 0.4)
+    elevenlabs_similarity: float = _unit("ELEVENLABS_SIMILARITY", 0.75)
+    elevenlabs_style: float = _unit("ELEVENLABS_STYLE", 0.3)
+    elevenlabs_speed: float = _unit("ELEVENLABS_SPEED", 1.0, 0.7, 1.2)
 
     auth0_domain: str = _env("AUTH0_DOMAIN").removeprefix("https://").rstrip("/")
     auth0_audience: str = _env("AUTH0_AUDIENCE")

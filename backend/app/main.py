@@ -4,9 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.exception_handlers import request_validation_exception_handler
-from fastapi.exceptions import RequestValidationError
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
@@ -15,6 +13,7 @@ from .ai.llm import available_providers
 from .auth import AuthMiddleware, current_claims
 from .config import settings
 from .db import ChainSession, SessionLocal, backend_name, init_db
+from .nesting import RefuseDeepJson
 from .routers import (arena, calibration, consent, extras, games, insight, insights, interviews, learning, modules,
                       orgs, sessions, socratic, users)
 from .routers.common import actor
@@ -42,15 +41,7 @@ async def data_log_unavailable(_, error: datalog.DataLogUnavailable) -> JSONResp
     return JSONResponse({"detail": str(error)}, status_code=503)
 
 
-@app.exception_handler(RequestValidationError)
-async def invalid_request(request: Request, error: RequestValidationError) -> Response:
-    try:
-        return await request_validation_exception_handler(request, error)
-    except RecursionError:
-        # The usual reply repeats what was sent, which cannot be done for very deeply nested JSON.
-        return JSONResponse({"detail": "the request body is nested too deeply"}, status_code=422)
-
-
+app.add_middleware(RefuseDeepJson)
 app.add_middleware(datalog.MarkAgentRequests)
 app.add_middleware(AuthMiddleware)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
