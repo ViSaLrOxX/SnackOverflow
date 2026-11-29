@@ -96,8 +96,11 @@ class RoomAccess(Base):
     def test_seat_cookie_is_secure_only_over_https_and_never_stored_plain(self):
         body = {"host": "Rao", "students": 2, "key_points": self.point}
         _, plain = self.post_raw("/api/rooms", body)
-        _, secure = self.post_raw("/api/rooms", body, {"X-Forwarded-Proto": "https"})
+        _, ignored = self.post_raw("/api/rooms", body, {"X-Forwarded-Proto": "https"})
+        with mock.patch.dict(os.environ, {"WHISPER_TRUST_PROXY": "1"}):
+            _, secure = self.post_raw("/api/rooms", body, {"X-Forwarded-Proto": "https"})
         self.assertNotIn("Secure", plain)
+        self.assertNotIn("Secure", ignored)
         self.assertIn("HttpOnly", plain)
         self.assertTrue(secure.endswith("; Secure"))
         token = plain.split("=", 1)[1].split(";", 1)[0]
@@ -109,7 +112,7 @@ class RoomAccess(Base):
     def test_joining_is_limited_per_address(self):
         room, _, _ = self.create()
         codes = [self.call("POST", room + "/join", {"name": "P%d" % i}, member=False)[0] for i in range(31)]
-        self.assertEqual(codes.count(429), 2)
+        self.assertEqual(codes.count(429), 1)
         self.assertEqual(codes[0], 200)
 
     def test_room_codes_use_only_the_alphabet(self):
@@ -120,10 +123,12 @@ class RoomAccess(Base):
         body = {"host": "Rao", "students": 2, "key_points": self.point}
         codes = [self.call("POST", "/api/rooms", body, member=False)[0] for _ in range(31)]
         self.assertEqual(codes[-1], 429)
+        room = "/api/rooms/%s" % self.srv.app.store.doc_list("room", None)[0]["code"]
+        self.assertEqual(self.call("POST", room + "/join", {"name": "Zed"}, member=False)[0], 200)
         app = self.srv.app
-        app.joins = {("room", str(i)): [time.monotonic() - 999] for i in range(5001)}
-        self.assertTrue(app.attempt_allowed("room", "fresh"))
-        self.assertEqual(list(app.joins), [("room", "fresh")])
+        app.joins = {("create", str(i)): [time.monotonic() - 999] for i in range(5001)}
+        self.assertTrue(app.attempt_allowed("create", "fresh"))
+        self.assertEqual(list(app.joins), [("create", "fresh")])
 
     def test_proxy_address_is_used_only_when_trusted(self):
         room, _, _ = self.create()
@@ -176,3 +181,19 @@ class HostAllowlist(Base):
                 finally:
                     srv.shutdown()
                     srv.server_close()
+
+
+class OddHosts(Base):
+    def status(self, host):
+        req = urllib.request.Request(self.base + "/api/health", headers={"Host": host})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    def test_odd_host_forms(self):
+        self.assertEqual(self.status("localhost:80:80"), 403)
+        self.assertEqual(self.status("[::2]:80"), 403)
+        self.assertNotEqual(self.status("[::1]:80"), 403)
+        self.assertNotEqual(self.status("localhost:80"), 403)
