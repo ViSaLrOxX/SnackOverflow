@@ -30,7 +30,7 @@ async def _data(db: AsyncSession, rooms: list[ChainSession], modules: list[Cours
     if owners:
         query = select(ConfidenceRecord).where(ConfidenceRecord.course_id.in_(owners)).order_by(
             ConfidenceRecord.created_at)
-        records = [r for r in await db.scalars(query) if r.user_id != owners[r.course_id]
+        records = [r for r in await db.scalars(query) if r.user_id != owners[r.course_id or ""]
                    and not (r.offline and (cloud_only or datalog.from_agent()))]
         own = await db.scalars(select(ChainSession.id).where(ChainSession.owner_id.in_(set(owners.values()))))
         insights.add_practice(data, records, set(own))

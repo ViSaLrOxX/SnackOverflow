@@ -4,13 +4,13 @@ import asyncio
 import hashlib
 import json
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import httpx
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import delete as sql_delete, select
+from sqlalchemy import delete as sql_delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import datalog, facilitator
@@ -18,8 +18,8 @@ from ..config import settings
 from ..ai.llm import model_available, structured
 from ..ai.schemas import GuideReply
 from ..db import (
-    ChainSession, ConceptChange, ConfidenceRecord, ConsentRecord, EgressLog, GameDoc, Interview, KeyPoint, Practice,
-    RepairAttempt, SessionLocal, Turn, User, get_db, new_id,
+    Challenge, ChainSession, ConceptChange, ConfidenceRecord, ConsentRecord, EgressLog, GameDoc, Interview, KeyPoint,
+    Practice, RepairAttempt, SessionLocal, Turn, User, get_db, new_id,
 )
 from ..services import knowledge_dna, participants, storage, voice, xp
 from ..wc.judge import parse_key_point
@@ -27,7 +27,7 @@ from ..wc.language import Language, resolve_language
 from ..services.realtime import hub
 from ..services.tutor import tutor_pack
 from ..socketauth import signed_in
-from .common import KeyPointLine, actor, get_user, kept_if_saved, read_input
+from .common import KeyPointLine, actor, get_user, kept_if_saved, read_input, removed_on_failure
 
 router = APIRouter(prefix="/api/sessions", tags=["whisper-chain"])
 
@@ -74,7 +74,7 @@ async def load(db: AsyncSession, code: str) -> ChainSession:
     return session
 
 
-def require_owner(session: ChainSession, user_id: str) -> None:
+def require_owner(session: ChainSession, user_id: str | None) -> None:
     if session.owner_id != user_id:
         raise HTTPException(403, "Only the session owner (lecturer) can do this")
 
@@ -97,7 +97,7 @@ def took_part(session: ChainSession, user_id: str | None) -> bool:
             or any(s and s["user_id"] == user_id for s in session.seats or []))
 
 
-def require_part(session: ChainSession, user_id: str) -> None:
+def require_part(session: ChainSession, user_id: str | None) -> None:
     if not took_part(session, user_id):
         raise HTTPException(403, OUTSIDERS)
 
@@ -290,7 +290,7 @@ async def set_course(code: str, body: SetCourse, db: AsyncSession = Depends(get_
     return session_view(session, body.user_id)
 
 
-def require_turn(session: ChainSession, user_id: str) -> None:
+def require_turn(session: ChainSession, user_id: str | None) -> None:
     if session.mode == "individual" and session.owner_id != user_id:
         raise HTTPException(403, "This is a solo study room: only the person who opened it takes turns")
     if session.mode == "group" and session.turns and session.turns[-1].user_id == user_id:
@@ -336,9 +336,11 @@ async def submit_turn(code: str, user_id: str = Form(...), text: str | None = Fo
         if turn_index is not None and turn_index != len(session.turns):
             raise HTTPException(409, "Someone else already took that turn. Reload to hear the latest voice.")
         require_turn(session, user.id)
-        speaker, speaker_id = user.name, user.id
+        speaker: str = user.name
+        speaker_id: str | None = user.id
         if session.mode == "seats":
             seat = seat_at(session, len(session.turns))
+            assert seat is not None  # require_turn refused an empty seat
             speaker, speaker_id = seat["name"], seat["user_id"]
             if speaker_id == session.owner_id:
                 owner = await db.get(User, session.owner_id)
@@ -377,14 +379,14 @@ async def take_seat(code: str, body: TakeSeat, db: AsyncSession = Depends(get_db
                 if user.id not in (seat["user_id"], session.owner_id):
                     raise HTTPException(409, "That name already has a seat")
                 return {"seat": index, "session": session_view(session, user.id)}
-        index = next((i for i in range(len(session.turns), len(seats)) if seats[i] is None), None)
-        if index is None:
+        free = next((i for i in range(len(session.turns), len(seats)) if seats[i] is None), None)
+        if free is None:
             raise HTTPException(409, "The room is full")
-        seats[index] = {"name": body.name, "user_id": user.id}
+        seats[free] = {"name": body.name, "user_id": user.id}
         session.seats = seats
         await db.commit()
         await push(session)
-    return {"seat": index, "session": session_view(session, user.id)}
+    return {"seat": free, "session": session_view(session, user.id)}
 
 
 @router.delete("/{code}/seats/{index}")
@@ -483,13 +485,15 @@ async def voiced_replay(code: str, body: UserRef, db: AsyncSession = Depends(get
                 earlier = doc.data["items"] if doc is not None else []
                 retry = doc is not None and doc.data.get("retry") == key
                 have = {i["text"]: i["audio_url"] for i in earlier if i["audio_url"]} if retry else {}
-                items, complete = await narrate(session, rows, have)
-                if doc is None:
-                    doc = GameDoc(id=replay_id(session.id), kind="replay", data={})
-                    db.add(doc)
-                doc.data = {"key": key if complete else None, "retry": None if complete else key,
-                            "session": session.id, "items": items}
-                await db.commit()
+                made: list[str] = []
+                async with removed_on_failure(made):
+                    items, complete = await narrate(session, rows, have, made)
+                    if doc is None:
+                        doc = GameDoc(id=replay_id(session.id), kind="replay", data={})
+                        db.add(doc)
+                    doc.data = {"key": key if complete else None, "retry": None if complete else key,
+                                "session": session.id, "items": items}
+                    await db.commit()
                 kept = {i["audio_url"] for i in items}
                 for item in earlier:
                     if item["audio_url"] and item["audio_url"] not in kept:
@@ -515,8 +519,9 @@ def replay_key(rows: list[dict]) -> str:
     return hashlib.sha256(json.dumps(basis, sort_keys=True, default=str).encode()).hexdigest()
 
 
-async def narrate(session: ChainSession, rows: list[dict], have: dict[str, str]) -> tuple[list[dict], bool]:
-    """`have` maps a line to a recording of it that already exists."""
+async def narrate(session: ChainSession, rows: list[dict], have: dict[str, str],
+                  made: list[str]) -> tuple[list[dict], bool]:
+    """`have` maps a line to a recording of it that already exists. New recordings are added to `made`."""
     items, complete = [], True
     for row in rows:
         line, written = await knowledge_dna.narration_line(session.topic, row["text"], row["first_change"])
@@ -524,6 +529,8 @@ async def narrate(session: ChainSession, rows: list[dict], have: dict[str, str])
         if url is None:
             audio = await voice.synthesize(line)
             path = await asyncio.to_thread(storage.save_audio, session.id, audio, "replay.mp3") if audio else None
+            if path:
+                made.append(path)
             url = storage.media_url(path)
         complete = complete and (written or not writer_expected()) and (url is not None or not voice_expected())
         items.append({"key_point_id": row["key_point_id"], "turn_index": row["first_change"]["turn_index"],
@@ -608,7 +615,7 @@ class Question(BaseModel):
     question: str = Field(min_length=1, max_length=500)
 
 
-def require_member(session: ChainSession, user_id: str) -> None:
+def require_member(session: ChainSession, user_id: str | None) -> None:
     require_revealed(session, user_id, "Available when the chain finishes")
     require_part(session, user_id)
 
@@ -721,7 +728,7 @@ async def report(code: str, user_id: str | None = None, db: AsyncSession = Depen
     user_id = await actor(db, user_id)
     session = await load(db, code)
     require_member(session, user_id)
-    result = {"session": session_view(session, session.owner_id if session.owner_id == user_id else user_id),
+    result: dict[str, Any] = {"session": session_view(session, session.owner_id if session.owner_id == user_id else user_id),
               "knowledge_dna": knowledge_dna.build_dna(session, reveal=True)}
     if session.owner_id == user_id:
         result["data_log"] = await datalog.entries(db, session.id)
@@ -740,11 +747,18 @@ async def delete_session(code: str, user_id: str | None = Query(None), db: Async
             if doc.data.get("session") == session.id:
                 await db.delete(doc)
         for model in (ConfidenceRecord, Practice):
-            await db.execute(sql_delete(model).where(model.session_id == session.id))
+            await db.execute(sql_delete(model).where(or_(model.session_id == session.id,
+                                                         model.source_session == session.id)))
+        # Practice built on a key point from this room holds a copy of it.
+        await db.execute(sql_delete(Challenge).where(Challenge.source_session == session.id))
+        interviews = list(await db.scalars(select(Interview).where(Interview.source_session == session.id)))
+        for interview in interviews:
+            await db.delete(interview)
         await db.delete(session)
         await db.commit()
         datalog.set_consent(session.id, None)
-        await asyncio.to_thread(storage.delete_session_files, session.id)
+        for folder in [session.id, *(f"interview-{i.id}" for i in interviews)]:
+            await asyncio.to_thread(storage.delete_session_files, folder)
     await hub.broadcast(code.upper(), "session_updated", {"code": code.upper(), "status": "deleted"})
     return {"deleted": code.upper()}
 
@@ -752,7 +766,7 @@ async def delete_session(code: str, user_id: str | None = Query(None), db: Async
 ws_router = APIRouter()
 
 
-async def may_hear(db: AsyncSession, rel_path: str, user_id: str) -> bool:
+async def may_hear(db: AsyncSession, rel_path: str, user_id: str | None) -> bool:
     folder = rel_path.split("/")[0]
     if folder.startswith("interview-"):
         interview = await db.get(Interview, folder.removeprefix("interview-"))

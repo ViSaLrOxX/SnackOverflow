@@ -18,7 +18,7 @@ from ..services.knowledge_dna import KEY_POINT_LIMIT
 from ..wc import drift, uploadscan
 from ..wc.judge import parse_key_point
 from ..wc.sample import SAMPLE
-from .common import TEXT_LIMIT, actor, get_user, screen_text
+from .common import TEXT_LIMIT, actor, get_user, removed_on_failure, screen_text
 from .sessions import add_turn, clean_course, session_view
 
 router = APIRouter(prefix="/api", tags=["extras"])
@@ -56,13 +56,15 @@ async def sample_chain(body: UserRef, db: AsyncSession = Depends(get_db)) -> dic
                            [parse_key_point(line) for line in SAMPLE["key_points"]], texts[0])
     session.reference_audio = await asyncio.to_thread(
         storage.save_audio, session.id, SAMPLE["audio"](0), "voice0.wav")
-    db.add(session)
-    await db.commit()
+    async with removed_on_failure([session.reference_audio]):
+        db.add(session)
+        await db.commit()
     with datalog.scope(session.id, offline=True):
         for i, text in enumerate(texts[1:], 1):
             path = await asyncio.to_thread(storage.save_audio, session.id, SAMPLE["audio"](i), f"voice{i}.wav")
-            await add_turn(db, session, text=text, display_name=f"Sample voice {i} (synthetic)", is_ai=True,
-                           input_mode="audio", audio_path=path)
+            async with removed_on_failure([path]):
+                await add_turn(db, session, text=text, display_name=f"Sample voice {i} (synthetic)", is_ai=True,
+                               input_mode="audio", audio_path=path)
     return session_view(session, user.id)
 
 

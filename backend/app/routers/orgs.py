@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -74,13 +74,13 @@ async def _members(db: AsyncSession, org_id: str) -> list[tuple[OrgMember, str]]
 
 
 async def _view(db: AsyncSession, user: User) -> dict:
-    out = {"org": None, "billing_available": billing.configured(), "free_seats": FREE_SEATS,
+    out: dict[str, Any] = {"org": None, "billing_available": billing.configured(), "free_seats": FREE_SEATS,
            "paid_seats": PAID_SEATS, "modules": []}
     mine = await courses.owned(db, user.id)
     member = await _membership(db, user.id)
     org = await db.get(Organisation, member.org_id) if member else None
-    out["modules"] = [{"id": c.id, "name": c.name, "shared": bool(org) and c.org_id == org.id} for c in mine]
-    if org is None:
+    out["modules"] = [{"id": c.id, "name": c.name, "shared": org is not None and c.org_id == org.id} for c in mine]
+    if org is None or member is None:
         return out
     admin = member.role == "admin"
     out["org"] = {
@@ -134,7 +134,7 @@ async def join_organisation(body: JoinOrg, request: Request, db: AsyncSession = 
         if org is None:
             raise HTTPException(404, "No organisation has that code")
         count = await db.scalar(select(func.count()).select_from(OrgMember).where(OrgMember.org_id == org.id))
-        if count >= seats(org):
+        if (count or 0) >= seats(org):
             raise HTTPException(409, f"All {seats(org)} seats are taken. An admin can upgrade or free a seat.")
         db.add(OrgMember(id=new_id(), org_id=org.id, user_id=user.id, role="lecturer"))
         await db.commit()
@@ -197,7 +197,7 @@ async def share_module(org_id: str, module_id: str, body: Share, db: AsyncSessio
             raise HTTPException(404, "Module not found")
         if body.shared and course.org_id != org.id:
             count = await db.scalar(select(func.count()).select_from(Course).where(Course.org_id == org.id))
-            if count >= MAX_MODULES:
+            if (count or 0) >= MAX_MODULES:
                 raise HTTPException(409, f"At most {MAX_MODULES} shared modules")
         course.org_id = org.id if body.shared else None
         await db.commit()

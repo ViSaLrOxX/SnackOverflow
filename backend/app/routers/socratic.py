@@ -39,7 +39,7 @@ def view(talk: SocraticTalk) -> dict:
             "topic": LESSONS[talk.lesson]["topic"], "status": talk.status, "messages": talk.messages}
 
 
-async def load(db: AsyncSession, talk_id: str, user_id: str) -> SocraticTalk:
+async def load(db: AsyncSession, talk_id: str, user_id: str | None) -> SocraticTalk:
     user = await get_user(db, user_id)
     talk = await db.get(SocraticTalk, talk_id)
     if talk is None or talk.user_id != user.id:

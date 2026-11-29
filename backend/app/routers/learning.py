@@ -13,7 +13,7 @@ from .. import datalog, socratic_agent
 from ..ai.llm import available_providers
 from ..config import settings
 from ..db import ConfidenceRecord, Practice, User, get_db, new_id
-from ..services import confidence as calibration, voice
+from ..services import confidence as calibration, voice, xp
 from ..services import guided as socratic
 from ..wc.judge import parse_key_point
 from ..wc.socratic_bank import BY_ID, QUESTIONS
@@ -113,12 +113,14 @@ async def _source(db: AsyncSession, user: User, body: NewPractice) -> dict:
             raise HTTPException(404, "Result not found")
         if record.offline and datalog.from_agent():
             raise HTTPException(403, "This result comes from an offline-only room, so it isn't shared with the agents")
+        points: list[dict]
         question, points = record.question, record.points
         if not points:
             _, points = await _planned(f"{record.topic}. Question: {record.question}", user, record.offline,
                                        record.session_id)
         return {"topic": record.topic, "question": question, "points": points, "bank_id": record.bank_id,
-                "offline": record.offline or body.offline, "session_id": record.session_id}
+                "offline": record.offline or body.offline, "session_id": record.session_id,
+                "source_session": record.source_session}
 
     if body.session_code:
         session = await load_session(db, body.session_code)
@@ -153,8 +155,9 @@ async def _source(db: AsyncSession, user: User, body: NewPractice) -> dict:
         points = [{"text": text, "wrong": wrong} for text, wrong in parsed if text][:5]
         if not points:
             raise HTTPException(400, "Write the correct idea as a sentence")
+        rooms = [await xp.gap_room(db, user.id, str(p["text"])) for p in points]
         return {"topic": topic, "question": f"How does this work, and why? Topic: {topic}", "points": points,
-                "offline": body.offline}
+                "offline": body.offline, "source_session": next((r for r in rooms if r), None)}
     matches = [q for q in QUESTIONS if q["topic"].casefold() == topic.casefold()]
     if matches:
         used = list(await db.scalars(select(Practice.bank_id).where(Practice.user_id == user.id)))
@@ -216,11 +219,11 @@ async def answer_check(practice_id: str, body: Said, db: AsyncSession = Depends(
             db, item.user_id, topic=item.topic, source="check", confidence=item.confidence,
             accuracy=calibration.score(statuses), question=item.question, points=item.points, bank_id=item.bank_id,
             marked_by=marked_by, ref_id=item.id, session_id=item.session_id, offline=item.offline,
-            statuses=statuses, answer=body.text)
+            statuses=statuses, answer=body.text, source_session=item.source_session)
         item.history = [{"role": "student", "text": body.text, "via": body.via}]
         item.state = {"covered": [i for i, s in enumerate(statuses) if s == "retained"]}
         item.status = "answered"
-        item.result = {**outcome, "marked_by": marked_by, "rows": [
+        item.result = {**(outcome or {}), "marked_by": marked_by, "rows": [
             {"status": s, "point": p["text"] if s == "retained"
              else f"Idea {i}: {HIDDEN.get(s, 'not covered yet')}"}
             for i, (p, s) in enumerate(zip(item.points, statuses), 1)]}
@@ -243,7 +246,8 @@ async def reply(practice_id: str, body: Said, db: AsyncSession = Depends(get_db)
                     db, item.user_id, topic=item.topic, source="socratic", confidence=item.confidence,
                     accuracy=calibration.score(statuses), question=item.question, points=item.points,
                     bank_id=item.bank_id, marked_by=marked_by, ref_id=item.id, session_id=item.session_id,
-                    offline=item.offline, once=True, statuses=statuses, answer=body.text)
+                    offline=item.offline, once=True, statuses=statuses, answer=body.text,
+                    source_session=item.source_session)
                 if outcome:
                     item.result = {**outcome, "marked_by": marked_by}
             text, state, tutor = await socratic.next_turn(
@@ -290,7 +294,7 @@ async def start_voice(practice_id: str, body: UserRef, db: AsyncSession = Depend
         if not datalog.cloud_allowed("elevenlabs"):
             raise HTTPException(403, "Cloud consent for ElevenLabs is required before the voice tutor can connect")
         try:
-            url = await voice.signed_url(socratic_agent.agent_id(), "Socratic voice tutor",
+            url = await voice.signed_url(socratic_agent.agent_id() or "", "Socratic voice tutor",
                                          len(json.dumps(variables).encode()))
         except voice.VoiceUnavailable as e:
             raise HTTPException(503, str(e)) from e

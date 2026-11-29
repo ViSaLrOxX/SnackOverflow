@@ -56,7 +56,8 @@ async def start(body: StartInterview, db: AsyncSession = Depends(get_db)) -> dic
         if gaps:
             topic, gap, offline = gaps[0]["topic"], gaps[0]["key_point"], gaps[0]["offline"]
     iv = Interview(id=new_id(), user_id=user.id, mode=body.mode, topic=topic or "your degree subject",
-                   target_gap=gap, pressure=body.pressure, offline=offline)
+                   target_gap=gap, pressure=body.pressure, offline=offline,
+                   source_session=await xp.gap_room(db, user.id, gap))
     iv.turns = []
     with datalog.scope(f"user:{iv.user_id}", offline=offline):
         iv.turns.append(InterviewTurn(id=new_id(), idx=0, question=await engine.next_question(iv)))
@@ -88,7 +89,8 @@ async def answer(interview_id: str, user_id: str = Form(...), text: str | None =
             outcome = await calibration.record(
                 db, iv.user_id, topic=topic, source="interview", confidence=confidence,
                 accuracy=25.0 * (current.feedback["technical_accuracy"] - 1), question=current.question,
-                marked_by=current.feedback.get("marked_by", "rules"), ref_id=current.id, offline=iv.offline)
+                marked_by=current.feedback.get("marked_by", "rules"), ref_id=current.id, offline=iv.offline,
+                source_session=iv.source_session)
         await db.commit()
         return {"feedback": current.feedback, "next_question": iv.turns[-1].question, "calibration": outcome}
 
@@ -114,7 +116,7 @@ async def end(interview_id: str, body: UserRef, db: AsyncSession = Depends(get_d
         answered = [t for t in iv.turns if t.feedback]
         if iv.turns and not iv.turns[-1].answer:
             iv.turns.remove(iv.turns[-1])
-        avg = round(sum(engine.average_score(t.feedback) for t in answered) / len(answered), 2) if answered else None
+        avg = round(sum(engine.average_score(t.feedback or {}) for t in answered) / len(answered), 2) if answered else None
 
         awarded = []
         if iv.status == "active" and answered:
@@ -131,7 +133,7 @@ async def end(interview_id: str, body: UserRef, db: AsyncSession = Depends(get_d
         iv.summary = {
             "average_score": avg,
             "questions_answered": len(answered),
-            "improvements": sorted({i for t in answered for i in t.feedback.get("improvements", [])})[:5],
+            "improvements": sorted({i for t in answered for i in (t.feedback or {}).get("improvements", [])})[:5],
             "note": "Formative practice feedback, not a prediction of hiring outcomes.",
         }
         await db.commit()

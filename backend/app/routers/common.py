@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, overload
 
 import httpx
 from fastapi import HTTPException, UploadFile
@@ -22,6 +22,14 @@ from ..wc import uploadscan
 
 async def user_for_claims(db: AsyncSession, claims: dict) -> User | None:
     return await db.scalar(select(User).where(User.auth_sub == claims["sub"]))
+
+
+@overload
+async def actor(db: AsyncSession, claimed_user_id: str) -> str: ...
+
+
+@overload
+async def actor(db: AsyncSession, claimed_user_id: None) -> str | None: ...
 
 
 async def actor(db: AsyncSession, claimed_user_id: str | None) -> str | None:
@@ -84,6 +92,17 @@ async def read_input(session_id: str, text: str | None, audio: UploadFile | None
 async def discard_recording(spoken: SpokenInput) -> None:
     if spoken.audio_path:
         await asyncio.to_thread(storage.delete_file, spoken.audio_path)
+
+
+@asynccontextmanager
+async def removed_on_failure(paths: list[str]) -> AsyncIterator[None]:
+    """Deletes these new files when the work that would record them fails. The list may grow during it."""
+    try:
+        yield
+    except BaseException:
+        for path in paths:
+            await asyncio.to_thread(storage.delete_file, path)
+        raise
 
 
 @asynccontextmanager
