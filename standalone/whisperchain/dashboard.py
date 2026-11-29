@@ -1,10 +1,11 @@
 from collections import Counter, defaultdict
+from typing import Any
 
 
 def build(docs):
     sessions = [d for d in docs if d.get("analysis")]
-    points = defaultdict(lambda: {"text": "", "sessions": 0, "drifted": 0, "steps": Counter(), "kinds": Counter()})
-    step_hits = Counter()
+    points: defaultdict[str, dict[str, Any]] = defaultdict(lambda: {"text": "", "sessions": 0, "drifted": 0, "steps": Counter(), "kinds": Counter()})
+    step_hits: Counter = Counter()
     for d in sessions:
         for p in d["analysis"]["points"]:
             row = points[p["text"]]

@@ -4,6 +4,12 @@ import sqlite3
 import threading
 import time
 import uuid
+import weakref
+from typing import Any
+
+
+class StorageUnavailable(Exception):
+    """The request needs data in a database that cannot be reached."""
 
 
 def _loads(raw):
@@ -11,10 +17,13 @@ def _loads(raw):
 
 
 class Store:
+    db: Any  # a sqlite3 connection here, a psycopg one in PgStore
+
     def __init__(self, data_dir):
         self.dir = data_dir
         os.makedirs(os.path.join(data_dir, "audio"), exist_ok=True)
         self.db = sqlite3.connect(os.path.join(data_dir, "whisperchain.db"), check_same_thread=False)
+        weakref.finalize(self, self.db.close)
         self.lock = threading.Lock()
         with self.lock:
             self.db.executescript("""

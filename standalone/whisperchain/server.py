@@ -13,11 +13,13 @@ import wave
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
+from typing import Any, Callable
+from functools import partial
 
 from . import agent, analysis, arena, cloud
 from . import engine as scoring
 from . import dashboard, dotenv, evidence, lecture, uploadscan
-from .store import Store
+from .store import StorageUnavailable, Store
 
 
 def open_store(data_dir):
@@ -148,15 +150,15 @@ class App:
             if sdoc is None:
                 raise ValueError("no such session")
         allowed, reason = False, "No session with web search consent, so the source search was skipped."
-        log = lambda *a: None
+        log: Callable[..., Any] = no_log
         if cloud.settings()["offline_only"]:
             reason = "Offline only mode is on, so the source search was skipped."
         elif sdoc and sdoc["consent"].get("given") and sdoc["consent"].get("crawl"):
             allowed = True
-            log = lambda service, purpose, n: self.store.log_egress(sid, service, purpose, n)
+            log = partial(self.store.log_egress, sid)
         elif b.get("web_consent") is True:
             allowed = True
-            log = lambda service, purpose, n: self.store.log_egress("uploads", service, purpose, n)
+            log = partial(self.store.log_egress, "uploads")
         elif sid:
             reason = "No consent recorded for web search, so the source search was skipped."
         res = uploadscan.scan(name, data, self.library(), allowed, log, reason)
@@ -208,7 +210,7 @@ class App:
             return None, "Cohere paraphrase check failed (%s). Offline word matching only." % e
         pv = vecs[: len(texts)]
         rest = vecs[len(texts):]
-        best = {}
+        best: dict = {}
         k = 0
         for group in sents:
             for step, _ in group:
@@ -305,6 +307,17 @@ class App:
         doc["analysis"] = result
         self.store.save(doc)
         return result
+
+
+def no_log(service, purpose, n):
+    """For a search that may not send anything, so there is nothing to record."""
+
+
+def outdate(doc):
+    """Marks a comparison made before a transcript or recording changed. It is kept, with its group
+    verdicts, until someone compares again."""
+    if doc.get("analysis"):
+        doc["analysis"]["stale"] = True
 
 
 def decode_b64(raw):
@@ -468,8 +481,9 @@ def make_handler(app, loopback_bound=True):
                     return self.send(200, doc)
                 if method == "DELETE":
                     host = parse_qs(urlparse(self.path).query).get("host", [""])[0]
-                    if doc.get("private") and not app.arena.hosts(sid, host):
-                        raise PermissionError("a room chain can only be removed by the room's host")
+                    keys = [k.strip() for k in self.headers.get("X-Host-Key", "").split(",")[:50] if k.strip()]
+                    if doc.get("private") and not app.arena.may_delete(sid, keys, host):
+                        raise PermissionError("a room chain can only be removed with the room's host key")
                     app.store.delete_session(sid)
                     return self.send(200, {"deleted": True})
             if rest == ["consent"] and method == "POST":
@@ -489,6 +503,7 @@ def make_handler(app, loopback_bound=True):
                 mime = audio_type(self.headers.get("Content-Type") or "audio/webm")
                 if mime is None:
                     return self.err(415, "only audio recordings are accepted")
+                had_audio = doc["steps"][i]["has_audio"]
                 app.store.save_audio(sid, i, data)
                 doc["steps"][i]["has_audio"] = True
                 try:
@@ -499,6 +514,8 @@ def make_handler(app, loopback_bound=True):
                     dur = 0
                 doc["steps"][i]["duration"] = round(min(max(dur, 0), 600), 2)
                 doc["steps"][i]["mime"] = mime
+                if had_audio:
+                    outdate(doc)
                 app.store.save(doc)
                 return self.send(200, {"step": i, "bytes": len(data)})
             if len(rest) == 3 and rest[0] == "steps" and rest[2] == "audio" and method == "GET":
@@ -510,6 +527,8 @@ def make_handler(app, loopback_bound=True):
             if len(rest) == 3 and rest[0] == "steps" and rest[2] == "transcript" and method == "PUT":
                 i = self.step_index(doc, rest[1])
                 text = str(self.json_body().get("text", "")).strip()[:4000]
+                if text != doc["steps"][i]["transcript"]:
+                    outdate(doc)
                 doc["steps"][i]["transcript"] = text
                 doc["steps"][i]["source"] = "typed"
                 app.store.save(doc)
@@ -534,6 +553,8 @@ def make_handler(app, loopback_bound=True):
                         text = cloud.eleven_scribe(audio, doc["steps"][i]["mime"])
                 except cloud.CloudError as e:
                     return self.err(502, str(e))
+                if text[:4000] != doc["steps"][i]["transcript"]:
+                    outdate(doc)
                 doc["steps"][i]["transcript"] = text[:4000]
                 doc["steps"][i]["source"] = who
                 app.store.save(doc)
@@ -680,7 +701,7 @@ def make_handler(app, loopback_bound=True):
                 if not text:
                     raise ValueError("write the repaired explanation")
                 res = scoring.analyze_offline(doc["points"], [app.transcripts(doc)[0], text])
-                rep = {"text": text, "statuses": [{"id": p["id"], "status": p["steps"][1]["status"],
+                rep: dict[str, Any] = {"text": text, "statuses": [{"id": p["id"], "status": p["steps"][1]["status"],
                                                     "missing": p["steps"][1]["missing"]} for p in res["points"]], "at": time.time()}
                 rep["recovered"] = sum(1 for s in rep["statuses"] if s["status"] == "survived")
                 rep["total"] = len(rep["statuses"])
@@ -750,6 +771,8 @@ def make_handler(app, loopback_bound=True):
                 self.err(403, str(e))
             except OverflowError as e:
                 self.err(413, str(e))
+            except StorageUnavailable as e:
+                self.err(503, str(e))
             except ValueError as e:
                 self.err(400, str(e))
             except Exception:
@@ -771,6 +794,7 @@ def make_handler(app, loopback_bound=True):
 
 
 class Server(ThreadingHTTPServer):
+    app: Any
     request_queue_size = 128
     daemon_threads = True
 

@@ -1,9 +1,12 @@
 import datetime
+import hashlib
+import secrets
 import re
 import threading
 import time
 import unicodedata
 import uuid
+from typing import Any
 
 import json
 import math
@@ -55,7 +58,7 @@ DETECTIVE = [
                "Air resistance causes the difference seen in air"},
 ]
 
-BOSS_ENTROPY = {
+BOSS_ENTROPY: dict[str, Any] = {
     "name": "Entropy Dragon", "hp": 100,
     "question": "Why can a heat pump have a coefficient of performance above one?",
     "points": "A heat pump moves heat instead of converting work directly into heat | wrong: creates heat, makes heat, converts electricity into heat\n"
@@ -127,7 +130,7 @@ LEX = {
            "wenn": "if", "nicht": "not", "in": "", "aus": "from", "energie": "energy", "es": "", "bei": ""},
 }
 
-_today_override = []
+_today_override: list = []
 
 
 def clean_names(raw):
@@ -216,6 +219,31 @@ def byte_count(value):
     if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 10 ** 12:
         raise ValueError("bytes must be a whole number of 0 or more")
     return value
+
+
+def key_hash(key):
+    return hashlib.sha256(str(key).encode()).hexdigest()
+
+
+def merge_profile(kept, newer):
+    """One profile from the stored copy and one written while the database was unreachable, which may
+    have started empty. Each activity counts once."""
+    seen = {(e["activity"], e["ref"]) for e in kept["events"]}
+    added = [e for e in newer["events"] if (e["activity"], e["ref"]) not in seen]
+    out = dict(kept, events=kept["events"] + added, xp=kept["xp"] + sum(e["xp"] for e in added),
+               badges=kept["badges"] + [b for b in newer["badges"] if b not in kept["badges"]],
+               scores={**kept["scores"], **newer["scores"]})
+    for day in sorted({e["day"] for e in added}):
+        last = out["last_day"]
+        if last is None or day > last:
+            before = (datetime.date.fromisoformat(day) - datetime.timedelta(days=1)).isoformat()
+            out["streak"] = out["streak"] + 1 if last == before else 1
+            out["last_day"] = day
+    out["best_streak"] = max(kept["best_streak"], newer["best_streak"], out["streak"])
+    # A fresh profile is opted out by default, which must not undo a choice made earlier.
+    if newer.get("opt_in_chosen"):
+        out.update(opt_in=newer["opt_in"], opt_in_chosen=True)
+    return out
 
 
 class Arena:
@@ -320,7 +348,7 @@ class Arena:
         return [{"rank": i + 1, "name": r["name"], "xp": r["xp"], "streak": r["streak"], "badges": len(r["badges"])} for i, r in enumerate(rows)]
 
     def group_board(self):
-        rooms = {}
+        rooms: dict = {}
         for p in self.store.doc_list("profile", None):
             for e in p["events"]:
                 if e.get("room"):
@@ -357,15 +385,21 @@ class Arena:
         self.store.save(doc)
         code = self.new_code()
         n = len(doc["steps"])
+        key = secrets.token_urlsafe(18)
         room = {"code": code, "session": doc["id"], "host": host, "visibility": vis, "title": doc["title"], "created": time.time(),
-                "seats": [{"name": host if i == 0 else None, "ai": None, "filled": False} for i in range(n)], "done": False}
+                "seats": [{"name": host if i == 0 else None, "ai": None, "filled": False} for i in range(n)], "done": False,
+                "key_hash": key_hash(key)}
         self.store.doc_put("room", code, room)
-        return room
+        # only the person who made the room is ever given the key itself
+        return dict(room, host_key=key)
 
-    def hosts(self, sid, name):
-        """Whether this name is the host of the room that owns the chain."""
-        doc = self.store.get(sid)
-        host = doc.get("host") or next((r["host"] for r in self.store.doc_list("room", None) if r["session"] == sid), "")
+    def may_delete(self, sid, keys, name):
+        """Whether the caller may remove a room's chain: with the key given to whoever made the room.
+        A room made before there were keys is removed by naming its host."""
+        room = next((r for r in self.store.doc_list("room", None) if r["session"] == sid), None)
+        if room and room.get("key_hash"):
+            return any(secrets.compare_digest(key_hash(k), room["key_hash"]) for k in keys)
+        host = self.store.get(sid).get("host") or (room["host"] if room else "")
         return bool(host) and str(name).strip().lower() == host.lower()
 
     def room(self, code):
@@ -798,6 +832,7 @@ class Arena:
         if len(players) > 6:
             raise ValueError("at most 6 players")
         sid = b.get("session")
+        source = None
         if sid:
             doc = self.store.get(str(sid))
             if not doc or not doc.get("analysis"):
@@ -805,6 +840,7 @@ class Arena:
             gaps = [p for p in doc["analysis"]["points"] if any(s["status"] in ("distorted", "lost") for s in p["steps"])]
             if not gaps:
                 raise ValueError("this chain had no lost or distorted points to fight")
+            source = doc["id"]
             ids = {p["id"] for p in gaps}
             points = [p for p in doc["points"] if p["id"] in ids]
             boss = {"name": "The Drift Wraith", "question": "%d idea(s) went missing or changed in '%s'. Explain them back correctly."
@@ -817,6 +853,9 @@ class Arena:
         bid = uuid.uuid4().hex[:10]
         d = {"cloud": self.cloud_flag(b), "id": bid, "boss": boss["name"], "question": boss["question"], "hp": hp, "max_hp": hp, "players": players,
              "points": points, "cleared": [], "turns": [], "won": False, "rewarded": False}
+        if source:
+            # deleting the chain deletes this battle too, with its copy of the chain's key points
+            d["session"] = source
         self.store.doc_put("boss", bid, d)
         return self.boss_view(d)
 
@@ -965,6 +1004,7 @@ def route(arena, method, parts, body, query):
                 p = a.profile(body.get("name", ""))
                 if "opt_in" in body:
                     p["opt_in"] = bool(body["opt_in"])
+                    p["opt_in_chosen"] = True
                 a.store.doc_put("profile", p["key"], p)
             return 200, a.public_profile(p)
         if len(r) == 2 and r[0] == "profile" and method == "GET":
@@ -1001,9 +1041,11 @@ def route(arena, method, parts, body, query):
     if parts[0] == "rooms":
         r = parts[1:]
         if r == [] and method == "POST":
-            return 201, a.room_view(a.create_room(body))
+            room = a.create_room(body)
+            return 201, dict(a.room_view(room), host_key=room["host_key"])
         if r == [] and method == "GET":
-            return 200, {"rooms": [a.room_view(x) for x in a.store.doc_list("room") if x["visibility"] == "public" and not x["done"]]}
+            waiting = [x for x in a.store.doc_list("room", None) if x["visibility"] == "public" and not x["done"]]
+            return 200, {"rooms": [a.room_view(x) for x in waiting[:200]]}
         if len(r) == 2 and r[1] == "join" and method == "POST":
             return 200, a.join(r[0], body)
         if len(r) == 1 and method == "GET":

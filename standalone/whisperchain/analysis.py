@@ -1,4 +1,5 @@
 import json
+import re
 from .textutil import tokens, stem, stems, surface_map, NEG, STOP
 
 RANK = {"survived": 0, "weakened": 1, "lost": 2, "distorted": 3}
@@ -6,7 +7,7 @@ RANK = {"survived": 0, "weakened": 1, "lost": 2, "distorted": 3}
 
 def parse_key_points(text):
     points = []
-    for i, line in enumerate([l.strip() for l in text.splitlines() if l.strip()], 1):
+    for i, line in enumerate([x.strip() for x in text.splitlines() if x.strip()], 1):
         wrong = []
         body = line
         if "|" in line:
@@ -21,7 +22,8 @@ def parse_key_points(text):
 
 
 def wrong_present(text, phrase):
-    seq = [stem(w) for w in tokens(text) if w not in STOP]
+    denied = denied_positions(text)
+    seq = [stem(w) for i, w in enumerate(tokens(text)) if w not in STOP and i not in denied]
     sub = stems(phrase)
     n = len(sub)
     if n == 0:
@@ -32,15 +34,40 @@ def wrong_present(text, phrase):
     return False
 
 
+# Phrases that deny the whole statement after them, however far away its words are. Matched against
+# space-joined tokens, so apostrophes are already gone.
+DENIAL = re.compile(
+    r"\b(?:none of (?:this|that|it) (?:means|shows|proves|says|suggests)"
+    r"|(?:this|that|it) (?:does not|doesnt) (?:mean|show|prove|say|suggest)"
+    r"|(?:(?:it|this|that) (?:is|was) (?:not|never)|(?:its|thats) (?:not|never)|(?:it|this|that) isnt) (?:true|the case|correct) that"
+    r"|(?:it is|its|this is|that is|thats) (?:false|untrue|wrong|a myth) (?:that|to say that|to think that)"
+    r"|(?:nobody|no one) (?:should )?(?:believes?|thinks?|says?) that)\b")
+
+
+def denied_positions(text):
+    """Positions in tokens(text) of the words a denying phrase covers: from the phrase to the end of its clause."""
+    covered: set[int] = set()
+    start = 0
+    for clause in re.split(r"(?<=[.!?;:,])|(?=\bbut\b)", text, flags=re.IGNORECASE):
+        toks = tokens(clause)
+        joined = " ".join(toks)
+        found = DENIAL.search(joined)
+        if found:
+            covered.update(range(start + len(joined[:found.end()].split()), start + len(toks)))
+        start += len(toks)
+    return covered
+
+
 def negated_keywords(text, keywords):
     toks = tokens(text)
+    denied = denied_positions(text)
     flagged = []
     plain = set()
     for i, w in enumerate(toks):
         k = stem(w)
         if k in keywords:
             window = toks[max(0, i - 2) : i]
-            if any(t in NEG for t in window):
+            if i in denied or any(t in NEG for t in window):
                 flagged.append((w, k))
             else:
                 plain.add(k)
@@ -329,6 +356,8 @@ def session_brief(doc):
     if not a:
         return "No trace yet."
     lines = ["Concept: %s" % doc["title"], "Engine: %s" % a["engine"], "", "Key points:"]
+    if a.get("stale"):
+        lines.insert(2, "A transcript or recording changed after this comparison, so it may be out of date.")
     for p in a["points"]:
         lines.append("%s: %s" % (p["id"], p["text"]))
         if p.get("source_issue"):
