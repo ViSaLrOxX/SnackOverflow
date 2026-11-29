@@ -17,7 +17,8 @@ from app.ai.schemas import KeyPointResult, TurnAnalysis
 from app.db import KeyPoint
 from app.main import app
 from app.services import knowledge_dna
-from app.wc.translate import LANGUAGES, guess_language, translate_offline
+from app.wc.language import LANGUAGES, guess_language, resolve_language
+from app.wc.translate import translate_offline
 
 failures = []
 
@@ -95,7 +96,6 @@ with TestClient(app) as c:
     check("untranslatable turn keeps its wording and the flag", handoffs[2]["translated_from"] == "es"
           and handoffs[2]["transcript"] == "El zxyqw blorp nada aqui para todos.")
     check("untranslatable turn reports its own language", handoffs[2]["lang"] == "es")
-    from app.wc.translate import guess_language
     check("romanized Hindi and Bengali are detected", guess_language("garmi thandi jagah se garam jagah jaati hai") == "hi"
           and guess_language("gorom jayga theke thanda jayga e jay, ami bhalo kore bujhi") == "bn")
     check("English that mentions a few of those words stays English",
@@ -127,6 +127,24 @@ with TestClient(app) as c:
     handoff = c.get(f"/api/sessions/{mixed}/handoff").json()
     check("that turn is handed on untranslated", handoff["translated_from"] is None
           and handoff["transcript"] == "Heat flows from the hot drink into the cold ice.")
+
+check("with no clear sign either way, the speaker's pick stands",
+      resolve_language("fr", "Oui, absolument.") == ("fr", ""))
+check("a tie between languages keeps the one the speaker picked",
+      resolve_language("fr", "La pompe deplace la chaleur") == ("fr", ""))
+check("with English picked, a tie goes to the language whose words fit best",
+      resolve_language("en", "La pompe deplace la chaleur")[0] == "fr")
+check("Portuguese words that look English do not override a Portuguese picker",
+      resolve_language("pt", "A chave do carro e a bomba") == ("pt", ""))
+check("Urdu without Urdu-only letters stays Urdu when Urdu is picked",
+      all(resolve_language("ur", t) == ("ur", "") for t in ("اردو زبان", "گرم")))
+check("Arabic letters still win over an Urdu picker", resolve_language("ur", "كتاب جديد")[0] == "ar")
+check("romanized Urdu stays Urdu when Urdu is picked",
+      resolve_language("ur", "garmi thandi jagah se garam jagah jaati hai") == ("ur", ""))
+check("punctuation does not hide a word from the glossary",
+      all(translate_offline(t, lang)[1] == [] for lang, t in (
+          ("hi", "ऊष्मा गर्म जगह से ठंडी जगह को जाता है।"), ("ur", "گرمی ٹھنڈی جگہ سے گرم جگہ۔"),
+          ("ar", "الحرارة تنقل من مكان بارد، إلى مكان دافئ؟"))))
 
 assert not failures, failures
 print("LANGUAGE CHECKS PASSED")
