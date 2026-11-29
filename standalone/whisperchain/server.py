@@ -459,7 +459,7 @@ def make_handler(app, loopback_bound=True):
         def session_route(self, method, doc, rest):
             sid = doc["id"]
             if doc.get("private"):
-                if app.arena.session_running(sid) and not (method == "DELETE" and not rest):
+                if app.arena.session_running(sid):
                     raise PermissionError("this chain belongs to a room that is still running")
                 if method != "GET" and (rest[:1] == ["steps"] or rest in (["consent"], ["analyze"])):
                     raise PermissionError("a room chain's voices, consent and analysis are fixed once its room has started")

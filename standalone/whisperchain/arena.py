@@ -375,7 +375,7 @@ class Arena:
         return r
 
     def session_running(self, sid):
-        rooms = [r for r in self.store.doc_list("room") if r["session"] == sid]
+        rooms = [r for r in self.store.doc_list("room", None) if r["session"] == sid]
         return bool(rooms) and not any(r["done"] for r in rooms)
 
     def room_view(self, r):
