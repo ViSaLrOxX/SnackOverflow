@@ -74,6 +74,11 @@ async def _gemini_transcribe(audio: bytes, filename: str) -> str:
     raise VoiceUnavailable("No transcription model is configured")
 
 
+def voice_settings() -> dict:
+    return {"stability": settings.elevenlabs_stability, "similarity_boost": settings.elevenlabs_similarity,
+            "style": settings.elevenlabs_style, "use_speaker_boost": True, "speed": settings.elevenlabs_speed}
+
+
 async def synthesize(text: str) -> bytes | None:
     if not (settings.tts_enabled and datalog.cloud_allowed("elevenlabs")):
         return None
@@ -84,7 +89,7 @@ async def synthesize(text: str) -> bytes | None:
                 f"{API}/text-to-speech/{settings.elevenlabs_voice_id}",
                 params={"output_format": "mp3_44100_128"},
                 headers={"xi-api-key": settings.elevenlabs_api_key},
-                json={"text": text, "model_id": settings.elevenlabs_tts_model},
+                json={"text": text, "model_id": settings.elevenlabs_tts_model, "voice_settings": voice_settings()},
             )
             r.raise_for_status()
             return r.content
