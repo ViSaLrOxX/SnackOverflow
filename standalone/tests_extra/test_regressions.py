@@ -16,6 +16,8 @@ class Headers(Base):
         conn = http.client.HTTPConnection("127.0.0.1", self.srv.server_address[1], timeout=5)
         try:
             conn.putrequest(method, path)
+            if self.cookies:
+                conn.putheader("Cookie", "; ".join(f"{cookie.name}={cookie.value}" for cookie in self.cookies))
             for name, value in (headers or {}).items():
                 conn.putheader(name, value)
             conn.endheaders()

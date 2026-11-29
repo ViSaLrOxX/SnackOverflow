@@ -314,6 +314,10 @@ class PostgresStoreWithoutAServer(unittest.TestCase):
         self.assertEqual(store.list(), [{"id": "a"}])
         self.assertEqual(store.doc_get("room", "C"), {"code": "C"})
         self.assertEqual(store.doc_list("room"), [{"code": "C"}])
+        self.assertEqual(store.room_for_session("a"), {"code": "C"})
+        self.pg.rows["from wc_docs"] = []
+        self.assertIsNone(store.room_for_session("b"))
+        self.pg.rows["from wc_docs"] = [({"code": "C"},)]
         self.assertEqual(store.egress("a"), [{"ts": 1.0, "service": "gemini", "purpose": "analyse", "bytes": 9}])
         store.log_egress("a", "groq", "p", 1)
         store.doc_put("room", "C", {})

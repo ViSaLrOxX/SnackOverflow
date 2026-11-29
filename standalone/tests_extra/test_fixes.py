@@ -63,53 +63,16 @@ class Names(Base):
         self.call("POST", "/api/rooms/%s/doppelganger" % code, {"name": "Dr Rao", "fill_all": True})
         self.assertTrue(self.srv.app.store.doc_get("room", code)["done"])
 
-    def remove(self, sid, key=None, host=""):
-        headers = {"X-Whisper-Token": self.srv.app.live_token}
-        if key is not None:
-            headers["X-Host-Key"] = key
-        c = http.client.HTTPConnection("127.0.0.1", self.srv.server_address[1], timeout=10)
-        self.addCleanup(c.close)
-        c.request("DELETE", "/api/sessions/%s%s" % (sid, "?host=" + host if host else ""), headers=headers)
-        r = c.getresponse()
-        return r.status, json.loads(r.read())
-
-    def test_room_chain_is_deleted_only_with_the_host_key(self):
-        _, made = self.call("POST", "/api/rooms", {"host": "Dr Rao", "key_points": KP, "students": 2,
-                                                    "visibility": "public"})
-        _, other = self.call("POST", "/api/rooms", {"host": "Dr Rao", "key_points": KP, "students": 2})
-        self.assertRegex(made["host_key"], r"^[A-Za-z0-9_-]{24}$")
-        self.assertNotEqual(made["host_key"], other["host_key"])
-        sid = self.srv.app.store.doc_get("room", made["code"])["session"]
-        status, body = self.remove(sid, made["host_key"])
-        self.assertEqual(status, 403)
-        self.assertIn("still running", body["error"])
-        self.finish(made["code"])
-        for path in ("/api/rooms/" + made["code"], "/api/rooms", "/api/sessions/" + sid):
-            seen = json.dumps(self.call("GET", path)[1])
-            self.assertNotIn(made["host_key"], seen)
-            self.assertNotIn("key_hash", seen)
-        self.assertNotIn(made["host_key"], json.dumps(self.srv.app.store.doc_get("room", made["code"])))
-        for key, host in ((None, ""), (None, "Dr%20Rao"), (other["host_key"], "Dr%20Rao"), (",", "")):
-            status, body = self.remove(sid, key, host)
-            self.assertEqual(status, 403, (key, host))
-            self.assertIn("host key", body["error"])
-        self.assertEqual(self.remove(sid, "wrong, %s" % made["host_key"])[0], 200)
-        self.assertIsNone(self.srv.app.store.doc_get("room", made["code"]))
-        self.assertIsNone(self.srv.app.store.get(sid))
-
-    def test_room_made_by_an_earlier_version_is_deleted_by_naming_its_host(self):
+    def test_room_chain_is_deleted_by_the_hosts_browser_only(self):
         code = self.room()
         self.finish(code)
-        room = self.srv.app.store.doc_get("room", code)
-        del room["key_hash"]
-        self.srv.app.store.doc_put("room", code, room)
-        sid = room["session"]
-        doc = self.srv.app.store.get(sid)
-        del doc["host"]
-        self.srv.app.store.save(doc)
-        self.assertEqual(self.remove(sid)[0], 403)
-        self.assertEqual(self.remove(sid, host="Ben")[0], 403)
-        self.assertEqual(self.remove(sid, host="dr%20rao")[0], 200)
+        sid = self.srv.app.store.doc_get("room", code)["session"]
+        path = "/api/sessions/" + sid
+        self.assertEqual(self.call("DELETE", path, member=False)[0], 403)
+        self.assertEqual(self.call("DELETE", path + "?host=dr%20rao", member=False)[0], 403)
+        self.assertEqual(self.call("DELETE", path)[0], 200)
+        self.assertIsNone(self.srv.app.store.doc_get("room", code))
+        self.assertIsNone(self.srv.app.store.get(sid))
 
     def test_public_rooms_are_not_hidden_behind_newer_private_or_finished_ones(self):
         _, made = self.call("POST", "/api/rooms", {"host": "Dr Rao", "key_points": KP, "students": 2,
