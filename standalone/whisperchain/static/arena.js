@@ -351,7 +351,7 @@
     d.appendChild(out("a-duel-out"));
     root.appendChild(d);
 
-    var b = sec("a-boss", "Boss battle", "Explain the concept correctly to bring the boss's health down. Add several names, comma separated, for a cooperative battle.");
+    var b = sec("a-boss", "Boss battle", "Explain the concept correctly to bring the boss's health down. Add several names, comma separated, for a cooperative battle. Only players who land a hit earn XP.");
     b.appendChild(field("Players", text("a-b-players", "me, or Ana, Ben", "")));
     b.appendChild(check("a-b-gap", "Fight the gaps from the open chain instead of the Entropy Dragon"));
     b.appendChild(btn("a-b-start", "Start battle", bossStart));
