@@ -148,7 +148,8 @@ class PrivateRooms(Base):
         self.assertEqual(self.call("POST", "/api/sessions/%s/analyze" % own, {"engine": "offline"})[0], 200)
         code = self.room("private")
         hidden = self.srv.app.store.doc_get("room", code)["session"]
-        self.assertEqual(self.call("POST", "/api/sessions/%s/analyze" % hidden, {"engine": "offline"})[0], 200)
+        self.assertEqual(self.call("POST", "/api/sessions/%s/analyze" % hidden, {"engine": "offline"})[0], 403)
+        self.assertTrue(self.srv.app.store.get(hidden)["analysis"])
         _, board = self.call("GET", "/api/dashboard")
         self.assertNotIn(hidden, json.dumps(board))
         self.assertIn(own, [t["id"] for t in board["titles"]])

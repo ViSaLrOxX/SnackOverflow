@@ -282,6 +282,13 @@ class PostgresStoreWithoutAServer(unittest.TestCase):
     def sql(self, fragment):
         return [p for q, p in self.pg.queries if fragment in q]
 
+    def test_the_sqlite_fallback_adds_a_chain_it_has_not_seen(self):
+        store = self.mod.FallbackStore(self.dir)
+        store.save({"id": "abc", "title": "kept"})
+        store.save({"id": "abc", "title": "changed"})
+        self.assertEqual(store.get("abc")["title"], "changed")
+        store.db.close()
+
     def test_tables_and_hypertables(self):
         self.assertEqual(self.mod.PgStore(self.dir, "u").info(), {"backend": "tiger", "hypertables": False})
         self.assertEqual(len(self.sql("create table")), 4)
