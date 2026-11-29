@@ -35,6 +35,15 @@ def pick_sentences(notes: str, count: int = 4) -> list[str]:
     return [s for _, _, s in chosen]
 
 
+def key_point(sentence: str, limit: int) -> str:
+    """A sentence as a key point, cut at a word boundary when it is over the limit."""
+    s = sentence.rstrip(".!?")
+    if len(s) <= limit:
+        return s
+    head = s[:limit + 1]
+    return (head.rsplit(" ", 1)[0] if " " in head else s[:limit]).rstrip(" ,;:")
+
+
 def drift(previous: str, pattern: str) -> tuple[str, str]:
     sents = sentence_list(previous) or [previous]
     if pattern == "oversimplify":
