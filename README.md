@@ -102,7 +102,7 @@ needs HTTPS.
    Or press **Add AI turn** to fill the slots with AI students.
 5. When the chain finishes you get the **Knowledge DNA** report, the replay and the repair step. Question
    any finding, record a group verdict, summon a boss from the lost ideas, or download the report.
-6. Also try **Arena** (detective, daily challenge, boss battle, duel), **Interview**, **Class** and **Guides**.
+6. Also try **Arena** (detective, daily challenge, boss battle, duel), **Interview**, **Class** and **Assistants**.
 7. **Confidence:** pick a question under **Check yourself**, rate how sure you are, then answer. A confident miss
    appears under **Targeted revision**.
 8. **Class:** signed in as an **Educator** (choose it on the sign-in screen), press **Show example class** to see the lecturer dashboard filled with made-up Thermodynamics data.
@@ -155,7 +155,7 @@ questions made by a model count towards the topic figures only.
   Raise this with `INSIGHTS_MIN_STUDENTS`; it cannot go below 3. A topic name that a student typed appears once
   3 students share it. Small groups can still give things away: 100% of 3 students means all three, and someone
   who watches the totals while one student joins or leaves could work out that student's result. The existing
-  room pages still show the guide each turn with the speaker's name.
+  room pages still show the lecturer each turn with the speaker's name.
 - **AI recommendation:** sends only concept wording, counts, percentages, the common mistake you listed, and
   topic figures for your own or built-in material. No student words or names, and nothing from offline rooms or
   offline practice. An answer that quotes a percentage which is not in the results is discarded and the built-in
@@ -332,7 +332,7 @@ test.sh     runs every test with coverage, the web build and the type checks
 
 Also built:
 
-- **Group verdicts and Ask the guide:** the group can overrule a Knowledge DNA cell (with a reason, undoable) and
+- **Group verdicts and Ask the tutor:** the group can overrule a Knowledge DNA cell (with a reason, undoable) and
   question any finding.
 - **Offline rooms:** the backend uses no cloud AI, voice or search service for that room, and the web app and
   agent tools don't hand its content to the chat agents.
@@ -649,7 +649,7 @@ Help them find the difference themselves, one short question at a time. Never sh
 ## Tests
 
 `./test.sh` from the top folder runs everything and fails if any part drops below 100% coverage. At the last run the
-backend had 111 pytest tests plus the 16 scripts, the web app 383 tests, `mastra/` 57, the standalone Python 463
+backend had 118 pytest tests plus the 18 scripts, the web app 387 tests, `mastra/` 57, the standalone Python 463
 (8 of them skipped without `psycopg`), its TypeScript 72 and its page scripts 104. The scripts have been run on Linux
 only. On Windows, try them from Git Bash with the virtual environment active.
 
@@ -666,7 +666,7 @@ pip install -r backend/requirements-dev.txt -r standalone/requirements-dev.txt
 
 | Part | Command, from its folder | What runs | Coverage, enforced at 100% |
 |---|---|---|---|
-| `backend/` | `bash cov.sh` | the 16 `*_test.py` scripts and the pytest tests in `tests/` | lines and branches of `app/` |
+| `backend/` | `bash cov.sh` | the 18 `*_test.py` scripts and the pytest tests in `tests/` | lines and branches of `app/` |
 | `web/` | `npm run coverage` | Vitest and Testing Library in jsdom | statements, branches, functions and lines of `src/` |
 | `mastra/` | `npm run coverage` | Node's test runner | lines, branches and functions of `src/` |
 | `standalone/` | `bash cov.sh` | `unittest` in `tests/` and `tests_extra/` | lines and branches of `whisperchain/` |
@@ -851,7 +851,7 @@ The offline comparison is word matching. It misses paraphrases that keep the mea
 
 ## Named seats, live facilitator and server-side sign-in
 
-- **Named seats:** pick Named seats when creating a room. Each turn belongs to a named seat, taken from its own device or by passing one laptop round. Only the person in a seat, or the guide, can speak for it. The guide can fill every empty seat with AI participants. API: `POST /api/sessions/{code}/seats {user_id, name}`, `DELETE /api/sessions/{code}/seats/{index}?user_id=`, `POST /api/sessions/{code}/fill-ai {user_id}`.
+- **Named seats:** pick Named seats when creating a room. Each turn belongs to a named seat, taken from its own device or by passing one laptop round. Only the person in a seat, or the lecturer, can speak for it. The lecturer can fill every empty seat with AI participants. API: `POST /api/sessions/{code}/seats {user_id, name}`, `DELETE /api/sessions/{code}/seats/{index}?user_id=`, `POST /api/sessions/{code}/fill-ai {user_id}`.
 - **Live voice facilitator:** run `python -m app.facilitator` once in `backend/` to create the ElevenLabs agent, or set `ELEVENLABS_FACILITATOR_AGENT_ID`. It needs `ELEVENLABS_API_KEY` and the room's cloud consent for ElevenLabs. Offline rooms and non-members are refused. API: `POST /api/sessions/{code}/facilitator {user_id}`, `GET /api/sessions/{code}/brief?user_id=`.
 - **Server-side Auth0 sign-in:** set `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` and `WHISPER_SESSION_SECRET` in `backend/.env`, with a Regular Web Application in Auth0 whose callback is `http://localhost:5173/auth/callback`. The session lives in an HttpOnly cookie and cross-site writes are refused.
 - **Email allowlist:** set `AUTH0_ALLOWED_EMAILS=ada@example.ac.uk,bo@example.ac.uk` in `backend/.env` and `mastra/.env`. Only those accounts, with an email Auth0 has verified, get in, for cookies and bearer tokens alike.
@@ -871,7 +871,10 @@ This build merges two independent implementations of the same two features. The 
 ## Hardening notes
 
 - Organisation endpoints are for lecturer accounts only, and so are opening and closing a module. Students get 403 on creating or joining an organisation, reading organisation insights and billing, but can still join a module with its code to share their results.
-- Wrong organisation and module codes are throttled in memory: 5 per user and 20 per address in 10 minutes, then 429 with Retry-After. The counters reset on restart and are per server process.
+- Wrong organisation and module codes are throttled in memory: 5 per user and 20 per address in 10 minutes, then 429 with Retry-After. Each attempt is counted before the code is looked up, so guesses sent all at once are limited too. The counters reset on restart and are per server process.
+- The per-address limit uses the address the backend sees. Behind a reverse proxy everyone shares the proxy's address unless uvicorn is told to trust it: set `FORWARDED_ALLOW_IPS` to the proxy's IP. In development the Vite proxy makes every browser look like the same address.
+- A person chooses student or lecturer when signing up, with Auth0 as well as in dev mode. The lecturer-only checks separate the two roles but do not prove anyone is a lecturer.
+- Submitting a repair or adding an AI turn does not check that the caller took part in that session.
 - Stripe events: a different subscription cannot replace a live one (it is accepted only once the current one has ended), older events by event time are ignored, and ids over 64 characters are refused instead of cut short.
 
 ## Role dashboards
@@ -880,5 +883,26 @@ Lecturers and students no longer share a landing page. A lecturer's dashboard is
 
 ## Languages
 
-A turn can be given in English, Spanish, French, German, Mandarin Chinese, Hindi, Standard Arabic, Bengali, Portuguese, Russian or Urdu. Pick the language on the session page, or leave English selected and the app detects it: non-Latin scripts are recognised by their characters, Latin-script languages by their common words, and an English sentence with a name or a foreign word in it stays English. The turn is translated to English for scoring and flagged for a person to check, and the next person gets the English translation. With no AI key a small built-in glossary does the translation, keeps words it does not know, and keeps the original wording when it knows fewer than half. Arabic and Urdu text is displayed right to left. `language_test.py` covers detection, translation, the turn form and the handoff. If the picker names one language but the text is clearly another, the turn is recorded in the detected language with a note, and English text under a non-English picker is kept as English and not translated. Romanized Hindi, Urdu and Bengali (Latin letters) are detected from a list of common words and need at least three hits and a third of the words, so ordinary English is not mistaken for them. Romanized Hindi and Urdu cannot be told apart and are recorded as Hindi. A single Chinese character is recognised. When a turn cannot be translated, the hand-off returns the original wording with the turn's own language so speech is not read in an English voice.
+A turn can be given in English, Spanish, French, German, Mandarin Chinese, Hindi, Standard Arabic, Bengali,
+Portuguese, Russian or Urdu. Pick the language on the session page, or leave English selected and the app tries to
+detect it.
+
+- **Detection:** non-Latin scripts are recognised by their characters (a single Chinese character is enough),
+  Latin-script languages by their common words. An English sentence with a name or a foreign word in it stays
+  English.
+- **Your pick versus detection:** if the text is clearly another language, the turn is recorded in the detected
+  language with a note. When two languages fit equally well, the one you picked wins. English text under a
+  non-English picker is kept as English and not translated.
+- **Romanized text:** Hindi, Urdu and Bengali in Latin letters are detected from a list of common words and need at
+  least three hits and a third of the words. Romanized Hindi and Urdu cannot be told apart, so they are recorded as
+  Hindi unless Urdu is selected.
+- **Translation:** the turn is translated to English for scoring and flagged for a person to check, and the next
+  person gets the English text, not the recording. With no AI key a small built-in glossary does the translation,
+  keeps words it does not know, and keeps the original wording when it knows fewer than half. The next person is
+  then told it could not be translated, and **Read aloud** asks the browser for a voice in that language.
+- **Limits:** detection is a word-list heuristic. A short sentence in Spanish, French, German or Portuguese typed
+  without accents can be taken for English when English is selected, so pick the language for those.
+- Transcripts take their reading direction from the text, so Arabic and Urdu show right to left.
+
+`backend/language_test.py` covers detection, translation, the turn form and the handoff.
 
