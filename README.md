@@ -125,7 +125,7 @@ modules**, then filter by it. Rooms that use the same key point wording are adde
 1. On **Class**, under **Collect practice, game and interview results**, name a module and press **Get a module
    code**. Use the same name as your rooms to see both together.
 2. A student opens **Confidence**, enters the code under **Share with a module**, ticks the agreement and joins.
-3. From then on their checks, tutor questions, daily challenges, boss battles, duels, detective cases and
+3. From then on their quiz answers, checks, tutor questions, daily challenges, boss battles, duels, detective cases and
    technical or viva interviews count in that module, with the confidence rating where they gave one.
 
 Earlier results stay private. A student in several modules picks which one receives new results, or none. Leaving
@@ -372,18 +372,18 @@ emotion, only from the numbers they enter and the answers they give.
 
 API: `GET /api/calibration/topics`, `GET /api/calibration/questions?topic=`, `POST /api/calibration/answer`,
 `GET /api/calibration/report`, `DELETE /api/calibration/answers`. Questions live in `backend/app/wc/calibration_bank.py`,
-the rules in `backend/app/services/calibration.py`. Students only ever see their own results, and they can clear them.
+the rules in `backend/app/services/calibration.py`. Students see only their own results, and they can clear them. Answers count in a lecturer's totals only while the student shares with one of that lecturer's modules.
 
 ## Lecturer practice insights
 
-The chain-based class dashboard sits at the top of **Class** (see Lecturer intelligence dashboard above). In addition, lecturer accounts get a **Practice insights** item in the top bar (`#/insights`), which also draws on duels, boss fights and the confidence ratings and quiz answers of the lecturer's students. Students who open the address see a short refusal.
+The chain-based class dashboard sits at the top of **Class** (see Lecturer intelligence dashboard above). In addition, lecturer accounts get a **Practice insights** item in the top bar (`#/insights`), which also draws on duels, boss fights, and the confidence ratings and quiz answers that students share with the lecturer's modules. Students who open the address see a short refusal.
 
 For each topic the page shows how many students took part, how many misconceptions surfaced and the repair rate, then a ranked bar list of the most misunderstood concepts with the percentage of students affected, and a short teaching recommendation for the next lecture.
 
-- Cohort: students in chain sessions the lecturer owns, the lecturer's finished duels, boss fights played in those sessions, and the confidence answers of those students.
+- Cohort: students in chain sessions the lecturer owns, the lecturer's finished duels, boss fights played in those sessions, and, from those students only, the confidence ratings and quiz answers given while sharing with one of the lecturer's modules. Joining a chain shares nothing by itself, and leaving the module or **Stop collecting** removes them. Quiz answers saved by an earlier version have no module and are not counted.
 - A misconception is one student and one concept with a distorted or confidently wrong event. It counts as repaired when a later event on that concept is correct, or the last repair attempt was retained.
 - Privacy: only aggregates are returned, never names or ids. Any topic or concept with fewer than 3 students is hidden.
-- The recommendation comes from rules, and is reworded by the AI model when a key is configured. The panel says which one produced it.
+- The recommendation comes from rules, and is reworded by the AI model when a key is configured. The panel says which one produced it. Offline rooms and offline games are counted on the page but never sent to the model.
 - With no real data yet, the page shows a card labelled **Example data** (Thermodynamics, 48 students, 12 misconceptions, 83% repair). Once real results exist, the example is behind a checkbox.
 
 Both dashboards refuse student accounts (403). The Class dashboard API is `/api/insights`. API: `GET /api/lecturer/insights?user_id=` (403 for non-lecturers). Code: `backend/app/services/insight.py`, `backend/app/routers/insight.py`, `web/src/pages/InsightsPage.tsx`.
@@ -480,7 +480,9 @@ only ever act as, and see what is visible to, the person chatting with it.
 With sign-in on, the live-update websocket needs it too (the web app sends the token as its first message, or the
 browser sends the sign-in cookie), and a recording is served only to someone who may hear it: the people entitled to the
 room's results, the speaker for their own turn, the next speaker for the handoff, and the owner of an interview.
-Anyone signed in can choose to be a lecturer unless `AUTH0_LECTURER_EMAILS` lists who may.
+The sign-in screen offers **Sign in** (keeps your current role; a new account is a student), **Join as a student** and
+**Join as a lecturer**. Choosing a Join button sets the role of that account, including an existing one. Anyone signed
+in can choose to be a lecturer unless `AUTH0_LECTURER_EMAILS` lists who may.
 
 Restart all three. Without these values everything runs in dev mode: the web app shows a "dev sign-in" that
 creates an unprotected local account, and the backend trusts the `user_id` it is sent. Never deploy that.
@@ -492,7 +494,7 @@ person opens their own chat thread with an agent:
 
 | Agent | What it does |
 |---|---|
-| **Whisper Chain Host** | Registers you, creates or joins a session. As lecturer: saves your explanation, has you approve the key points. As a student: gives you only the previous turn, submits your paraphrase word for word, tells you how it came through. After the chain: Knowledge DNA table, voiced replay, group repair or reverse whisper |
+| **Whisper Chain Host** | Registers you, creates or joins a session. As lecturer: saves your explanation, has you approve the key points. As a student: gives you only the previous turn, submits your paraphrase word for word; comparisons stay hidden until the chain finishes (except from the lecturer). After the chain: Knowledge DNA table, voiced replay, group repair or reverse whisper |
 | **Tutor** | Talks you through an idea your turn changed, one question at a time, using the tutor pack (notes, check question, YouTube links) |
 | **Interviewer** | Technical, behavioural, graduate or viva practice with 1-5 scores; pressure mode can be switched off anytime |
 | **Whisper Arena** | Misconception Detective cases (targets your latest gap by default), daily challenge, boss battles, XP, streak, opt-in leaderboards |
@@ -793,7 +795,7 @@ Copy `backend/.env.example` to `backend/.env`, `web/.env.example` to `web/.env.l
 | `REQUIRE_CLOUD_CONSENT` | backend | Set to `1` so that no provider is called for a session or user until consent for it is recorded, and nothing is sent if the data log cannot be written |
 | `AUTH0_ALLOWED_EMAILS` | backend and mastra | Optional. Only these verified addresses can sign in |
 | `AUTH0_LECTURER_EMAILS` | backend | Optional. When set, only these verified addresses can become lecturer accounts. Accounts that are already lecturers stay so |
-| `VITE_API_URL` | web | Leave empty in development, because Vite proxies `/api` to localhost:8000 |
+| `VITE_API_URL` | web | Leave empty in development, because Vite proxies `/api` and `/auth` to localhost:8000 |
 | `VITE_MASTRA_URL` | web | The Mastra server, default `http://localhost:4111` |
 | `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID` | web | An Auth0 Single Page Application. Leave empty to run with local dev sign-in |
 | `VITE_AUTH0_AUDIENCE` | web | The Auth0 API that the backend and Mastra both trust, the same value as their `AUTH0_AUDIENCE` |
