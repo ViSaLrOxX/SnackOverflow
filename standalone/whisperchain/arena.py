@@ -2,6 +2,7 @@ import datetime
 import re
 import threading
 import time
+import unicodedata
 import uuid
 
 import json
@@ -142,10 +143,27 @@ def today():
 
 
 def slug(name):
-    s = re.sub(r"[^a-z0-9]+", "-", str(name).strip().lower()).strip("-")[:40]
+    """The key a name is stored under. Letters and digits of every language count, so "Zoë" and "Zo" differ."""
+    text = unicodedata.normalize("NFC", str(name)).casefold()
+    s = "-".join("".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in text).split())[:40]
     if not s:
         raise ValueError("a name is needed")
     return s
+
+
+def ascii_slug(name):
+    """How names were keyed before; only used to find profiles saved that way."""
+    return re.sub(r"[^a-z0-9]+", "-", str(name).strip().lower()).strip("-")[:40]
+
+
+def score_key(title):
+    """Duel scores are kept per topic. A topic made only of punctuation is still a topic."""
+    return slug(title) if any(c.isalnum() for c in title) else title
+
+
+def boss_health(max_hp, ideas, cleared):
+    """Health left, in proportion to the ideas still standing. Also ported to mastra/src/core/arena.ts."""
+    return round(max_hp * (ideas - cleared) / ideas)
 
 
 def sentences(text):
@@ -251,6 +269,10 @@ class Arena:
     def profile(self, name):
         key = slug(name)
         p = self.store.doc_get("profile", key)
+        if not p and ascii_slug(name) not in ("", key):
+            old = self.store.doc_get("profile", ascii_slug(name))
+            if old and old["name"].casefold() == str(name).strip()[:40].casefold():
+                return old
         if not p:
             p = {"key": key, "name": str(name).strip()[:40], "xp": 0, "events": [], "streak": 0, "best_streak": 0,
                  "last_day": None, "badges": [], "opt_in": False, "scores": {}}
@@ -333,6 +355,7 @@ class Arena:
         host = str(b.get("host", "")).strip()[:40]
         if not host:
             raise ValueError("the host needs a name")
+        slug(host)
         vis = str(b.get("visibility", "private"))
         if vis not in ("public", "private"):
             raise ValueError("visibility must be public or private")
@@ -361,8 +384,7 @@ class Arena:
 
     def join(self, code, b):
         name = str(b.get("name", "")).strip()[:40]
-        if not name:
-            raise ValueError("a name is needed")
+        slug(name)
         with self.lock:
             r = self.room(code)
             for i, s in enumerate(r["seats"]):
@@ -617,10 +639,11 @@ class Arena:
                 for k, pl in d["players"].items():
                     with self.plock:
                         prof = self.profile(pl["name"])
-                        prev = prof["scores"].get(slug(d["title"]))
+                        topic = score_key(d["title"])
+                        prev = prof["scores"].get(topic)
                         pl["previous"] = prev
                         pl["improved"] = prev is not None and pl["score"] > prev
-                        prof["scores"][slug(d["title"])] = pl["score"]
+                        prof["scores"][topic] = pl["score"]
                         self.store.doc_put("profile", prof["key"], prof)
                     if pl["improved"]:
                         self.award(pl["name"], "improvement", "duel-%s" % did)
@@ -767,7 +790,8 @@ class Arena:
         given = b.get("players") or [b.get("name", "")]
         if not isinstance(given, list):
             raise ValueError("players must be a list of names")
-        players = [str(n).strip()[:40] for n in given if str(n).strip()]
+        named = [str(n).strip()[:40] for n in given if str(n).strip()]
+        players = list({slug(n): n for n in reversed(named)}.values())[::-1]  # each person once, first spelling wins
         if not players:
             raise ValueError("at least one player name is needed")
         if len(players) > 6:
@@ -813,8 +837,8 @@ class Arena:
                 raise ValueError("the boss is already defeated")
             if name.lower() not in [p.lower() for p in d["players"]]:
                 raise PermissionError("that player is not in this battle")
-            per = d["max_hp"] / len(d["points"])
-            hit, wrong, dmg, missing = [], [], 0, []
+            before = d["hp"]
+            hit, wrong, missing = [], [], []
             for p in d["points"]:
                 if p["id"] in d["cleared"]:
                     continue
@@ -822,12 +846,12 @@ class Arena:
                 if j["status"] == "survived":
                     d["cleared"].append(p["id"])
                     hit.append(p["text"])
-                    dmg += per
                 else:
                     if j["status"] == "distorted":
                         wrong.append(p["text"])
                     missing.append(p)
-            d["hp"] = max(0, round(d["hp"] - dmg)) if len(d["cleared"]) < len(d["points"]) else 0
+            d["hp"] = boss_health(d["max_hp"], len(d["points"]), len(d["cleared"]))
+            dmg = before - d["hp"]
             hint = None
             if missing:
                 hint = "Still standing: " + missing[0]["text"].split(" ")[0] + " ... think about the key idea there."
@@ -840,15 +864,18 @@ class Arena:
                           "without giving the answer away." % (d["boss"], d["question"], text, "; ".join(p["text"] for p in missing)))
                 raw, engine, _ = self.model(d, bid, "boss follow-up", prompt, False)
                 follow = raw.strip()[:500] if raw else None
-            d["turns"].append({"player": name, "damage": round(dmg), "hit": hit, "wrong": wrong, "hint": hint,
+            d["turns"].append({"player": name, "damage": dmg, "hit": hit, "wrong": wrong, "hint": hint,
                                "follow_up": follow, "engine": engine})
             if d["hp"] == 0:
                 d["won"] = True
                 if not d["rewarded"]:
                     d["rewarded"] = True
-                    act = "group_challenge" if len(d["players"]) > 1 else "boss_defeated"
+                    # Only people who landed a hit are paid, and it is a group win only if several did.
+                    helped = {slug(t["player"]) for t in d["turns"] if t["hit"]}
+                    act = "group_challenge" if len(helped) > 1 else "boss_defeated"
                     for pl in d["players"]:
-                        self.award(pl, act, "boss-%s" % bid)
+                        if slug(pl) in helped:
+                            self.award(pl, act, "boss-%s" % bid)
             self.store.doc_put("boss", bid, d)
             return self.boss_view(d)
 
@@ -880,7 +907,8 @@ class Arena:
         if name and ok and did == self.daily()["id"]:
             xp = self.award(name, "daily_challenge", "daily-%s" % today())
         return {"correct": ok, "rows": rows, "xp": xp,
-                "answer": "Planted error: %s" % it["statement"] if ok else "Not yet. Missing ideas are listed per point."}
+                "answer": "What is true: %s." % "; ".join(p["text"] for p in pts) if ok
+                else "Not yet. Missing ideas are listed per point."}
 
 
 def clarity(text):
