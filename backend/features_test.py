@@ -78,7 +78,7 @@ with TestClient(app) as c:
     expect(c.post(f"{base}/seats", json={"user_id": ben, "name": "Ben"}))
     expect(c.post(f"{base}/reference", data={"user_id": guide, "text": REFERENCE}))
     expect(c.put(f"{base}/key-points", json={"user_id": guide, "key_points": POINTS}))
-    assert expect(c.post(f"{base}/seats", json={"user_id": ben, "name": "ben"}))["seat"] == 0
+    assert expect(c.post(f"{base}/seats", json={"user_id": ben, "name": "ben"}))["seat"] == 1  # the AI opener holds seat 0
     expect(c.post(f"{base}/seats", json={"user_id": cal, "name": "BEN"}), 409)
     expect(c.post(f"{base}/turns", data={"user_id": cal, "text": "I am not Ben."}), 403)
     expect(c.post(f"{base}/ai-turns", json={"user_id": guide, "style": "omit"}), 409)
@@ -88,17 +88,17 @@ with TestClient(app) as c:
     assert turn["speaker"] == "Ben" and turn["user_id"] == ben
     expect(c.post(f"{base}/turns", data={"user_id": guide, "text": "Nobody sits here."}), 409)
     expect(c.delete(f"{base}/seats/0", params={"user_id": ben}), 404)
-    assert expect(c.post(f"{base}/seats", json={"user_id": guide, "name": "Dana"}))["seat"] == 1
+    assert expect(c.post(f"{base}/seats", json={"user_id": guide, "name": "Dana"}))["seat"] == 2
     turn = expect(c.post(f"{base}/turns", data={"user_id": guide, "text": "It moves heat using work."}))
     assert turn["speaker"] == "Dana" and turn["user_id"] is None, turn
-    assert expect(c.post(f"{base}/seats", json={"user_id": cal, "name": "Cal"}))["seat"] == 2
-    expect(c.delete(f"{base}/seats/2", params={"user_id": ben}), 403)
-    expect(c.delete(f"{base}/seats/2", params={"user_id": cal}))
+    assert expect(c.post(f"{base}/seats", json={"user_id": cal, "name": "Cal"}))["seat"] == 3
+    expect(c.delete(f"{base}/seats/3", params={"user_id": ben}), 403)
+    expect(c.delete(f"{base}/seats/3", params={"user_id": cal}))
     filled = expect(c.post(f"{base}/fill-ai", json={"user_id": guide}))
     assert filled["filled"] == 2 and filled["session"]["status"] == "repair", filled
     turns = filled["session"]["turns"]
-    assert [t["is_ai"] for t in turns] == [False, False, True, True]
-    assert [t["ai_style"] for t in turns[2:]] == ["jargon", "wrong_assumption"]
+    assert [t["is_ai"] for t in turns] == [True, False, False, True, True]
+    assert [t["ai_style"] for t in turns[3:]] == ["wrong_assumption", "sceptic"]
     assert "creates heat" in turns[3]["transcript"] and "creates heat" in turns[3]["planted_change"], turns[3]
     assert not model_calls
     print("seats: names, passing one laptop round and AI filling the gaps")

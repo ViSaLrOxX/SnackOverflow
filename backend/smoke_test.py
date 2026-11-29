@@ -39,15 +39,15 @@ with TestClient(app) as c:
              (s4, "Converts electricity directly into heat.")]
     for i, (uid, text) in enumerate(chain):
         h = ok(c.get(f"/api/sessions/{code}/handoff", params={"user_id": uid}))
-        assert h["turn_index"] == i
+        assert h["turn_index"] == i + 1, "the AI opener always takes the first turn"
         turn = ok(c.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": text}))
         assert ("changes" in turn) == (i == len(chain) - 1), "comparisons stay hidden until the chain finishes"
-        compared = ok(c.get(f"/api/sessions/{code}", params={"user_id": lecturer}))["turns"][i]["changes"]
+        compared = ok(c.get(f"/api/sessions/{code}", params={"user_id": lecturer}))["turns"][i + 1]["changes"]
         print(f"turn {i + 1} {turn['speaker']}:", [ch["status"] for ch in compared])
         if i == 0:
             r = c.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": "again"})
             assert r.status_code == 409, "same student twice in a row should be blocked"
-            hidden = ok(c.get(f"/api/sessions/{code}", params={"user_id": s3}))["turns"][0]
+            hidden = ok(c.get(f"/api/sessions/{code}", params={"user_id": s3}))["turns"][1]
             assert "transcript" not in hidden, "earlier turns must stay hidden while the chain runs"
 
     view = ok(c.get(f"/api/sessions/{code}", params={"user_id": s2}))
@@ -58,7 +58,7 @@ with TestClient(app) as c:
         print(f"DNA {row['text']!r}:", [cell["status"][:4] for cell in row["cells"]],
               "first change:", fc and f"turn {fc['turn_index'] + 1} ({fc['speaker']}, {fc['status']})")
     transfer = dna["key_points"][0]["first_change"]
-    assert transfer["turn_index"] == 1 and transfer["status"] == "distorted", transfer
+    assert transfer["turn_index"] == 2 and transfer["status"] == "distorted", transfer
     replay = ok(c.post(f"/api/sessions/{code}/replay", json={"user_id": s2}))
     print("replay:", replay["items"][0]["text"])
 
@@ -81,6 +81,7 @@ with TestClient(app) as c:
     verdict = ok(c.post(f"/api/challenges/{case['id']}/answer", json={
         "user_id": s2, "answer": "It says creates, but a heat pump transfers heat; it doesn't create it."}))
     print("verdict:", verdict["found_error"], verdict["explained_correctly"], verdict["xp_awarded"])
+    assert [a["kind"] for a in verdict["xp_awarded"]] in ([], ["detective_solved"])
 
     assert ok(c.get("/api/leaderboard")) == []
     ok(c.patch(f"/api/users/{s2}", json={"leaderboard_opt_in": True}))
