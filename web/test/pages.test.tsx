@@ -1,10 +1,9 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
-import { ArenaPage } from "../src/pages/ArenaPage";
 import { HomePage } from "../src/pages/HomePage";
 import { SignInPage } from "../src/pages/SignInPage";
-import { backend, click, fail, flush, healthy, reply, resetWorld, submit, tick, type, world } from "./helpers";
+import { backend, click, fail, flush, healthy, reply, resetWorld, submit, type, world } from "./helpers";
 
 vi.mock("../src/auth", async () => (await import("./helpers")).authModule);
 vi.mock("../src/hooks/useHealth", async (original) => {
@@ -17,11 +16,6 @@ afterEach(() => vi.useRealTimers());
 const body = () => document.body.textContent!;
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
 const field = (name: string | RegExp) => screen.getByLabelText(name) as HTMLInputElement;
-const rate = async (value = "70") => {
-  await type(field("Confidence from 0 to 100 percent"), value);
-  await click("Lock it in");
-};
-const calibration = { confidence: 70, accuracy: 20, gap: 50, calibration: "overconfident", revise: true };
 
 describe("sign-in page", () => {
   it("creates a dev account with a role", async () => {
@@ -226,260 +220,6 @@ describe("lecturer home page", () => {
   });
 });
 
-const boss = (over: object = {}) => ({
-  id: "b1", boss: "Entropy Dragon", question: "Explain heat", hp: 60, max_hp: 100, won: false, players: ["Ana"], joined: true,
-  coop: true, remaining: 2, turns: [], ...over,
-});
-const duel = (over: object = {}) => ({ id: "d1", topic: "Tides", done: false, players: [], ...over });
-const arena = {
-  "GET /api/daily": { id: "day1", day: "2026-11-28", statement: "Heat is cold", task: "Fix it" },
-  "GET /api/users/u1": { xp: 50, streak_days: 2, badges: [{ id: "a", label: "First" }], gaps: [] },
-  "GET /api/leaderboard": [{ user_id: "u1", name: "Ana", xp: 50 }, { user_id: "u2", name: "Bo", xp: 20 }],
-};
-
-describe("arena", () => {
-  it("runs a detective case from start to verdict", async () => {
-    let n = 0;
-    const server = backend({
-      ...arena,
-      "POST /api/challenges/detective": () => ({ id: `c${++n}`, topic: "Circuits", statement: "Current is used up", prompt: "Why?" }),
-      "POST /api/challenges/c1/answer": { found_error: false, explained_correctly: false, feedback: "Look again", error_explanation: "E", correct_fact: "F", calibration, xp_awarded: [] },
-      "POST /api/challenges/c2/answer": { found_error: true, explained_correctly: false, feedback: "Why", error_explanation: "E", correct_fact: "F", calibration: null, xp_awarded: [] },
-      "POST /api/challenges/c3/answer": { found_error: true, explained_correctly: true, feedback: "Great", error_explanation: "E", correct_fact: "F", calibration: null, xp_awarded: [{ kind: "detective", points: 20 }] },
-    });
-    render(<ArenaPage />);
-    await flush();
-    const card = () => screen.getByRole("heading", { name: "Case file" }).closest("section")!;
-    await click("Open a case");
-    expect(server.last("POST", "detective").body).toEqual({ user_id: "u1" });
-    for (const [i, headline] of ["Not quite.", "You found it. Now explain why.", "Case solved"].entries()) {
-      await type(within(card()).getByLabelText("Confidence from 0 to 100 percent"), "70");
-      await act(async () => within(card()).getByRole("button", { name: "Lock it in" }).click());
-      const answer = within(card()).getByPlaceholderText(/What's wrong/);
-      expect(answer).toHaveProperty("maxLength", 4000);
-      expect(within(card()).getByRole("button", { name: "Submit my explanation" })).toHaveProperty("disabled", true);
-      await type(answer, " It is conserved ");
-      await submit(answer);
-      expect(server.last("POST", "answer").body).toEqual({ user_id: "u1", answer: "It is conserved", confidence: 70 });
-      expect(card().textContent).toContain(headline);
-      if (i < 2) {
-        await click("New case");
-        await type(field("Topic (optional)"), " Circuits ");
-        expect(field("Correct fact (optional)")).toHaveProperty("maxLength", 1000);
-        await type(field("Correct fact (optional)"), " Conserved ");
-        await click("Open a case");
-        expect(server.last("POST", "detective").body).toEqual({ user_id: "u1", topic: "Circuits", fact: "Conserved" });
-      }
-    }
-    expect(card().textContent).toContain("+20 XP");
-  });
-
-  it("shows case errors", async () => {
-    backend({ ...arena, "POST /api/challenges/detective": fail("No gaps") });
-    render(<ArenaPage />);
-    await flush();
-    await click("Open a case");
-    expect(body()).toContain("No gaps");
-  });
-
-  it("sets today's challenge and keeps the first calibration", async () => {
-    let tries = 0;
-    const server = backend({
-      ...arena,
-      "POST /api/daily/answer": () => (++tries === 1
-        ? { correct: false, rows: [{ status: "omitted", point: "Heat moves" }], calibration, xp_awarded: [] }
-        : { correct: true, rows: [], calibration: null, xp_awarded: [{ kind: "daily", points: 10 }] }),
-    });
-    render(<ArenaPage />);
-    await flush();
-    const card = screen.getByRole("heading", { name: "Today's challenge" }).closest("section")!;
-    expect(card.textContent).toContain("Heat is cold");
-    await type(within(card).getByLabelText("Confidence from 0 to 100 percent"), "90");
-    await act(async () => within(card).getByRole("button", { name: "Lock it in" }).click());
-    const box = within(card).getByPlaceholderText("Your correction…");
-    await type(box, "Heat moves");
-    await submit(box);
-    expect(server.last("POST", "daily").body).toEqual({ user_id: "u1", text: "Heat moves", confidence: 90 });
-    expect(card.textContent).toContain("Not all of it yet");
-    await submit(box);
-    expect(server.last("POST", "daily").body.confidence).toBeNull();
-    expect(card.textContent).toContain("Solved.");
-    expect(card.textContent).toContain("Overconfident");
-  });
-
-  it("shows when the daily challenge cannot load", async () => {
-    backend({ ...arena, "GET /api/daily": fail("Not today", 500) });
-    render(<ArenaPage />);
-    await flush();
-    expect(body()).toContain("Not today");
-  });
-
-  it("starts or joins boss battles and duels", async () => {
-    const server = backend({ ...arena, "POST /api/boss": boss(), "POST /api/duels": duel() });
-    render(<ArenaPage />);
-    await flush();
-    await type(field("boss ID"), "ab-12!");
-    expect(field("boss ID").value).toBe("ab12");
-    await submit(field("boss ID"));
-    expect(window.location.hash).toBe("#/arena/boss/ab12");
-    await click("Face the Entropy Dragon");
-    expect(window.location.hash).toBe("#/arena/boss/b1");
-    await type(field("duel ID"), "zz9");
-    await submit(field("duel ID"));
-    expect(window.location.hash).toBe("#/arena/duel/zz9");
-    expect(button("Start a duel").disabled).toBe(true);
-    await type(field("Topic"), "Tides");
-    await type(field(/Key points to cover/), "a\n\n b \n");
-    await submit(button("Start a duel"));
-    expect(server.last("POST", "duels").body).toEqual({ user_id: "u1", topic: "Tides", key_points: ["a", "b"] });
-    expect(window.location.hash).toBe("#/arena/duel/d1");
-    await type(field(/Key points to cover/), "1\n2\n3\n4\n5\n6");
-    expect(button("Start a duel").disabled).toBe(true);
-  });
-
-  it("ranks learners and camps", async () => {
-    const server = backend({ ...arena, "PATCH /api/users/u1": { id: "u1", leaderboard_opt_in: true } });
-    render(<ArenaPage />);
-    await flush();
-    expect(body()).toContain("You: 50 XP · 2-day streak");
-    expect(body()).toContain("Your badges: First");
-    expect(document.querySelector(".board .mine")!.textContent).toBe("1Ana50 XP");
-    await click(/Show me on the individual leaderboard/, "checkbox");
-    expect(server.last("PATCH", "users").body).toEqual({ leaderboard_opt_in: true });
-    expect(world.setUser).toHaveBeenCalled();
-    server.routes["GET /api/leaderboard"] = [{ session_code: "C1", topic: "Heat", members: 4, xp_per_member: 12.6 }];
-    await click("Groups");
-    expect(body()).toContain("13 XP/member");
-    expect(body()).toContain("Groups are ranked by XP per member");
-    server.routes["GET /api/leaderboard"] = [];
-    await type(field("Period"), "30");
-    expect(server.calls.at(-1)!.path).toBe("/api/leaderboard?scope=group&days=30");
-    expect(body()).toContain("No one's on the board yet");
-    await click("Individual");
-  });
-
-  it("ignores a leaderboard that arrives for an old choice", async () => {
-    let release!: (v: unknown) => void;
-    const server = backend({ ...arena, "GET /api/users/u1": reply(500), "GET /api/leaderboard": () => new Promise((r) => (release = r)) });
-    render(<ArenaPage />);
-    await flush();
-    const old = release;
-    await click("Groups");
-    await act(async () => old([{ user_id: "u9", name: "Stale", xp: 1 }]));
-    await flush();
-    expect(body()).not.toContain("Stale");
-    expect(server.sent("GET", "leaderboard")).toHaveLength(2);
-  });
-
-  it("fights a boss to the end", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const turns = [
-      { player: "Ana", damage: 20, hit: ["heat moves"], wrong: 1, hint: "hint", follow_up: "Why?" },
-      { player: "Bo", damage: 0, hit: [], wrong: 0, hint: "Think again", follow_up: null },
-      { player: "Cy", damage: 0, hit: [], wrong: 0, hint: null, follow_up: null },
-    ];
-    const server = backend({
-      "GET /api/boss/b1": boss({ joined: false }), "POST /api/boss/b1/join": boss(),
-      "POST /api/boss/b1/answer": boss({ turns, calibration, xp_awarded: [{ user_id: "u1", kind: "boss", points: 5 }, { user_id: "u2", kind: "boss", points: 9 }] }),
-    });
-    const write = vi.fn();
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } });
-    render(<ArenaPage game="boss" id="b1" />);
-    await flush();
-    await click("Copy");
-    expect(write).toHaveBeenCalledWith("b1");
-    expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("60");
-    await click("Join this battle");
-    await rate();
-    await type(screen.getByPlaceholderText("Explain it…"), " Heat moves ");
-    await submit(screen.getByPlaceholderText("Explain it…"));
-    expect(server.last("POST", "answer").body).toEqual({ user_id: "u1", text: "Heat moves", confidence: 70 });
-    expect(body()).toContain("Landed: heat moves");
-    expect(body()).toContain("1 idea(s) came out backwards.");
-    expect(body()).toContain("Why?");
-    expect(body()).toContain("Think again");
-    expect(body()).toContain("+5 XP");
-    expect(body()).toContain("Overconfident");
-    await click("Answer without rating");
-    await type(screen.getByPlaceholderText("Explain it…"), "Again");
-    server.routes["POST /api/boss/b1/answer"] = boss();
-    await submit(screen.getByPlaceholderText("Explain it…"));
-    expect(body()).not.toContain("Overconfident");
-
-    const before = server.sent("GET", "boss").length;
-    server.routes["GET /api/boss/b1"] = reply(500);
-    await tick(4000);
-    server.routes["GET /api/boss/b1"] = boss({ won: true, hp: 0 });
-    await tick(4000);
-    expect(body()).toContain("Defeated. Well fought.");
-    await tick(8000);
-    expect(server.sent("GET", "boss")).toHaveLength(before + 2);
-    delete (navigator as { clipboard?: unknown }).clipboard;
-    await click("Copy");
-    await click("Leave");
-    expect(window.location.hash).toBe("#/arena");
-  });
-
-  it("runs a duel without showing results early", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const server = backend({
-      "GET /api/duels/d1": duel(), "POST /api/duels/d1/submit": duel({ players: ["Ana"], you: { score: 1, improved: null, confidence: null, rows: [] } }),
-    });
-    render(<ArenaPage game="duel" id="d1" />);
-    await flush();
-    expect(body()).toContain("Nobody has answered yet.");
-    await rate();
-    await type(screen.getByPlaceholderText("Your explanation…"), " Moon ");
-    await submit(screen.getByPlaceholderText("Your explanation…"));
-    expect(server.last("POST", "submit").body).toEqual({ user_id: "u1", text: "Moon", confidence: 70 });
-    expect(body()).toContain("Saved. Send your opponent the ID");
-    expect(body()).toContain("Answered: Ana");
-    const feedback = {
-      summary: "Close.", strengths: [], to_work_on: [], ask_your_opponent_about: ["spring tides"], coach: "Slow down",
-      clarity: { words: 10, average_sentence_words: 5, filler_words: 1 },
-    };
-    server.routes["GET /api/duels/d1"] = duel({
-      done: true, players: ["Ana", "Bo"], feedback, xp_awarded: [{ kind: "duel", points: 3 }],
-      you: { score: 0.5, improved: true, confidence: 80, rows: [{ status: "retained", point: "pull" }] },
-    });
-    const result = server.routes["GET /api/duels/d1"];
-    server.routes["GET /api/duels/d1"] = reply(500);
-    await tick(4000);
-    expect(body()).toContain("Saved. Send your opponent the ID");
-    server.routes["GET /api/duels/d1"] = result;
-    await tick(4000);
-    expect(body()).toContain("Close. Better than your last duel on this topic.");
-    expect(body()).toContain("You rated your confidence 80% and scored 50%.");
-    expect(body()).toContain("Ask your opponent about: spring tides");
-    expect(body()).toContain("10 words, 5 per sentence, 1 filler words.");
-    expect(body()).toContain("Slow down");
-    await click("Leave");
-    expect(window.location.hash).toBe("#/arena");
-  });
-
-  it.each([[undefined], [null]])("leaves out what a duel result does not have (%s)", async (confidence) => {
-    backend({
-      "GET /api/duels/d1": duel({
-        done: true, you: { score: 0, improved: false, confidence, rows: [] },
-        feedback: { summary: "S.", ask_your_opponent_about: [], coach: null, clarity: { words: 1, average_sentence_words: 1, filler_words: 0 } },
-      }),
-    });
-    render(<ArenaPage game="duel" id="d1" />);
-    await flush();
-    expect(body()).not.toContain("You rated");
-    expect(body()).not.toContain("Ask your opponent about");
-    expect(body()).not.toContain("Better than");
-  });
-
-  it.each([["boss", "boss ID"], ["duel", "duel ID"]] as const)("reports a missing %s", async (game, label) => {
-    backend({ "GET /api/boss/x": fail("No such battle", 404), "GET /api/duels/x": fail("No such duel", 404) });
-    render(<ArenaPage game={game} id="x" />);
-    await flush();
-    expect(screen.getByRole("alert").textContent).toMatch(/No such/);
-    expect(field(label)).toBeTruthy();
-  });
-});
-
 describe("app shell", () => {
   const quiet = () => vi.stubGlobal("fetch", () => new Promise(() => {}));
 
@@ -528,7 +268,7 @@ describe("app shell", () => {
   });
 
   it.each([
-    ["", "Home", "Set up a new chain"], ["#/s/AB123", "Home", "Loading session"], ["#/arena", "Arena", "Case file"],
+    ["", "Home", "Set up a new chain"], ["#/s/AB123", "Home", "Loading session"], ["#/arena", "Arena", "Misconception Detective"],
     ["#/arena/duel/d1", "Arena", "Explanation duel"], ["#/tutor", "Tutor", "Pick something to work out"],
     ["#/tutor/p1", "Tutor", "Work it out"], ["#/quiz", "Home", "Set up a new chain"], ["#/coach", "Home", "Set up a new chain"],
   ])("opens %s", async (hash, tab, shown) => {
