@@ -22,7 +22,12 @@ export function configFromEnv(env = process.env, baseUrl = "http://localhost:411
   const domain = env.AUTH0_DOMAIN || "";
   const clientId = env.AUTH0_CLIENT_ID || "";
   const clientSecret = env.AUTH0_CLIENT_SECRET || "";
-  if (!domain || !clientId || !clientSecret) return null;
+  if (!domain || !clientId || !clientSecret) {
+    if (domain || clientId || clientSecret || env.AUTH0_ALLOWED_EMAILS?.trim()) {
+      throw new Error("Sign-in is only partly set up. Set AUTH0_DOMAIN, AUTH0_CLIENT_ID and AUTH0_CLIENT_SECRET, or set WHISPER_AUTH=off.");
+    }
+    return null;
+  }
   return {
     domain,
     clientId,

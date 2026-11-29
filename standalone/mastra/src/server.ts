@@ -236,11 +236,17 @@ export function makeServer(api: string, runner: Runner, arenaRunner: ArenaRunner
       }
       if (url.pathname.startsWith("/api/")) {
         const body = await readBody(req);
+        const headers: Record<string, string> = {};
+        for (const [name, value] of Object.entries(req.headers)) {
+          if (name === "content-type" || name.startsWith("x-")) headers[name] = String(value);
+        }
         const r = await fetch(api + url.pathname + url.search, {
           method: req.method,
-          headers: body.length ? { "Content-Type": "application/json" } : {},
+          headers,
           body: body.length ? body : undefined,
         });
+        const voice = r.headers.get("x-voice");
+        if (voice) res.setHeader("X-Voice", voice);
         return send(r.status, Buffer.from(await r.arrayBuffer()), r.headers.get("content-type") || "application/json");
       }
       send(404, { error: "not found" });
