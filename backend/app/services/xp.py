@@ -107,6 +107,7 @@ async def leaderboard(db: AsyncSession, scope: str, days: int, limit: int = 20) 
             {"session_code": sessions[sid].code, "topic": sessions[sid].topic, "members": len(members[sid]),
              "xp_per_member": round(points[sid] / len(members[sid]), 1)}
             for sid in points if sid in sessions and sessions[sid].visibility == "public"
+            and not (sessions[sid].offline and datalog.from_agent())
         ]
         board.sort(key=lambda r: r["xp_per_member"], reverse=True)
         return board[:limit]
