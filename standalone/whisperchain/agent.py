@@ -65,7 +65,8 @@ def payload(tool_ids):
                 "prompt": {"prompt": PROMPT, "llm": s["agent_llm"], "tool_ids": tool_ids},
                 "dynamic_variables": {"dynamic_variable_placeholders": {"session_brief": "No trace has been loaded yet."}},
             },
-            "tts": {"voice_id": s["el_voice"], "model_id": "eleven_flash_v2"},
+            "tts": {"voice_id": s["el_voice"], "model_id": "eleven_flash_v2", "stability": s["el_stability"],
+                    "similarity_boost": s["el_similarity"], "speed": s["el_speed"]},
         },
         "platform_settings": {"auth": {"enable_auth": True}, "privacy": {"record_voice": False, "delete_audio": True}},
     }

@@ -345,7 +345,6 @@ def make_handler(app, loopback_bound=True):
         def read_body(self, limit=1024 * 1024):
             raw = (self.headers.get("Content-Length") or "0").strip()
             if not re.fullmatch(r"[0-9]+", raw):
-                # read(-1) would wait for the client to hang up, so refuse and drop the connection
                 self.close_connection = True
                 raise ValueError("invalid Content-Length")
             n = int(raw)

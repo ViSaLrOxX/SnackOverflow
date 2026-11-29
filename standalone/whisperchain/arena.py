@@ -295,7 +295,6 @@ class Arena:
                 p["badges"].append(bid)
 
     def public_profile(self, p):
-        # An event's room code and reference id open the activity they name, so neither is published.
         recent = [{k: v for k, v in e.items() if k not in ("room", "ref")} for e in p["events"][-10:][::-1]]
         return {"name": p["name"], "xp": p["xp"], "streak": p["streak"], "best_streak": p["best_streak"],
                 "badges": [{"id": b, "label": BADGES[b][0]} for b in p["badges"]], "opt_in": p["opt_in"],

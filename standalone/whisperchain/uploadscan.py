@@ -22,7 +22,6 @@ SOURCE_FLAG = 0.35
 NSFW_FLAG = 0.7
 MAX_FRAMES = 300
 MAX_FRAME_SECONDS = 20.0
-# the one published copy of the model that fetch_nsfw_model accepts: repository commit and file checksum
 NSFW_REVISION = "1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5"
 NSFW_SHA256 = "d9afb1e057104e6cc8616d174f0f6a8b8b0389c839eea7d5efa4bdf1a77efd27"
 BLOCKED_NOTICES = ("copyright notice", "all rights reserved")
@@ -31,18 +30,15 @@ MAX_IMAGE_SECONDS = 10.0
 
 _COPIED = r"(?:copied|reproduced|redistributed|distributed|shared)"
 _FORBIDDEN = r"(?:(?:may|must|should|shall)\s+not|cannot|(?:is|are)\s+not\s+to|not\s+to)\s+be\s+" + _COPIED
-# "This slide deck may not be reproduced", "No part of these notes ..."
 NOTICE_ABOUT_DOCUMENT = (
     r"\b(?:(?:this|these)\s+(?:[\w-]+\s+){0,2}?(?:document|materials?|publication|handouts?|slides?|deck|notes|booklet|"
     r"worksheet|presentation|resource|book|paper|content|work)|(?:lecture|course|class)\s+(?:notes|slides|materials?|handouts?))"
     r"\b[^.]{0,60}?\b" + _FORBIDDEN)
-# "... must not be distributed without written permission", "... may not be reproduced in any form"
 NOTICE_WITHOUT_PERMISSION = (
     r"\b(?:(?:do|may|must|should|shall)\s+not|cannot|not\s+to)\s+(?:be\s+)?(?:copy|reproduce|redistribute|distribute|share|"
     + _COPIED + r")\b[^.]{0,60}?\b(?:without\s+(?:[\w-]+\s+){0,2}?(?:written|prior)\s+(?:written\s+)?(?:permission|consent)|"
     r"without\s+(?:the\s+)?permission\s+(?:of|from)\s+the\s+(?:author|publisher|copyright|owner)|"
     r"in\s+any\s+form|in\s+whole\s+or\s+(?:in\s+)?part)")
-# a footer such as "Not to be redistributed." or "Please do not distribute." standing as its own sentence
 NOTICE_ON_ITS_OWN = (
     r"(?:^[\W_]*|[.!?;:|]\s+)(?:please\s+)?(?:(?:not\s+to\s+be|(?:may|must)\s+not\s+be)\s+" + _COPIED +
     r"|do\s+not\s+(?:copy|reproduce|redistribute|distribute)(?:\s+(?:or|and)\s+(?:copy|reproduce|redistribute|distribute|share))?)"
@@ -397,7 +393,6 @@ def nsfw_score(data, budget=None):
         top = max(top, float(p[1]))
         if top >= NSFW_FLAG:
             return top, ""
-        # An animation is only as safe as its worst frame, so keep going while there are more.
         try:
             im.seek(im.tell() + 1)
         except EOFError:

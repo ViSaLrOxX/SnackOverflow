@@ -10,6 +10,13 @@ class CloudError(Exception):
     pass
 
 
+def unit(name, default, low=0.0, high=1.0):
+    try:
+        return min(high, max(low, float(os.environ.get(name, "").strip() or default)))
+    except ValueError:
+        return default
+
+
 def settings():
     return {
         "gemini_key": os.environ.get("GEMINI_API_KEY", ""),
@@ -21,6 +28,10 @@ def settings():
         "el_key": os.environ.get("ELEVENLABS_API_KEY", ""),
         "el_voice": os.environ.get("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM"),
         "el_agent": os.environ.get("ELEVENLABS_AGENT_ID", ""),
+        "el_stability": unit("ELEVENLABS_STABILITY", 0.4),
+        "el_similarity": unit("ELEVENLABS_SIMILARITY", 0.75),
+        "el_style": unit("ELEVENLABS_STYLE", 0.3),
+        "el_speed": unit("ELEVENLABS_SPEED", 1.0, 0.7, 1.2),
         "el_model": os.environ.get("ELEVENLABS_MODEL_ID", "eleven_multilingual_v2"),
         "el_base": os.environ.get("ELEVENLABS_BASE_URL", "https://api.elevenlabs.io"),
         "openrouter_key": os.environ.get("OPENROUTER_API_KEY", ""),
@@ -270,7 +281,9 @@ def eleven_tts(text):
     if not s["el_key"] or s["offline_only"]:
         raise CloudError("elevenlabs not configured")
     url = "%s/v1/text-to-speech/%s" % (s["el_base"].rstrip("/"), urllib.parse.quote(s["el_voice"]))
-    body = json.dumps({"text": text, "model_id": s["el_model"]}).encode()
+    settings_body = {"stability": s["el_stability"], "similarity_boost": s["el_similarity"], "style": s["el_style"],
+                     "use_speaker_boost": True, "speed": s["el_speed"]}
+    body = json.dumps({"text": text, "model_id": s["el_model"], "voice_settings": settings_body}).encode()
     _, _, audio = http(url, body, {"Content-Type": "application/json", "xi-api-key": s["el_key"],
                                     "Accept": "audio/mpeg"}, "POST")
     return audio
