@@ -4,10 +4,18 @@ import { useIdentity } from "../auth";
 import type { ScanResult } from "../types";
 import { ErrorNote, Spinner, useAction } from "./ui";
 
-export function UploadScan({ onText }: { onText: (text: string) => void }) {
+function headline(r: ScanResult): string {
+  if (r.flagged) return `${r.filename} was flagged and not loaded.`;
+  if (r.status === "partial") return `${r.filename}: only partly checked.`;
+  if (r.status === "unchecked") return `${r.filename}: images not checked.`;
+  return r.text ? `${r.filename}: nothing flagged, text loaded.` : `${r.filename}: nothing flagged, but it has no text to load.`;
+}
+
+export function UploadScan({ onText, limit = 30000 }: { onText: (text: string) => void; limit?: number }) {
   const { user } = useIdentity();
   const [web, setWeb] = useState(false);
   const [result, setResult] = useState<ScanResult | null>(null);
+  const [loaded, setLoaded] = useState<ScanResult | null>(null);
   const { busy, error, run } = useAction();
 
   const skipped = (result?.stages ?? []).flatMap((s) => [s.note, s.nsfw_note]).filter(Boolean);
@@ -18,8 +26,13 @@ export function UploadScan({ onText }: { onText: (text: string) => void }) {
     void run(async () => {
       const r = await api.scanUpload(user!.id, file, web);
       setResult(r);
-      if (r.text) onText(r.text);
+      if (r.status === "passed" && r.text) load(r);
     });
+  };
+
+  const load = (r: ScanResult) => {
+    onText(r.text!.slice(0, limit));
+    setLoaded(r);
   };
 
   return (
@@ -38,10 +51,20 @@ export function UploadScan({ onText }: { onText: (text: string) => void }) {
       {busy && <Spinner label="Checking the file" />}
       <ErrorNote error={error} />
       {result && (
-        <div className={`note ${result.flagged ? "note-error" : "note-ok"}`}>
-          <strong>{result.flagged ? `${result.filename} was flagged and not loaded.` : `${result.filename}: no problems found.`}</strong>
-          {result.flags.length > 0 && <ul>{result.flags.map((f, i) => <li key={i}>{f.detail}</li>)}</ul>}
+        <div className={`note ${result.flagged ? "note-error" : result.status === "passed" ? "note-ok" : ""}`}>
+          <strong>{headline(result)}</strong>
+          {[...result.flags, ...result.notices].length > 0 &&
+            <ul>{[...result.flags, ...result.notices].map((f, i) => <li key={i}>{f.detail}</li>)}</ul>}
           <p className="small">{result.message}</p>
+          {result.status !== "passed" && !result.flagged && !!result.text && loaded !== result && (
+            <button type="button" className="btn ghost" onClick={() => load(result)}>
+              Load the text anyway
+            </button>
+          )}
+          {loaded === result && (result.truncated || result.text!.length > limit) &&
+            <p className="small">Only the first {limit.toLocaleString("en-GB")} characters were loaded.</p>}
+          {loaded !== null && loaded !== result &&
+            <p className="small">The text from {loaded.filename} is still in the box.</p>}
           {skipped.length > 0 && <p className="small muted">{skipped.join(" ")}</p>}
         </div>
       )}
