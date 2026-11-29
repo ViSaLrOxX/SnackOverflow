@@ -1,4 +1,5 @@
 import json
+from http.cookiejar import CookieJar
 import socket
 import tempfile
 import threading
@@ -21,11 +22,12 @@ def lan_ip():
     return ip if ip and not ip.startswith("127.") else None
 
 
-def call(base, method, path, body=None):
+def call(base, method, path, body=None, client=None):
     req = urllib.request.Request(base + path, data=json.dumps(body).encode() if body is not None else None, method=method,
                                  headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=20) as r:
+        http = client.open if client else urllib.request.urlopen
+        with http(req, timeout=20) as r:
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read() or b"{}")
@@ -44,14 +46,17 @@ class SeveralClients(unittest.TestCase):
         self.tmp.cleanup()
 
     def run_room(self, base):
-        _, r = call(base, "POST", "/api/rooms", {"host": "Host", "key_points": KP, "students": 4, "visibility": "public"})
-        code = r["code"]
         names = ["Ana", "Ben", "Cy", "Di"]
+        clients = {name: urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+                   for name in ["Host", *names]}
+        _, r = call(base, "POST", "/api/rooms", {"host": "Host", "key_points": KP, "students": 4, "visibility": "public"},
+                    client=clients["Host"])
+        code = r["code"]
         seats = {}
         errors = []
 
         def join(n):
-            c, j = call(base, "POST", "/api/rooms/%s/join" % code, {"name": n})
+            c, j = call(base, "POST", "/api/rooms/%s/join" % code, {"name": n}, client=clients[n])
             if c != 200:
                 errors.append((n, c, j))
             else:
@@ -62,13 +67,13 @@ class SeveralClients(unittest.TestCase):
         [t.join() for t in threads]
         self.assertEqual(errors, [])
         self.assertEqual(sorted(seats.values()), [1, 2, 3, 4])
-        self.assertEqual(call(base, "POST", "/api/rooms/%s/seats/0" % code, {"name": "Host", "transcript": LECT})[0], 200)
+        self.assertEqual(call(base, "POST", "/api/rooms/%s/seats/0" % code, {"name": "Host", "transcript": LECT}, client=clients["Host"])[0], 200)
         prev = LECT
         for n in sorted(names, key=lambda x: seats[x]):
-            _, t = call(base, "GET", "/api/rooms/%s/turn?name=%s" % (code, n))
+            _, t = call(base, "GET", "/api/rooms/%s/turn?name=%s" % (code, n), client=clients[n])
             self.assertEqual(t["previous"], prev)
             prev = "%s heard it and said: a heat pump moves heat using electricity." % n
-            c, v = call(base, "POST", "/api/rooms/%s/seats/%d" % (code, seats[n]), {"name": n, "transcript": prev})
+            c, v = call(base, "POST", "/api/rooms/%s/seats/%d" % (code, seats[n]), {"name": n, "transcript": prev}, client=clients[n])
             self.assertEqual(c, 200)
         self.assertTrue(v["done"])
         _, view = call(base, "GET", "/api/rooms/%s" % code)

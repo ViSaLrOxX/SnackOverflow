@@ -24,7 +24,6 @@ class Review(Base):
     def room(self):
         code, r = self.call("POST", "/api/rooms", {"host": "Dr Rao", "title": "Heat", "key_points": KP, "students": 3, "visibility": "private"})
         self.assertEqual(code, 201)
-        self.host_key = r["host_key"]
         return r["code"]
 
     def test_session_list_hides_room_chains(self):
@@ -47,45 +46,40 @@ class Review(Base):
         self.assertEqual(self.call("PUT", "/api/sessions/%s/steps/1/transcript" % sid, {"text": "slipped in"})[0], 403)
         self.assertEqual(self.srv.app.store.get(sid)["steps"][1]["transcript"], "")
         self.assertEqual(self.call("DELETE", "/api/sessions/%s" % sid)[0], 403)
+        self.assertIsNotNone(self.srv.app.store.get(sid))
 
     def test_a_running_room_chain_stays_closed_past_two_hundred_rooms(self):
         code = self.room()
         sid = self.srv.app.arena.room(code)["session"]
         for _ in range(201):
+            self.srv.app.joins.clear()
             self.room()
         self.assertEqual(self.call("GET", "/api/sessions/%s" % sid)[0], 403)
 
-    def test_the_host_name_cannot_delete_a_running_room_chain(self):
-        code = self.room()
-        sid = self.srv.app.arena.room(code)["session"]
-        self.assertEqual(self.call("DELETE", "/api/sessions/%s?host=Dr%%20Rao" % sid)[0], 403)
-        self.assertEqual(self.srv.app.store.get(sid)["id"], sid)
-
-    def test_a_finished_room_chain_is_closed_to_the_sessions_routes_when_wrong_host(self):
-        code = self.room()
+    def finish(self, code):
         self.call("POST", "/api/rooms/%s/seats/0" % code, {"name": "Dr Rao", "transcript": "Heat moves from cold to warm using electricity."})
         self.call("POST", "/api/rooms/%s/doppelganger" % code, {"name": "Dr Rao", "fill_all": True})
-        sid = self.srv.app.arena.room(code)["session"]
-        self.assertEqual(self.call("DELETE", "/api/sessions/%s?host=Someone" % sid)[0], 403)
-        self.assertEqual(self.call("DELETE", "/api/sessions/%s?host=Dr%%20Rao" % sid)[0], 403)
-        self.assertEqual(self.raw("DELETE", "/api/sessions/%s" % sid,
-                                  headers={"X-Whisper-Token": self.srv.app.live_token, "X-Host-Key": self.host_key}), 200)
-
-    def test_a_finished_room_chain_can_be_read_but_not_rewritten(self):
-        code = self.room()
-        self.call("POST", "/api/rooms/%s/seats/0" % code, {"name": "Dr Rao", "transcript": "Heat moves from cold to warm using electricity."})
-        self.call("POST", "/api/rooms/%s/doppelganger" % code, {"name": "Dr Rao", "fill_all": True})
-        sid = self.srv.app.arena.room(code)["session"]
         self.assertTrue(self.srv.app.arena.room(code)["done"])
+        return self.srv.app.arena.room(code)["session"]
+
+    def test_only_the_hosts_browser_can_delete_a_finished_room_chain(self):
+        sid = self.finish(self.room())
+        st, body = self.call("DELETE", "/api/sessions/%s" % sid, member=False)
+        self.assertEqual(st, 403)
+        self.assertIsNotNone(self.srv.app.store.get(sid))
+        self.assertEqual(self.call("DELETE", "/api/sessions/%s?host=Dr%%20Rao" % sid, member=False)[0], 403)
+        self.assertEqual(self.call("DELETE", "/api/sessions/%s" % sid)[0], 200)
+        self.assertIsNone(self.srv.app.store.get(sid))
+
+    def test_a_finished_room_chain_keeps_its_consent_and_analysis_fixed(self):
+        sid = self.finish(self.room())
         self.assertEqual(self.call("GET", "/api/sessions/%s" % sid)[0], 200)
-        for i in (0, 1):
-            st, _ = self.call("PUT", "/api/sessions/%s/steps/%d/transcript" % (sid, i), {"text": "changed afterwards"})
-            self.assertEqual(st, 403)
+        self.assertEqual(self.call("PUT", "/api/sessions/%s/steps/1/transcript" % sid, {"text": "changed afterwards"}, member=False)[0], 403)
         self.assertNotEqual(self.srv.app.store.get(sid)["steps"][1]["transcript"], "changed afterwards")
-        self.assertEqual(self.call("DELETE", "/api/sessions/%s" % sid)[0], 403)
         self.assertEqual(self.call("POST", "/api/sessions/%s/consent" % sid, {"names": ["x"], "gemini": True})[0], 403)
         self.assertEqual(self.call("POST", "/api/sessions/%s/analyze" % sid, {})[0], 403)
         self.assertFalse(self.srv.app.store.get(sid)["consent"]["given"])
+
 
     def test_cross_site_post_is_refused(self):
         self.assertEqual(self.raw("POST", "/api/sessions", {"title": "x", "key_points": "a b c", "students": 2}, {"Origin": "http://evil.example"}), 403)

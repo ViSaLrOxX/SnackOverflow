@@ -62,6 +62,14 @@ class PgStoreTests(unittest.TestCase):
         self.assertEqual(len(self.store.doc_list("room")) >= 1, True)
         self.assertIsNone(self.store.doc_get("room", "NOPE"))
 
+    def test_lookup_finds_a_room_by_session_id(self):
+        doc = self.store.create({"title": "Old room"})
+        room = {"code": "OLD123", "session": doc["id"]}
+        self.store.doc_put("room", room["code"], room)
+        self.assertEqual(self.store.room_for_session(doc["id"]), room)
+        self.assertIsNone(self.store.room_for_session("missing"))
+        self.store.delete_session(doc["id"])
+
     def test_audio_stays_local(self):
         self.store.save_audio("sid", 0, b"abc")
         self.assertEqual(self.store.load_audio("sid", 0), b"abc")

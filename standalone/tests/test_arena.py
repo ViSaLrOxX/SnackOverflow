@@ -177,14 +177,14 @@ class RoomRepairs(ArenaBase):
         status, ana = self.call("POST", url, {"text": good, "name": "ana"})
         self.assertEqual((status, ana["xp"]), (200, 50))
 
-    def test_a_private_chain_without_a_room_still_scores(self):
+    def test_a_private_chain_without_a_room_is_unavailable(self):
         sid = self.make()
         self.call("POST", "/api/sessions/%s/analyze" % sid, {})
         doc = self.srv.app.store.get(sid)
         doc["private"] = True
         self.srv.app.store.save(doc)
         status, _ = self.call("POST", "/api/sessions/%s/reverse" % sid, {"text": LECT, "name": "Ana"})
-        self.assertEqual(status, 200)
+        self.assertEqual(status, 403)
 
 
 class Multilingual(ArenaBase):

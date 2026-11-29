@@ -225,6 +225,9 @@ async function main() {
   await click("#a-turn-send");
   check("host turn recorded", await waitFor("/Lecturer: Ana \\(recorded\\)/.test(document.getElementById('a-room-out').textContent)"));
   await click("#a-r-ai");
+  const roomCode = await ev("document.getElementById('a-code').value");
+  const outsideTurn = await ev("fetch('/api/rooms/" + roomCode + "/turn?name=Ana', {credentials: 'omit'}).then(r => r.status)");
+  check("knowing the host name and room code does not open its seat", outsideTurn === 403, outsideTurn);
   check("ai participants fill the chain", await waitFor("/The chain is finished/.test(document.getElementById('a-reveal').textContent)"));
   const rv = await ev("document.getElementById('a-reveal').textContent");
   check("ai participants are labelled and revealed", /was an AI participant/.test(rv), rv);
@@ -236,6 +239,8 @@ async function main() {
   check("opted-in player on leaderboard", await waitFor("/#1 Ana, 30 XP/.test(document.getElementById('a-board').textContent)"));
   await click("#a-open");
   check("room result opens in reveal", await waitFor("!document.getElementById('panel-reveal').hidden && !!document.getElementById('first-banner')"));
+  const resultAccess = await ev("(async () => { const path = '/api/sessions/' + window.__wc.doc.id; return [await fetch(path).then(r => r.status), await fetch(path, {credentials: 'omit'}).then(r => r.status)]; })()");
+  check("a private result requires the room browser credential", resultAccess[0] === 200 && resultAccess[1] === 403, resultAccess);
   await click("#tab-arena");
   await click("#a-dna-load");
   check("knowledge dna table renders", await waitFor("document.querySelectorAll('table.dna tr').length >= 2 && document.querySelectorAll('td.first').length >= 1"));
