@@ -12,8 +12,8 @@ for key in ("GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ELEVENLABS
 
 import httpx
 
-from app.db import (CalibrationAnswer, ChainSession, ConceptChange, ConfidenceRecord, GameDoc, KeyPoint, RepairAttempt, SessionLocal,
-                    Turn, new_id)
+from app.db import (CalibrationAnswer, ChainSession, ConceptChange, ConfidenceRecord, Course, GameDoc, KeyPoint,
+                    RepairAttempt, SessionLocal, Turn, new_id)
 from app.main import app
 from app.wc import calibration_bank as bank
 
@@ -53,11 +53,19 @@ async def seed(lecturer_id, students):
                 {"id": "p0", "text": "Entropy never decreases", "status": "distorted"}]},
                 students[1]: {"name": "S1", "score": 1, "rows": [
                     {"id": "p0", "text": "Entropy never decreases", "status": "retained"}]}}}))
-        q = bank.QUESTIONS[0]
+        module = Course(id=new_id(), owner_id=lecturer_id, name="Thermodynamics", join_code=new_id()[:12])
+        db.add(module)
+        q, other = bank.QUESTIONS[0], bank.QUESTIONS[1]
         for uid in students[:3]:
             db.add(CalibrationAnswer(id=new_id(), user_id=uid, topic=q["topic"], question_id=q["id"],
+                                     confidence=90, correct=False, course_id=module.id))
+            db.add(CalibrationAnswer(id=new_id(), user_id=uid, topic="Unshared quiz", question_id=other["id"],
                                      confidence=90, correct=False))
+            db.add(ConfidenceRecord(id=new_id(), user_id=uid, topic="Unshared practice", source="duel", question="q",
+                                    points=[{"text": "Private idea", "wrong": []}], confidence=90, accuracy=0,
+                                    course_id="someone-else", offline=False))
         await db.commit()
+        return module.id
 
 
 async def main():
@@ -110,7 +118,7 @@ async def main():
             empty = (await c.get("/api/lecturer/insights", params={"user_id": lecturer})).json()
             check("no data yet means no live topics", empty["live"]["topics"] == [] and empty["live"]["recommendation"] is None)
             check("example is always present and labelled", empty["example"]["topics"][0]["students"] == 48)
-            await seed(lecturer, students)
+            module = await seed(lecturer, students)
             data = (await c.get("/api/lecturer/insights", params={"user_id": lecturer})).json()["live"]
             raw = str(data)
             check("no student ids or names leak", not any(s in raw for s in students) and "Student 0" not in raw
@@ -129,14 +137,15 @@ async def main():
                   and "conservation of energy" in data["recommendation"]["text"].lower()
                   and data["recommendation"]["source"] == "rules")
             check("sources are counted", data["sources"]["chains"] == 1 and data["sources"]["duels"] == 1)
+            check("nothing unshared is counted", "Unshared" not in str(data) and "Private idea" not in str(data))
 
             async with SessionLocal() as db:
                 for sid in students[:3]:
                     db.add(ConfidenceRecord(id=new_id(), user_id=sid, topic="Mechanics", source="duel", question="q",
                                             points=[{"text": "Force changes motion", "wrong": []}], confidence=90,
-                                            accuracy=0, offline=False))
+                                            accuracy=0, offline=False, course_id=module))
                 db.add(ConfidenceRecord(id=new_id(), user_id=students[3], topic="Mechanics", source="duel", question="q",
-                                        points=[], confidence=90, accuracy=0, offline=True))
+                                        points=[], confidence=90, accuracy=0, offline=True, course_id=module))
                 await db.commit()
             more = (await c.get("/api/lecturer/insights", params={"user_id": lecturer})).json()["live"]
             mech = next((t for t in more["topics"] if t["topic"] == "Mechanics"), None)
