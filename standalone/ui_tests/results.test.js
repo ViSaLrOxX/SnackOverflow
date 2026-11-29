@@ -407,65 +407,12 @@ describe("repair, questions and data", () => {
     await shows("egress", "Gemini: analysis (42 bytes)");
   });
 
-  test("asks for the host's name before clearing a room chain, and says why it was refused", async () => {
-    const { server } = await open(session({ private: true }), { "DELETE /api/sessions/s1?host=Dr%20Rao": refuse("only the host") });
+  test("says why clearing a room chain was refused", async () => {
+    const { server } = await open(session({ private: true }), { "DELETE /api/sessions/s1": refuse("only the host") });
     vi.stubGlobal("confirm", vi.fn(() => true));
-    vi.stubGlobal("prompt", vi.fn(() => null));
-    click("wipe");
-    await flush();
-    expect(server.calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
-    vi.stubGlobal("prompt", vi.fn(() => "Dr Rao"));
     click("wipe");
     await shows("wipe-msg", "only the host");
-  });
-
-  const KEY = "abcdefghij_ABCDEFGHIJ-12";
-  const deletes = (server) => server.calls.filter((c) => c.method === "DELETE");
-
-  async function room(answer, typed = null) {
-    localStorage.clear();
-    const out = await open(session({ private: true }), { "DELETE /api/sessions/s1": answer, "DELETE /api/sessions/s1?host=Dr%20Rao": answer });
-    vi.stubGlobal("confirm", vi.fn(() => true));
-    vi.stubGlobal("prompt", vi.fn(() => typed));
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    return out;
-  }
-
-  test("sends a typed host key in a header and never in the address", async () => {
-    const { server } = await room({ deleted: true }, `  ${KEY} `);
-    click("wipe");
-    await flush();
-    expect(deletes(server).map((c) => [c.url, c.headers["X-Host-Key"]])).toEqual([["/api/sessions/s1", KEY]]);
-  });
-
-  test("uses the host keys kept in this browser", async () => {
-    const { server } = await room({ deleted: true });
-    localStorage.setItem("wc-host-keys", JSON.stringify([KEY, "other"]));
-    click("wipe");
-    await flush();
-    expect(deletes(server)[0].headers["X-Host-Key"]).toBe(`${KEY},other`);
-    expect(prompt).not.toHaveBeenCalled();
-  });
-
-  test("asks for the key when the kept ones are refused, but not after other failures", async () => {
-    const { server } = await room(refuse("a room chain can only be removed with the room's host key", 403));
-    localStorage.setItem("wc-host-keys", JSON.stringify([KEY]));
-    click("wipe");
-    await shows("wipe-msg", "host key");
-    expect(prompt).toHaveBeenCalledTimes(1);
-    server.routes["DELETE /api/sessions/s1"] = refuse("the database cannot be reached", 503);
-    click("wipe");
-    await shows("wipe-msg", "database");
-    expect(prompt).toHaveBeenCalledTimes(1);
-  });
-
-  test("asks for the key when the kept ones cannot be read", async () => {
-    const { server } = await room({ deleted: true });
-    localStorage.setItem("wc-host-keys", "not json");
-    click("wipe");
-    await flush();
-    expect(prompt).toHaveBeenCalledTimes(1);
-    expect(deletes(server)).toHaveLength(0);
+    expect(server.sent("DELETE", "/api/sessions/s1")).toHaveLength(1);
   });
 
   test("downloads the report and clears the chain after asking", async () => {

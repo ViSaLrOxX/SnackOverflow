@@ -596,6 +596,21 @@ describe("screen-free mode", () => {
   });
 });
 
+test("plays a room result but only offers editing for the browser's seats", async () => {
+  const doc = session({ editable_steps: [1], consent: consent({ given: true, names: ["Ana"], gemini: true }) });
+  backend(base(doc, { "GET /api/config": caps({ gemini: true }) }));
+  const state = await load();
+  state.enter(doc);
+  expect($("audio-0")).toBeTruthy();
+  expect($("rec-0")).toBeNull();
+  expect($("save-0")).toBeNull();
+  expect($("tx-0")).toBeNull();
+  expect($("tr-0").readOnly).toBe(true);
+  expect($("rec-1")).toBeTruthy();
+  expect($("save-1")).toBeTruthy();
+  expect($("tr-1").readOnly).toBe(false);
+});
+
 describe("unsaved typing", () => {
   const draft = () => session({ analysis: null, steps: [step(), step(), step({ has_audio: false }), step()] });
 
