@@ -153,7 +153,7 @@ const BAD_JSON = { error: "the request body must be a JSON object" };
 export function makeServer(api: string, runner: Runner, arenaRunner: ArenaRunner = defaultArenaRunner, auth: AuthConfig | null = null) {
   return http.createServer(async (req, res) => {
     const send = (status: number, body: unknown, type = "application/json") => {
-      res.writeHead(status, { "Content-Type": type });
+      res.writeHead(status, { "Content-Type": type, "X-Content-Type-Options": "nosniff" });
       res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body));
     };
     try {
