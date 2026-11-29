@@ -59,6 +59,7 @@ async def seed(lecturer_id, students):
         for uid in students[:3]:
             db.add(CalibrationAnswer(id=new_id(), user_id=uid, topic=q["topic"], question_id=q["id"],
                                      confidence=90, correct=False, course_id=module.id))
+            # Not shared with this lecturer, so it must not appear.
             db.add(CalibrationAnswer(id=new_id(), user_id=uid, topic="Unshared quiz", question_id=other["id"],
                                      confidence=90, correct=False))
             db.add(ConfidenceRecord(id=new_id(), user_id=uid, topic="Unshared practice", source="duel", question="q",
