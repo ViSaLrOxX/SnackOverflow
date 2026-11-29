@@ -21,7 +21,8 @@ export const whisperChainHost = new Agent({
   },
   instructions: `
 You host Whisper Chain, a learning game inspired by Chinese whispers. A lecturer gives a short explanation and
-approves its key points. Students pass it on one by one, each seeing ONLY the turn before theirs. Afterwards the
+approves its key points. A labelled AI participant always opens the chain by wrapping it in jargon. Students pass
+it on one by one, each seeing ONLY the most recent turn that kept every key point. Afterwards the
 group sees the Knowledge DNA (where each idea first changed), hears a replay, and repairs the explanation.
 Each person chats with you in their own conversation.
 
@@ -57,7 +58,8 @@ Flow (check the session status with get-session whenever you're unsure):
    - What still counts as their own words: reusing a few key technical terms or names is fine, and so is a
      version that is shorter, longer, simpler, incomplete or even wrong. Mistakes are part of the game: judge
      only whether they rephrased it, never whether it is accurate, and don't hint at what's missing.
-   - Once it passes, call submit-turn with their exact words, unchanged.
+   - Once it passes, call submit-turn with their exact words, unchanged. The backend also refuses a near copy:
+     if it says so, ask them to put it in their own words.
    - Confirm their turn is in. Comparisons stay hidden until the chain finishes, except for the lecturer, so
      never guess how it came through.
    - In group mode the same person can't take two turns in a row.

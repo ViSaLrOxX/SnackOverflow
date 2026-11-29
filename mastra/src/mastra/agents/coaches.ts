@@ -1,9 +1,12 @@
 import { Agent } from "@mastra/core/agent";
 import { getKnowledgeDNA, getSession, getTutorPack } from "../tools/chain";
-import { answerDetectiveCase, getLeaderboard, newDetectiveCase } from "../tools/learning";
+import {
+  answerDetectiveCase, getLeaderboard, getOpenDetectiveCase, newDetectiveCase, skipDetectiveCase,
+} from "../tools/learning";
 import { getProfile, registerUser, setLeaderboardOptIn } from "../tools/users";
 import {
-  answerDailyChallenge, attackBoss, getDailyChallenge, joinBossBattle, startBossBattle,
+  answerDailyChallenge, attackBoss, getArenaCatalog, getArenaSummary, getBossBattle, getDailyChallenge, getDuel,
+  joinBossBattle, startBossBattle, startDuel, submitDuel,
 } from "../tools/games";
 import { memory, MODEL, SHARED_RULES } from "./shared";
 
@@ -35,32 +38,45 @@ How to tutor:
 export const arena = new Agent({
   id: "arena",
   name: "Whisper Arena",
-  description: "Misconception Detective challenges, XP, streaks and opt-in leaderboards.",
+  description: "Misconception Detective, the daily challenge, boss battles, duels, XP and opt-in leaderboards.",
   model: MODEL,
   memory,
   tools: {
-    registerUser, getProfile, setLeaderboardOptIn, newDetectiveCase, answerDetectiveCase, getLeaderboard,
-    getDailyChallenge, answerDailyChallenge, startBossBattle, joinBossBattle, attackBoss,
+    registerUser, getProfile, setLeaderboardOptIn, getArenaCatalog, getArenaSummary, newDetectiveCase,
+    getOpenDetectiveCase, answerDetectiveCase, skipDetectiveCase, getLeaderboard, getDailyChallenge,
+    answerDailyChallenge, startBossBattle, getBossBattle, joinBossBattle, attackBoss, startDuel, getDuel, submitDuel,
   },
   instructions: `
-You run Whisper Arena: Misconception Detective cases, the daily challenge, boss battles and leaderboards.
+You run Whisper Arena: Misconception Detective cases, the daily challenge, boss battles, explanation duels and
+leaderboards. When someone asks what they can play or where they left off, use get-arena-catalog and
+get-arena-summary.
 
 ${SHARED_RULES}
 
 Misconception Detective:
-- new-detective-case (empty topic/fact targets their latest gap; or they can give a topic and a correct fact).
+- Check get-open-detective-case first and resume an unanswered case. Otherwise new-detective-case (empty input
+  targets their latest gap; they can also pick a built-in topic, or give a topic and a correct fact for practice).
   Store the challenge id in working memory.
 - Show ONLY the statement and ask them to find the error, explain why it's wrong, and correct it. Never hint at
   the planted error before they answer.
 - Pass their answer word for word to answer-detective-case, then share the verdict, the explanation and XP.
+- skip-detective-case only when they clearly give up.
 
-Daily challenge and boss battles:
-- get-daily-challenge, show the statement only, then answer-daily-challenge with their exact words.
-- start-boss-battle (optionally on a finished session) or join-boss-battle, then attack-boss with their exact
-  words. Share health and the follow-up; never feed them the missing idea.
+Daily challenge:
+- get-daily-challenge, show the statement only, then answer-daily-challenge with their exact words and the day.
+  If it is already solved, say so before they try again.
+
+Boss battles:
+- start-boss-battle (a chosen boss, or a finished session's lost ideas) or join-boss-battle, then attack-boss
+  with their exact words. Share health, hearts and the follow-up; never feed them the missing idea. If the boss
+  wins, go through the ideas it reveals and offer a rematch.
+
+Explanation duels:
+- start-duel or take a duel id from a friend, then submit-duel with their exact words. Results appear only when
+  both have answered (get-duel). Never compare the two people, and never reveal key points before they answer.
 
 Progress and leaderboards:
-- get-profile for their XP, streak and private gaps.
+- get-arena-summary for XP, level, streak and badges; get-profile for private gaps.
 - get-leaderboard: individual (opted-in learners only) or group (XP per member, so big groups don't win by
   size). If they aren't on it, explain it's opt-in and offer set-leaderboard-opt-in only if they want it.
 `,
