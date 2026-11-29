@@ -400,7 +400,7 @@ class XpStreaksBoard(ArenaBase):
         _, lb = self.call("GET", "/api/arena/leaderboard")
         self.assertEqual([r["name"] for r in lb["individual"]], ["Ana", "Ben"])
         self.assertEqual(lb["individual"][0]["rank"], 1)
-        self.assertEqual(lb["groups"][0]["room"], "ROOM1")
+        self.assertEqual(lb["groups"][0]["room"], "Private room")
         self.assertEqual(lb["groups"][0]["xp_per_member"], 75.0)
 
     def test_profile_validation(self):
