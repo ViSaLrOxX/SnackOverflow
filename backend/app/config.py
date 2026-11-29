@@ -105,6 +105,7 @@ class Settings:
     auth0_client_id: str = _env("AUTH0_CLIENT_ID")
     auth0_client_secret: str = _env("AUTH0_CLIENT_SECRET")
     auth0_allowed_emails: frozenset[str] = frozenset(v.lower() for v in _csv(_env("AUTH0_ALLOWED_EMAILS")))
+    auth0_lecturer_emails: frozenset[str] = frozenset(v.lower() for v in _csv(_env("AUTH0_LECTURER_EMAILS")))
     session_secret: str = _env("WHISPER_SESSION_SECRET") or secrets.token_hex(32)
     base_url: str = _env("WHISPER_BASE_URL", "http://localhost:5173").rstrip("/")
     require_cloud_consent: bool = _env("REQUIRE_CLOUD_CONSENT", "").lower() in ("1", "true", "yes")

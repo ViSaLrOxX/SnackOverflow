@@ -47,6 +47,11 @@ def current_claims() -> dict | None:
     return _claims.get()
 
 
+def bearer_token(request: Request) -> str | None:
+    header = request.headers.get("authorization", "")
+    return header[7:].strip() if header.lower().startswith("bearer ") else None
+
+
 class AuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         from . import websession
@@ -55,10 +60,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 or not request.url.path.startswith("/api/") or request.url.path in PUBLIC_PATHS):
             return await call_next(request)
 
-        header = request.headers.get("authorization", "")
-        bearer = None
-        if header.lower().startswith("bearer "):
-            bearer = header[7:].strip()
+        bearer = bearer_token(request)
+        if bearer is not None:
             try:
                 claims = await run_in_threadpool(verify_token, bearer)
             except AuthError as e:

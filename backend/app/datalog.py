@@ -73,6 +73,10 @@ def cloud_allowed(service: str | None = None) -> bool:
     return True
 
 
+class DataLogUnavailable(RuntimeError):
+    pass
+
+
 async def record(service: str, purpose: str, size: int) -> None:
     try:
         async with SessionLocal() as db:
@@ -80,6 +84,8 @@ async def record(service: str, purpose: str, size: int) -> None:
             await db.commit()
     except Exception as e:
         log.warning("Could not write the data log: %s", e)
+        if settings.require_cloud_consent:
+            raise DataLogUnavailable("The data log can't be written, so nothing was sent to a cloud service") from e
 
 
 async def entries(db, *names: str) -> list[dict]:

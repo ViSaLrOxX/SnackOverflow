@@ -26,8 +26,14 @@ async def _userinfo(token: str) -> dict:
 
 
 async def permitted(claims: dict, token: str | None) -> bool:
-    if not settings.auth0_allowed_emails:
-        return True
+    return not settings.auth0_allowed_emails or await _verified_in(claims, token, settings.auth0_allowed_emails)
+
+
+async def may_lecture(claims: dict, token: str | None) -> bool:
+    return not settings.auth0_lecturer_emails or await _verified_in(claims, token, settings.auth0_lecturer_emails)
+
+
+async def _verified_in(claims: dict, token: str | None, emails: frozenset[str]) -> bool:
     info = claims
     if token and not (claims.get("email") and "email_verified" in claims):
         try:
@@ -37,4 +43,4 @@ async def permitted(claims: dict, token: str | None) -> bool:
         if info.get("sub") != claims.get("sub"):
             return False
     email = str(info.get("email") or "").strip().lower()
-    return info.get("email_verified") is True and email in settings.auth0_allowed_emails
+    return info.get("email_verified") is True and email in emails

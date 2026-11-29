@@ -6,13 +6,13 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from . import datalog, facilitator, socratic_agent, websession
 from .ai.llm import available_providers
-from .auth import AuthMiddleware
+from .auth import AuthMiddleware, current_claims
 from .config import settings
-from .db import SessionLocal, backend_name, init_db
+from .db import ChainSession, SessionLocal, backend_name, init_db
 from .routers import (arena, calibration, consent, extras, games, insight, insights, interviews, learning, modules,
                       orgs, sessions, socratic, users)
 from .routers.common import actor
@@ -31,6 +31,12 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Whisper Chain API", lifespan=lifespan)
+
+
+@app.exception_handler(datalog.DataLogUnavailable)
+async def data_log_unavailable(_, error: datalog.DataLogUnavailable) -> JSONResponse:
+    return JSONResponse({"detail": str(error)}, status_code=503)
+
 
 app.add_middleware(datalog.MarkAgentRequests)
 app.add_middleware(AuthMiddleware)
@@ -83,6 +89,13 @@ async def media(rel_path: str) -> FileResponse:
     path = storage.resolve(rel_path)
     if path is None:
         raise HTTPException(404, "Not found")
+    stored = path.relative_to(settings.storage_dir.resolve()).as_posix()
+    async with SessionLocal() as db:
+        room = await db.get(ChainSession, stored.split("/")[0])
+        if room is not None and room.offline and datalog.from_agent():
+            raise HTTPException(403, "This room is offline-only, so its content isn't shared with the cloud agents")
+        if current_claims() is not None and not await sessions.may_hear(db, stored, await actor(db, None)):
+            raise HTTPException(403, "This recording belongs to a room you can't listen to")
     return FileResponse(path)
 
 
