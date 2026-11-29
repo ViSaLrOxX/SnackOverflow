@@ -6,8 +6,8 @@ export async function permitted(_user: unknown, request?: unknown): Promise<bool
   const header = readAuthorization(request);
   if (!header) return false;
   try {
-    const res = await fetch(`${BACKEND_URL}/api/me`, { headers: { Authorization: header } });
-    return res.ok || res.status === 404;
+    const res = await fetch(`${BACKEND_URL}/api/me/access`, { headers: { Authorization: header } });
+    return res.ok && ((await res.json()) as { restricted?: unknown }).restricted === true;
   } catch {
     return false;
   }
