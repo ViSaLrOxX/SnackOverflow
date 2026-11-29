@@ -43,9 +43,6 @@ class Limiter:
             if not queue:
                 del self.hits[key]
 
-    def clear(self, key: str) -> None:
-        self.hits.pop(key, None)
-
     def reset(self) -> None:
         self.hits.clear()
 

@@ -243,7 +243,6 @@ def _ruled_out(key_point: str, text: str, kept: set[str]) -> str | None:
     for clause in _CLAUSE_BREAK.split(key_point):
         words = _words(clause)
         content_words = [x for x in words if _canon_of(x) is not None]
-        concepts = {_canon_of(x) for x in content_words}
         flagged = {stem(w) for w, _ in judge.negated_keywords(text, {stem(x) for x in content_words})}
         for i, w in enumerate(words):
             if w not in NEG:
