@@ -26,8 +26,7 @@ class RoomEdges(ArenaBase):
 
     def test_ai_fills_one_seat_then_refuses_when_full(self):
         code = self.room()
-        def ai():
-            return self.post("/api/rooms/%s/doppelganger" % code, {"name": "Dr Rao"})
+        ai = lambda: self.post("/api/rooms/%s/doppelganger" % code, {"name": "Dr Rao"})
         self.assertEqual(ai()[0], 400)
         self.say(code, "Dr Rao", 0, LECT)
         self.assertEqual(ai()[1]["filled"], [1])

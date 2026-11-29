@@ -4,43 +4,6 @@ import { asUser, backend, enc } from "../lib/backend";
 import { userIdField as userId } from "./users";
 
 
-export const startInterview = createTool({
-  id: "start-interview",
-  description:
-    "Start a mock interview. Leave topic and targetGap empty to target the learner's most recent knowledge gap. " +
-    "Returns the first question.",
-  inputSchema: z.object({
-    userId,
-    mode: z.enum(["technical", "behavioural", "graduate", "viva"]).default("technical"),
-    topic: z.string().optional(),
-    targetGap: z.string().optional(),
-    pressure: z.boolean().default(false).describe("Pressure mode: tougher follow-ups. The learner can leave it anytime."),
-  }),
-  execute: async ({ userId, mode, topic, targetGap, pressure }, ctx) =>
-    asUser(ctx, userId, (api, uid) =>
-      api.send("POST", "/api/interviews", { user_id: uid, mode, topic, target_gap: targetGap, pressure })),
-});
-
-export const answerInterview = createTool({
-  id: "answer-interview",
-  description:
-    "Submit the learner's answer to the current question, word for word. Returns scores (1-5) for clarity, " +
-    "relevance, reasoning and technical accuracy, feedback, an exercise, and the next question.",
-  inputSchema: z.object({ userId, interviewId: z.string(), answer: z.string().min(1) }),
-  execute: async ({ userId, interviewId, answer }, ctx) =>
-    asUser(ctx, userId, (api, uid) =>
-      api.sendForm(`/api/interviews/${enc(interviewId)}/answer`, { user_id: uid, text: answer })),
-});
-
-export const endInterview = createTool({
-  id: "end-interview",
-  description: "Finish the interview: returns the summary and any XP earned.",
-  inputSchema: z.object({ userId, interviewId: z.string() }),
-  execute: async ({ userId, interviewId }, ctx) =>
-    asUser(ctx, userId, (api, uid) => api.send("POST", `/api/interviews/${enc(interviewId)}/end`, { user_id: uid })),
-});
-
-
 export const newDetectiveCase = createTool({
   id: "new-detective-case",
   description:

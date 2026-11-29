@@ -10,10 +10,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import datalog, socratic_agent
-from ..ai.llm import available_providers
 from ..config import settings
-from ..db import ConfidenceRecord, Practice, User, get_db, new_id
-from ..services import confidence as calibration, voice, xp
+from ..db import Practice, User, get_db, new_id
+from ..services import confidence as calibration, voice
 from ..services import guided as socratic
 from ..wc.judge import parse_key_point
 from ..wc.socratic_bank import BY_ID, QUESTIONS
@@ -23,16 +22,14 @@ from .sessions import load as load_session
 from .sessions import revealed
 
 router = APIRouter(prefix="/api", tags=["learning"])
-HIDDEN = {"partial": "only partly covered", "distorted": "changed in a way that alters the meaning"}
 
 
 class NewPractice(BaseModel):
     user_id: str
-    mode: Literal["check", "tutor"]
+    mode: Literal["tutor"]
     bank_id: str | None = None
     topic: str | None = Field(None, max_length=200)
     fact: str | None = Field(None, max_length=1000)
-    record_id: str | None = None
     session_code: str | None = None
     turn_id: str | None = None
     offline: bool = False
@@ -89,7 +86,7 @@ async def _load(db: AsyncSession, practice_id: str, user_id: str, mode: str | No
     if item.offline and datalog.from_agent():
         raise HTTPException(403, "This question comes from an offline-only room, so it isn't shared with the agents")
     if mode and item.mode != mode:
-        raise HTTPException(409, f"This is not a {'tutor conversation' if mode == 'tutor' else 'confidence check'}")
+        raise HTTPException(409, "This is not a tutor conversation")
     return item
 
 
@@ -107,21 +104,6 @@ def _banked(entry: dict) -> dict:
 
 
 async def _source(db: AsyncSession, user: User, body: NewPractice) -> dict:
-    if body.record_id:
-        record = await db.get(ConfidenceRecord, body.record_id)
-        if record is None or record.user_id != user.id:
-            raise HTTPException(404, "Result not found")
-        if record.offline and datalog.from_agent():
-            raise HTTPException(403, "This result comes from an offline-only room, so it isn't shared with the agents")
-        points: list[dict]
-        question, points = record.question, record.points
-        if not points:
-            _, points = await _planned(f"{record.topic}. Question: {record.question}", user, record.offline,
-                                       record.session_id)
-        return {"topic": record.topic, "question": question, "points": points, "bank_id": record.bank_id,
-                "offline": record.offline or body.offline, "session_id": record.session_id,
-                "source_session": record.source_session}
-
     if body.session_code:
         session = await load_session(db, body.session_code)
         turn = next((t for t in session.turns if t.id == body.turn_id), None)
@@ -155,21 +137,14 @@ async def _source(db: AsyncSession, user: User, body: NewPractice) -> dict:
         points = [{"text": text, "wrong": wrong} for text, wrong in parsed if text][:5]
         if not points:
             raise HTTPException(400, "Write the correct idea as a sentence")
-        rooms = [await xp.gap_room(db, user.id, str(p["text"])) for p in points]
         return {"topic": topic, "question": f"How does this work, and why? Topic: {topic}", "points": points,
-                "offline": body.offline, "source_session": next((r for r in rooms if r), None)}
+                "offline": body.offline}
     matches = [q for q in QUESTIONS if q["topic"].casefold() == topic.casefold()]
     if matches:
         used = list(await db.scalars(select(Practice.bank_id).where(Practice.user_id == user.id)))
         return {**_banked(min(matches, key=lambda q: used.count(q["id"]))), "offline": body.offline}
     question, points = await _planned(topic, user, body.offline)
     return {"topic": topic, "question": question, "points": points, "offline": body.offline}
-
-
-@router.get("/confidence")
-async def confidence_summary(user_id: str, db: AsyncSession = Depends(get_db)) -> dict:
-    user = await get_user(db, user_id)
-    return await calibration.summary(db, user.id, can_plan=bool(available_providers()))
 
 
 @router.get("/practice/questions")
@@ -181,7 +156,7 @@ async def questions() -> list[dict]:
 async def new_practice(body: NewPractice, db: AsyncSession = Depends(get_db)) -> dict:
     user = await get_user(db, body.user_id)
     source = await _source(db, user, body)
-    history = [{"role": "tutor", "text": source["question"]}] if body.mode == "tutor" else []
+    history = [{"role": "tutor", "text": source["question"]}]
     item = Practice(id=new_id(), user_id=user.id, mode=body.mode, status="active", history=history, state={},
                     **source)
     db.add(item)
@@ -205,32 +180,6 @@ async def rate(practice_id: str, body: Rating, db: AsyncSession = Depends(get_db
     return view(item)
 
 
-@router.post("/practice/{practice_id}/answer")
-async def answer_check(practice_id: str, body: Said, db: AsyncSession = Depends(get_db)) -> dict:
-    async with _lock(practice_id):
-        item = await _load(db, practice_id, body.user_id, mode="check")
-        if item.status != "active":
-            raise HTTPException(409, "Already answered")
-        if item.confidence is None:
-            raise HTTPException(409, "Say how confident you are before answering")
-        with datalog.scope(_scope(item), offline=item.offline):
-            statuses, marked_by = await socratic.mark(item.topic, item.question, item.points, body.text)
-        outcome = await calibration.record(
-            db, item.user_id, topic=item.topic, source="check", confidence=item.confidence,
-            accuracy=calibration.score(statuses), question=item.question, points=item.points, bank_id=item.bank_id,
-            marked_by=marked_by, ref_id=item.id, session_id=item.session_id, offline=item.offline,
-            statuses=statuses, answer=body.text, source_session=item.source_session)
-        item.history = [{"role": "student", "text": body.text, "via": body.via}]
-        item.state = {"covered": [i for i, s in enumerate(statuses) if s == "retained"]}
-        item.status = "answered"
-        item.result = {**(outcome or {}), "marked_by": marked_by, "rows": [
-            {"status": s, "point": p["text"] if s == "retained"
-             else f"Idea {i}: {HIDDEN.get(s, 'not covered yet')}"}
-            for i, (p, s) in enumerate(zip(item.points, statuses), 1)]}
-        await db.commit()
-    return view(item)
-
-
 @router.post("/practice/{practice_id}/reply")
 async def reply(practice_id: str, body: Said, db: AsyncSession = Depends(get_db)) -> dict:
     async with _lock(practice_id):
@@ -246,8 +195,7 @@ async def reply(practice_id: str, body: Said, db: AsyncSession = Depends(get_db)
                     db, item.user_id, topic=item.topic, source="socratic", confidence=item.confidence,
                     accuracy=calibration.score(statuses), question=item.question, points=item.points,
                     bank_id=item.bank_id, marked_by=marked_by, ref_id=item.id, session_id=item.session_id,
-                    offline=item.offline, once=True, statuses=statuses, answer=body.text,
-                    source_session=item.source_session)
+                    offline=item.offline, once=True, statuses=statuses, answer=body.text)
                 if outcome:
                     item.result = {**outcome, "marked_by": marked_by}
             text, state, tutor = await socratic.next_turn(
@@ -294,7 +242,7 @@ async def start_voice(practice_id: str, body: UserRef, db: AsyncSession = Depend
         if not datalog.cloud_allowed("elevenlabs"):
             raise HTTPException(403, "Cloud consent for ElevenLabs is required before the voice tutor can connect")
         try:
-            url = await voice.signed_url(socratic_agent.agent_id() or "", "Socratic voice tutor",
+            url = await voice.signed_url(socratic_agent.agent_id(), "Socratic voice tutor",
                                          len(json.dumps(variables).encode()))
         except voice.VoiceUnavailable as e:
             raise HTTPException(503, str(e)) from e

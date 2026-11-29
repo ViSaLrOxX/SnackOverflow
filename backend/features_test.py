@@ -80,16 +80,16 @@ with TestClient(app) as c:
     expect(c.put(f"{base}/key-points", json={"user_id": guide, "key_points": POINTS}))
     assert expect(c.post(f"{base}/seats", json={"user_id": ben, "name": "ben"}))["seat"] == 0
     expect(c.post(f"{base}/seats", json={"user_id": cal, "name": "BEN"}), 409)
-    expect(c.post(f"{base}/turns", data={"turn_index": 0, "user_id": cal, "text": "I am not Ben."}), 403)
+    expect(c.post(f"{base}/turns", data={"user_id": cal, "text": "I am not Ben."}), 403)
     expect(c.post(f"{base}/ai-turns", json={"user_id": guide, "style": "omit"}), 409)
     expect(c.post(f"{base}/fill-ai", json={"user_id": ben}), 403)
     expect(c.post(f"{base}/fill-ai", json={"user_id": guide}), 409)
-    turn = expect(c.post(f"{base}/turns", data={"turn_index": 0, "user_id": ben, "text": "It moves heat from cold to warm with work."}))
+    turn = expect(c.post(f"{base}/turns", data={"user_id": ben, "text": "It moves heat from cold to warm with work."}))
     assert turn["speaker"] == "Ben" and turn["user_id"] == ben
-    expect(c.post(f"{base}/turns", data={"turn_index": 1, "user_id": guide, "text": "Nobody sits here."}), 409)
+    expect(c.post(f"{base}/turns", data={"user_id": guide, "text": "Nobody sits here."}), 409)
     expect(c.delete(f"{base}/seats/0", params={"user_id": ben}), 404)
     assert expect(c.post(f"{base}/seats", json={"user_id": guide, "name": "Dana"}))["seat"] == 1
-    turn = expect(c.post(f"{base}/turns", data={"turn_index": 1, "user_id": guide, "text": "It moves heat using work."}))
+    turn = expect(c.post(f"{base}/turns", data={"user_id": guide, "text": "It moves heat using work."}))
     assert turn["speaker"] == "Dana" and turn["user_id"] is None, turn
     assert expect(c.post(f"{base}/seats", json={"user_id": cal, "name": "Cal"}))["seat"] == 2
     expect(c.delete(f"{base}/seats/2", params={"user_id": ben}), 403)
@@ -108,7 +108,7 @@ with TestClient(app) as c:
     expect(c.post(f"{base_mid}/reference", data={"user_id": guide, "text": REFERENCE}))
     expect(c.put(f"{base_mid}/key-points", json={"user_id": guide, "key_points": POINTS}))
     expect(c.post(f"{base_mid}/seats", json={"user_id": ben, "name": "Ben"}))
-    expect(c.post(f"{base_mid}/turns", data={"turn_index": 0, "user_id": ben, "text": "It moves heat."}))
+    expect(c.post(f"{base_mid}/turns", data={"user_id": ben, "text": "It moves heat."}))
     expect(c.get(f"{base_mid}/brief", params={"user_id": ben}), 403)
     expect(c.post(f"{base_mid}/facilitator", json={"user_id": ben}), 403)
 
@@ -129,11 +129,5 @@ with TestClient(app) as c:
     off = expect(c.post("/api/sessions", json={"owner_id": guide, "topic": "t", "offline": True}))["code"]
     expect(c.post(f"/api/sessions/{off}/facilitator", json={"user_id": guide}), 409)
     print("facilitator: set up once, gated by membership, consent and offline rooms")
-
-    iv = expect(c.post("/api/interviews", json={"user_id": cal, "mode": "viva", "topic": "t", "pressure": True}))
-    assert iv["pressure"]
-    assert not expect(c.patch(f"/api/interviews/{iv['id']}", json={"user_id": cal, "pressure": False}))["pressure"]
-    expect(c.patch(f"/api/interviews/{iv['id']}", json={"user_id": ben, "pressure": True}), 404)
-    print("interview: pressure mode can be switched off, only by its owner")
 
 print("OK")

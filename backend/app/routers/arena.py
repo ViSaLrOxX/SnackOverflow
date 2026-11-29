@@ -51,8 +51,7 @@ async def new_detective_case(body: NewDetective, db: AsyncSession = Depends(get_
     with datalog.scope(f"user:{user.id}", offline=offline):
         planted, explanation = await detective.new_case(topic or "General", fact)
     case = Challenge(user_id=user.id, kind="detective", topic=topic or "General", source_fact=fact,
-                     planted_statement=planted, error_explanation=explanation, offline=offline,
-                     source_session=await xp.gap_room(db, user.id, fact))
+                     planted_statement=planted, error_explanation=explanation, offline=offline)
     db.add(case)
     await db.commit()
     return {"id": case.id, "topic": case.topic, "statement": planted,
@@ -81,7 +80,7 @@ async def answer_detective_case(challenge_id: str, body: DetectiveAnswer, db: As
             db, body.user_id, topic=case.topic, source="detective", confidence=body.confidence, accuracy=accuracy,
             question=f"Someone claims \u201c{case.planted_statement}\u201d What is wrong with that, and what really happens?",
             points=[{"text": case.source_fact}], marked_by=marked_by, ref_id=case.id, offline=case.offline,
-            source_session=case.source_session, statuses=["retained" if accuracy == 100 else "partial" if accuracy else "omitted"], answer=body.answer)
+            statuses=["retained" if accuracy == 100 else "partial" if accuracy else "omitted"], answer=body.answer)
         awarded = []
         if verdict["found_error"] and verdict["explained_correctly"]:
             awarded = await xp.award(db, body.user_id, "daily_challenge", ref_id=case.id)

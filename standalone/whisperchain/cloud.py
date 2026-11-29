@@ -4,7 +4,6 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
 
 
 class CloudError(Exception):
@@ -96,7 +95,7 @@ def gemini_generate(parts, json_mode=True):
     s = settings()
     if not s["gemini_key"] or s["offline_only"]:
         raise CloudError("gemini not configured")
-    body: dict[str, Any] = {"contents": [{"parts": parts}]}
+    body = {"contents": [{"parts": parts}]}
     if json_mode:
         body["generationConfig"] = {"responseMimeType": "application/json"}
     models = [s["gemini_model"]] + ([s["gemini_fallback"]] if s["gemini_fallback"] else [])

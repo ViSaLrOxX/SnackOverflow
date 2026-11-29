@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Literal, TypeVar
+from typing import Literal, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -15,7 +15,7 @@ T = TypeVar("T", bound=BaseModel)
 Task = Literal["analysis", "interview"]
 ORDER = ["gemini", "openai", "anthropic", "groq", "mistral", "openrouter", "cloudflare"]
 
-_clients: dict[str, Any] = {}
+_clients: dict[str, object] = {}
 
 
 def available_providers() -> list[str]:

@@ -3,7 +3,7 @@ import { useRecorder } from "../hooks/useRecorder";
 import type { SpokenInput } from "../types";
 
 export function SpokenInputForm({
-  submitLabel, placeholder, busy, maxSeconds = 45, minChars = 3, onSubmit, voiceAvailable = true, keepAudio = true, fill,
+  submitLabel, placeholder, busy, maxSeconds = 45, minChars = 3, onSubmit, voiceAvailable = true, fill,
 }: {
   submitLabel: string;
   placeholder: string;
@@ -11,9 +11,7 @@ export function SpokenInputForm({
   maxSeconds?: number;
   minChars?: number;
   voiceAvailable?: boolean;
-  keepAudio?: boolean;
   fill?: { text: string } | null;
-  consentNote?: string;
   onSubmit: (input: SpokenInput) => Promise<unknown> | void;
 }) {
   const rec = useRecorder(maxSeconds);
@@ -23,23 +21,17 @@ export function SpokenInputForm({
 
   useEffect(() => {
     if (!fill) return;
-    rec.reset();
     setText(fill.text);
     setMode("text");
-  }, [fill, rec.reset]);
+  }, [fill]);
 
   const hasAudio = mode === "voice" && !!rec.blob;
-  const hasText = text.trim().length >= minChars;
-  const canSubmit = !busy && (mode === "voice" ? hasAudio && consent && (voiceAvailable || hasText) : hasText);
+  const canSubmit = !busy && (hasAudio ? consent : text.trim().length >= minChars);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
-    const result = await onSubmit({
-      audio: hasAudio ? rec.blob! : undefined,
-      text: hasAudio && voiceAvailable ? "" : text,
-      consent: hasAudio && consent,
-    });
+    const result = await onSubmit({ audio: hasAudio ? rec.blob! : undefined, text, consent: hasAudio && consent });
     if (result !== undefined) {
       setText("");
       rec.reset();
@@ -54,7 +46,7 @@ export function SpokenInputForm({
           Record
         </button>
         <button type="button" role="tab" aria-selected={mode === "text"} className={mode === "text" ? "on" : ""}
-          onClick={() => { rec.reset(); setMode("text"); }}>
+          onClick={() => setMode("text")}>
           Type
         </button>
       </div>
@@ -62,7 +54,7 @@ export function SpokenInputForm({
       {mode === "voice" ? (
         <div className="recorder">
           {!voiceAvailable && (
-            <p className="muted small">Automatic transcription is unavailable here. Record, then type what you said below.</p>
+            <p className="muted small">Speech-to-text isn't configured on the server, so also type what you said below.</p>
           )}
           {rec.state === "recording" ? (
             <button type="button" className="btn rec-btn live" onClick={rec.stop}>
@@ -82,10 +74,7 @@ export function SpokenInputForm({
           )}
           <label className="check">
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-            {keepAudio ? (voiceAvailable
-              ? "I consent to this recording being stored and transcribed for this session. The room owner can delete it."
-              : "I consent to saving this recording and its transcript for this session. The room owner can delete them.")
-              : "I consent to transcribing this recording for my interview. Only the transcript is saved."}
+            I consent to this recording being stored and transcribed for this session. The room owner can delete it.
           </label>
         </div>
       ) : (

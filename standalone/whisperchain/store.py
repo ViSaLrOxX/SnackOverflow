@@ -4,14 +4,6 @@ import sqlite3
 import threading
 import time
 import uuid
-import weakref
-from typing import Any
-
-MAX_STEPS = 6
-
-
-class StorageUnavailable(Exception):
-    """The request needs data in a database that cannot be reached."""
 
 
 def _loads(raw):
@@ -19,13 +11,10 @@ def _loads(raw):
 
 
 class Store:
-    db: Any
-
     def __init__(self, data_dir):
         self.dir = data_dir
         os.makedirs(os.path.join(data_dir, "audio"), exist_ok=True)
         self.db = sqlite3.connect(os.path.join(data_dir, "whisperchain.db"), check_same_thread=False)
-        weakref.finalize(self, self.db.close)
         self.lock = threading.Lock()
         with self.lock:
             self.db.executescript("""
@@ -84,23 +73,20 @@ class Store:
             return f.read()
 
     def delete_session(self, sid):
-        try:
-            with self.lock:
-                self.db.execute("delete from sessions where id=?", (sid,))
-                self.db.execute("delete from egress where session=?", (sid,))
-                for kind, did, raw in self.db.execute("select kind, id, doc from docs").fetchall():
-                    try:
-                        if json.loads(raw).get("session") == sid:
-                            self.db.execute("delete from docs where kind=? and id=?", (kind, did))
-                    except ValueError:
-                        pass
-                self.db.commit()
-        finally:
-            for i in range(MAX_STEPS):
+        with self.lock:
+            self.db.execute("delete from sessions where id=?", (sid,))
+            self.db.execute("delete from egress where session=?", (sid,))
+            for kind, did, raw in self.db.execute("select kind, id, doc from docs").fetchall():
                 try:
-                    os.remove(self.audio_path(sid, i))
-                except OSError:
+                    if json.loads(raw).get("session") == sid:
+                        self.db.execute("delete from docs where kind=? and id=?", (kind, did))
+                except ValueError:
                     pass
+            self.db.commit()
+        for i in range(0, 6):
+            p = self.audio_path(sid, i)
+            if os.path.exists(p):
+                os.remove(p)
 
     def doc_put(self, kind, did, doc):
         with self.lock:
@@ -113,15 +99,8 @@ class Store:
             row = self.db.execute("select doc from docs where kind=? and id=?", (kind, did)).fetchone()
         return json.loads(row[0]) if row else None
 
-    def room_for_session(self, sid):
+    def doc_list(self, kind):
         with self.lock:
-            row = self.db.execute("select doc from docs where kind='room' and json_extract(doc, '$.session')=?", (sid,)).fetchone()
-        return json.loads(row[0]) if row else None
-
-    def doc_list(self, kind, limit=200):
-        """Newest first. A limit of None lists every document of the kind."""
-        with self.lock:
-            rows = self.db.execute("select doc from docs where kind=? order by created desc limit ?",
-                                   (kind, -1 if limit is None else limit)).fetchall()
+            rows = self.db.execute("select doc from docs where kind=? order by created desc limit 200", (kind,)).fetchall()
         return [json.loads(r[0]) for r in rows]
 

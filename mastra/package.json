@@ -22,9 +22,6 @@
     "@mastra/memory": "^1.41.3",
     "zod": "^4.6.7"
   },
-  "overrides": {
-    "readdir-glob": "^4.0.0"
-  },
   "devDependencies": {
     "@types/node": "^22.20.7",
     "mastra": "^1.40.2",

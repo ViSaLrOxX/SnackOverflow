@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
-
-QUESTIONS: list[dict[str, Any]] = [
+QUESTIONS = [
     {
         "id": "elec-resistor",
         "topic": "Electronics",

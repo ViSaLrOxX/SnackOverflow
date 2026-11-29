@@ -3,6 +3,7 @@ import runpy
 import sys
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa

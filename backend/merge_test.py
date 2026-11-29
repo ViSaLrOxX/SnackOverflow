@@ -61,8 +61,7 @@ except ValueError:
 print("scoring rules: ok")
 
 with TestClient(app) as c:
-    def user(n):
-        return ok(c.post("/api/users", json={"name": n}))["id"]
+    user = lambda n: ok(c.post("/api/users", json={"name": n}))["id"]
     guide, amy, ben, out = (user(n) for n in ("Guide", "Amy", "Ben", "Outsider"))
 
     sample = ok(c.post("/api/sample", json={"user_id": guide}))
@@ -108,12 +107,12 @@ with TestClient(app) as c:
     assert ok(c.get(f"/api/sessions/{s}"))["key_points"] == []
     code(c.post("/api/boss", json={"user_id": amy, "session_code": s}), 403)
     fr = ok(c.post(f"/api/sessions/{s}/turns", data={
-        "user_id": amy, "turn_index": 0, "lang": "fr", "text": "Une pompe deplace la chaleur existante"}))
+        "user_id": amy, "lang": "fr", "text": "Une pompe deplace la chaleur existante"}))
     assert fr["translation"] and "Needs review" in fr["transcription_concerns"] and "heat" in fr["translation"]
     assert ok(c.get(f"/api/sessions/{s}", params={"user_id": amy}))["key_points"] == []
     seen = ok(c.get(f"/api/sessions/{s}", params={"user_id": guide}))["key_points"][0]
     assert seen["wrong"] == ["creates heat"] and "|" not in seen["text"]
-    ok(c.post(f"/api/sessions/{s}/turns", data={"turn_index": 1, "user_id": ben, "text": "A heat pump creates heat."}))
+    ok(c.post(f"/api/sessions/{s}/turns", data={"user_id": ben, "text": "A heat pump creates heat."}))
     d = ok(c.get(f"/api/sessions/{s}/dna", params={"user_id": amy}))
     assert d["key_points"][0]["cells"][1]["status"] == "distorted"
     repair = ok(c.post(f"/api/sessions/{s}/repairs", data={
@@ -144,8 +143,8 @@ with TestClient(app) as c:
     wrong_go = ok(c.post("/api/daily/answer", json={"user_id": out, "text": "Nothing to add."}))
     assert not wrong_go["correct"]
     labels = [r["point"] for r in wrong_go["rows"]]
-    assert all(label.startswith("Idea ") for label in labels) and len(set(labels)) == len(labels), labels
-    assert all("haven't covered" not in label for label in labels)
+    assert all(l.startswith("Idea ") for l in labels) and len(set(labels)) == len(labels), labels
+    assert all("haven't covered" not in l for l in labels)
     nogap = c.post("/api/challenges/detective", json={"user_id": guide})
     assert nogap.status_code == 400 and "guide" in nogap.json()["detail"] and "turn" in nogap.json()["detail"], nogap.text
     print("daily challenge, badges: ok")
@@ -183,13 +182,6 @@ with TestClient(app) as c:
     v, _ = duel("A heat pump moves existing heat. It uses electricity.", "It uses electricity.")
     assert v["you"]["improved"], v
     print("duels: ok")
-
-    iv = ok(c.post("/api/interviews", json={"user_id": out, "mode": "technical"}))
-    assert iv["turns"][0]["question"].startswith("Explain how a heat pump")
-    fb = ok(c.post(f"/api/interviews/{iv['id']}/answer", data={"user_id": out, "text": "um like it moves heat"}))
-    assert fb["feedback"]["clarity"] < 5 and any("filler" in x for x in fb["feedback"]["improvements"])
-    assert fb["next_question"] != iv["turns"][0]["question"]
-    print("interview rules: ok")
 
     def scan(name, body, who=guide):
         return ok(c.post("/api/scan", data={"user_id": who}, files={"file": (name, body)}))

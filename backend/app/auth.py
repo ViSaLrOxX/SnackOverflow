@@ -60,7 +60,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 or not request.url.path.startswith("/api/") or request.url.path in PUBLIC_PATHS):
             return await call_next(request)
 
-        claims: dict | None
         bearer = bearer_token(request)
         if bearer is not None:
             try:

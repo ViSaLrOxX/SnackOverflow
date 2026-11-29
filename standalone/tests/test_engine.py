@@ -11,7 +11,7 @@ class Fake(BaseHTTPRequestHandler):
     seen = []
 
     def do_POST(self):
-        json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         Fake.seen.append(self.path)
         out = {"engine": "remote-marker"} if self.path == "/engine/analyze" else {"status": "survived", "matched": [], "wrong_found": [], "negated": [], "marker": True}
         data = json.dumps(out).encode()
@@ -46,14 +46,12 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(engine.analyze_offline(pts, CHAIN)["engine"], "remote-marker")
             self.assertTrue(engine.judge(pts[0], CHAIN[0]).get("marker"))
             self.assertIn("/engine/judge", Fake.seen)
-            def para(pid, s):
-                return False
+            para = lambda pid, s: False
             local = engine.analyze_offline(pts, CHAIN, para)
             self.assertEqual(local, analysis.analyze_offline(pts, CHAIN, para))
             self.assertEqual(Fake.seen.count("/engine/analyze"), 1)
         finally:
             srv.shutdown()
-            srv.server_close()
             os.environ.pop("WHISPER_ENGINE_URL", None)
 
     def test_falls_back_when_engine_is_down(self):

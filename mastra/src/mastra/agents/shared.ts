@@ -13,7 +13,6 @@ export const memory = new Memory({
 - Role (student/educator):
 - Current session code:
 - Is lecturer of current session (yes/no):
-- Current interview id:
 - Current detective challenge id:
 `,
     },

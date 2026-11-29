@@ -1,10 +1,12 @@
+import itertools
 
 import pytest
 
+from app import datalog
 from app.ai import schemas
-from app.db import Challenge
-from app.routers import extras, games
-from app.services import detective, interview, knowledge_dna, participants, tutor
+from app.db import Challenge, ChainSession
+from app.routers import arena, extras, games, interviews
+from app.services import confidence, detective, interview, knowledge_dna, participants, tutor
 from app.wc import drift, interview_rules, judge, textutil, translate
 from app.wc.content import BANK
 
@@ -85,13 +87,13 @@ def test_solo_boss_and_chain_boss(client, make_user):
     won = ok(client.post(f"/api/boss/{solo['id']}/answer", json={"user_id": student, "text": everything}))
     assert won["xp_awarded"][0]["kind"] == "boss_defeated"
     code = chain(client, owner)
-    ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": 0, "user_id": student, "text": WRONG}))
+    ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": student, "text": WRONG}))
     assert client.post("/api/boss", json={"user_id": student, "session_code": code}).status_code == 403
-    ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": 1, "user_id": make_user("Two"), "text": WRONG}))
+    ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": make_user("Two"), "text": WRONG}))
     assert client.post("/api/boss", json={"user_id": outsider, "session_code": code}).status_code == 403
     done = chain(client, owner)
-    for index, name in enumerate(("One", "Two")):
-        ok(client.post(f"/api/sessions/{done}/turns", data={"turn_index": index, "user_id": make_user(name), "text": RIGHT}))
+    for name in ("One", "Two"):
+        ok(client.post(f"/api/sessions/{done}/turns", data={"user_id": make_user(name), "text": RIGHT}))
     assert client.post("/api/boss", json={"user_id": owner, "session_code": done}).status_code == 409
     wraith = ok(client.post("/api/boss", json={"user_id": student, "session_code": code}))
     assert wraith["boss"] == "The Drift Wraith" and wraith["remaining"] == 2
@@ -154,7 +156,7 @@ def test_detective_cases(client, make_user, db):
     assert client.post(url, json={"user_id": uid, "answer": "x"}).status_code == 409
     owner = make_user("Lee", "educator")
     code = chain(client, owner, offline=True)
-    ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": 0, "user_id": uid, "text": WRONG}))
+    ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": WRONG}))
     assert client.post("/api/challenges/detective", json={"user_id": uid}).status_code == 400
     ok(client.post(f"/api/sessions/{code}/finish", json={"user_id": owner}))
     gap = ok(client.post("/api/challenges/detective", json={"user_id": uid}))
@@ -273,7 +275,7 @@ def test_interview_improvement(client, make_user, monkeypatch):
 def test_offline_gap_interview(client, make_user):
     owner, uid = make_user("Lee", "educator"), make_user("Gap")
     code = chain(client, owner, offline=True)
-    ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": 0, "user_id": uid, "text": WRONG}))
+    ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": WRONG}))
     ok(client.post(f"/api/sessions/{code}/finish", json={"user_id": owner}))
     iv = ok(client.post("/api/interviews", json={"user_id": uid}))
     assert iv["target_gap"] and iv["turns"][0]["question"].startswith("Explain")
@@ -359,9 +361,8 @@ def test_leaderboard(client, make_user, db):
     db(earn)
     people = ok(client.get("/api/leaderboard"))
     assert any(r["user_id"] == a and r["xp"] >= 50 for r in people)
-    def ranked():
-        return [r for r in ok(client.get("/api/leaderboard", params={"scope": "group"}))
-                          if r["session_code"] == code]
+    ranked = lambda: [r for r in ok(client.get("/api/leaderboard", params={"scope": "group"}))
+                      if r["session_code"] == code]
     assert ranked() == []
     b = make_user("Second")
 
@@ -374,9 +375,8 @@ def test_leaderboard(client, make_user, db):
 
 def test_upload_scan_route(client, make_user, setting, monkeypatch):
     uid = make_user("Scan")
-    def send(data, name="a.txt", **form):
-        return client.post(
-            "/api/scan", data={"user_id": uid, **form}, files={"file": (name, data)})
+    send = lambda data, name="a.txt", **form: client.post(
+        "/api/scan", data={"user_id": uid, **form}, files={"file": (name, data)})
     assert send(b"").status_code == 400
     monkeypatch.setattr(extras.uploadscan, "MAX_UPLOAD", 4)
     assert send(b"12345").status_code == 413

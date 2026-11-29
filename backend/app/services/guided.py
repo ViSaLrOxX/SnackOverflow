@@ -12,7 +12,6 @@ DONE = "Exactly. You worked that out yourself."
 REVEAL_AFTER = 3
 MAX_ATTEMPTS = 30
 LEAK_RECALL = 0.75
-WINDOW, OVERLAP, LEAD, LONGEST_WORD = 60, 30, 5, 40
 
 SYSTEM = """You are a Socratic tutor. Lead the learner to work the ideas out for themselves.
 - Never state, paraphrase or confirm an idea they have not yet expressed.
@@ -36,31 +35,18 @@ def _plain(text: str) -> str:
     return text.replace("’", "'")
 
 
-def _windows(text: str) -> list[str]:
-    """The text in overlapping stretches of bounded length. Some lesson patterns take quadratic time, so
-    they are never run over a long unbroken answer at once. A normal sentence is a single stretch."""
-    words = [word[:LONGEST_WORD] for word in text.split(" ")]
-    if len(words) <= WINDOW:
-        return [" ".join(words)]
-    return [" ".join(words[start:start + WINDOW]) for start in range(0, len(words) - OVERLAP, WINDOW - OVERLAP)]
-
-
 def says(patterns: list[str], text: str) -> bool:
     for index, clause in enumerate(_CLAUSES.split(_plain(text))):
-        for part, window in enumerate(_windows(clause)):
-            for pattern in patterns:
-                if (index or part) and pattern.startswith("^"):
-                    continue
-                negative_pattern = "not" in pattern or "n'" in pattern
-                for found in re.finditer(pattern, window, re.IGNORECASE):
-                    before = window[:found.start()]
-                    if part and len(before.split()) < LEAD:
-                        continue
-                    if negative_pattern:
-                        return True
-                    lead = " ".join(_NO_AIR.sub(" ", before).split()[-LEAD:])
-                    if not _NEGATION.search(lead) and not _NEGATION.search(_NO_AIR.sub(" ", found.group())):
-                        return True
+        for pattern in patterns:
+            if index and pattern.startswith("^"):
+                continue
+            negative_pattern = "not" in pattern or "n'" in pattern
+            for found in re.finditer(pattern, clause, re.IGNORECASE):
+                if negative_pattern:
+                    return True
+                lead = " ".join(_NO_AIR.sub(" ", clause[:found.start()]).split()[-5:])
+                if not _NEGATION.search(lead) and not _NEGATION.search(_NO_AIR.sub(" ", found.group())):
+                    return True
     return False
 
 
@@ -126,8 +112,7 @@ def guided_turn(topic: str, question: str, points: list[dict], state: dict, text
     for i, point in enumerate(points):
         if i in covered:
             continue
-        if pending == i and any(re.search(p, w, re.IGNORECASE) for w in _windows(_plain(text))
-                                for p in point.get("probe_accept", [])):
+        if pending == i and any(re.search(p, _plain(text), re.IGNORECASE) for p in point.get("probe_accept", [])):
             new.append(i)
             continue
         status = _refine(point, heuristics.judge_key_point(point["text"], text, point.get("wrong"))[0], text)

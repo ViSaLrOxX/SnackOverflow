@@ -31,20 +31,8 @@ def pick_sentences(notes, count=4):
     return [s for _, _, s in chosen]
 
 
-KEY_POINT_LIMIT = 200
-
-
-def shorten(sentence, limit=KEY_POINT_LIMIT):
-    """A sentence as a key point, cut at a word boundary when it is over the limit."""
-    s = sentence.rstrip(".!?")
-    if len(s) <= limit:
-        return s
-    head = s[:limit + 1]
-    return (head.rsplit(" ", 1)[0] if " " in head else s[:limit]).rstrip(" ,;:")
-
-
 def key_point_lines(sentences):
-    return "\n".join(shorten(s) for s in sentences)
+    return "\n".join(s.rstrip(".!?") for s in sentences)
 
 
 def build_chain(sentences, students, points):

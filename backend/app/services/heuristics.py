@@ -45,7 +45,7 @@ FLIPS = [
     ("single", "multi"), ("oxygen", "nitrogen"), ("supply", "demand"),
 ]
 
-_PARTNERS: dict[str, set[str]] = {}
+_PARTNERS = {}
 for _x, _y in FLIPS:
     _PARTNERS.setdefault(_x, set()).add(_y)
     _PARTNERS.setdefault(_y, set()).add(_x)
@@ -212,11 +212,11 @@ def _new_negations(key_point: str, text: str, reference: str) -> list[str]:
     point = tokens(key_point)
     kp_denied = _split_denied(key_point)[1]
     opposites = {y for x, y in FLIPS if x in point} | {x for x, y in FLIPS if y in point}
-    found: list[str] = []
+    found = []
     kept, denied = _split_denied(text)
     if (opposites - point) & kept:
         return found
-    neg_clause_stems: set[str] = set()
+    neg_clause_stems = set()
     for clause in _CLAUSE_BREAK.split(key_point):
         words = _words(clause)
         if any(w in NEG for w in words):
@@ -243,6 +243,7 @@ def _ruled_out(key_point: str, text: str, kept: set[str]) -> str | None:
     for clause in _CLAUSE_BREAK.split(key_point):
         words = _words(clause)
         content_words = [x for x in words if _canon_of(x) is not None]
+        concepts = {_canon_of(x) for x in content_words}
         flagged = {stem(w) for w, _ in judge.negated_keywords(text, {stem(x) for x in content_words})}
         for i, w in enumerate(words):
             if w not in NEG:
@@ -328,6 +329,34 @@ def omit_last(text: str) -> tuple[str, str]:
     return " ".join(words[:cut]) + ".", "The end of the explanation was left out."
 
 
+JARGON_SWAPS = {
+    "use": "leverage", "uses": "leverages", "used": "leveraged", "using": "leveraging",
+    "make": "engender", "makes": "engenders", "made": "engendered", "help": "facilitate", "helps": "facilitates",
+    "get": "acquire", "gets": "acquires", "need": "necessitate", "needs": "necessitates",
+    "show": "evince", "shows": "evinces", "start": "initiate", "starts": "initiates",
+    "change": "modulate", "changes": "modulates", "move": "translocate", "moves": "translocates",
+    "stop": "attenuate", "stops": "attenuates", "cause": "precipitate", "causes": "precipitates",
+    "keep": "maintain", "keeps": "maintains", "build": "instantiate", "builds": "instantiates",
+    "because": "by virtue of the fact that", "so": "consequently", "but": "notwithstanding which",
+    "about": "vis-à-vis", "also": "concomitantly", "then": "subsequently", "if": "contingent upon whether",
+    "more": "a non-trivially greater quantum of", "less": "a diminished quantum of", "big": "macro-scale",
+    "small": "micro-scale", "fast": "high-velocity", "slow": "low-velocity", "basically": "fundamentally",
+}
+JARGON_OPENERS = ("From a first-principles, systems-level perspective, it is axiomatic that",
+                  "Furthermore, within the operative paradigm, one must concede that",
+                  "Mutatis mutandis, it follows that")
+
+
 def add_jargon(text: str) -> tuple[str, str]:
-    return (f"Essentially, via a thermodynamically non-trivial process, {text[0].lower()}{text[1:]}",
-            "Unnecessary jargon was added (meaning unchanged).")
+    """Overcomplicate an explanation without changing what it says: plain verbs and connectives become
+    jargon and every sentence gets an academic preamble, so the listener has to dig the ideas out."""
+    def swap(match: re.Match) -> str:
+        word = match.group(0)
+        new = JARGON_SWAPS.get(word.lower())
+        return word if new is None else new[0].upper() + new[1:] if word[0].isupper() else new
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s] or [text]
+    out = []
+    for i, sentence in enumerate(sentences):
+        body = re.sub(r"[A-Za-z]+", swap, sentence).rstrip(".!? ")
+        out.append(f"{JARGON_OPENERS[min(i, len(JARGON_OPENERS) - 1)]} {body[:1].lower()}{body[1:]}, ceteris paribus.")
+    return " ".join(out), "Overcomplicated with needless jargon and padding (meaning unchanged)."

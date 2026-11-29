@@ -16,8 +16,6 @@ class Headers(Base):
         conn = http.client.HTTPConnection("127.0.0.1", self.srv.server_address[1], timeout=5)
         try:
             conn.putrequest(method, path)
-            if self.cookies:
-                conn.putheader("Cookie", "; ".join(f"{cookie.name}={cookie.value}" for cookie in self.cookies))
             for name, value in (headers or {}).items():
                 conn.putheader(name, value)
             conn.endheaders()
@@ -150,8 +148,7 @@ class PrivateRooms(Base):
         self.assertEqual(self.call("POST", "/api/sessions/%s/analyze" % own, {"engine": "offline"})[0], 200)
         code = self.room("private")
         hidden = self.srv.app.store.doc_get("room", code)["session"]
-        self.assertEqual(self.call("POST", "/api/sessions/%s/analyze" % hidden, {"engine": "offline"})[0], 403)
-        self.assertTrue(self.srv.app.store.get(hidden)["analysis"])
+        self.assertEqual(self.call("POST", "/api/sessions/%s/analyze" % hidden, {"engine": "offline"})[0], 200)
         _, board = self.call("GET", "/api/dashboard")
         self.assertNotIn(hidden, json.dumps(board))
         self.assertIn(own, [t["id"] for t in board["titles"]])

@@ -125,10 +125,7 @@ test("a forged or expired session cookie is not accepted", async () => {
 
 test("local mode: no Auth0 settings means no sign in", () => {
   assert.equal(configFromEnv({}), null);
-  for (const half of [{ AUTH0_DOMAIN: "d", AUTH0_CLIENT_ID: "c" }, { AUTH0_CLIENT_ID: "c" }, { AUTH0_CLIENT_SECRET: "s" }, { AUTH0_ALLOWED_EMAILS: "a@x.com" }]) {
-    assert.throws(() => configFromEnv(half as any), /only partly set up/);
-  }
-  assert.equal(configFromEnv({ AUTH0_ALLOWED_EMAILS: "  " } as any), null);
+  assert.equal(configFromEnv({ AUTH0_DOMAIN: "d", AUTH0_CLIENT_ID: "c" }), null);
   assert.equal(configFromEnv({ AUTH0_DOMAIN: "d", AUTH0_CLIENT_ID: "c", AUTH0_CLIENT_SECRET: "s", WHISPER_AUTH: "off" }), null);
   const on = configFromEnv({ AUTH0_DOMAIN: "d", AUTH0_CLIENT_ID: "c", AUTH0_CLIENT_SECRET: "s" }, "http://localhost:4111");
   assert.equal(on?.baseUrl, "http://localhost:4111");

@@ -2,8 +2,6 @@ export type Role = "student" | "educator";
 export type ConceptStatus = "retained" | "partial" | "omitted" | "distorted";
 export type SessionStatus = "reference_pending" | "active" | "repair" | "complete";
 export type AIStyle = "faithful" | "oversimplify" | "omit" | "jargon" | "wrong_assumption" | "sceptic";
-export type InterviewMode = "technical" | "behavioural" | "graduate" | "viva";
-
 export interface User {
   id: string;
   name: string;
@@ -212,32 +210,12 @@ export interface TutorPack {
   agent_variables: Record<string, string>;
 }
 
-export interface InterviewFeedback {
-  clarity: number;
-  relevance: number;
-  reasoning: number;
-  technical_accuracy: number;
-  strengths: string[];
-  improvements: string[];
-  targeted_exercise: string;
-  follow_up_question: string;
-}
-
 export interface Calibration {
   confidence: number;
   accuracy: number;
   gap: number;
   calibration: "overconfident" | "underconfident" | "calibrated";
   revise: boolean;
-}
-
-export interface ConfidenceReport {
-  topics: (Calibration & { topic: string; answers: number; counted: number })[];
-  revision: (Calibration & {
-    record_id: string; topic: string; question: string; source: string; at: string; can_tutor: boolean;
-  })[];
-  overall: (Calibration & { answers: number }) | null;
-  rules: { gap: number; high_confidence: number; low_accuracy: number; recent: number };
 }
 
 export interface PracticeQuestion {
@@ -265,19 +243,6 @@ export interface Practice {
   }) | null;
   consent_scope: "you" | "room";
   voice: { configured: boolean; consented: boolean };
-}
-
-export interface Interview {
-  offline: boolean;
-  id: string;
-  mode: InterviewMode;
-  topic: string;
-  target_gap: string | null;
-  pressure: boolean;
-  status: "active" | "complete";
-  summary: { average_score: number | null; questions_answered: number; improvements: string[]; note: string } | null;
-  turns: { index: number; question: string; answer: string | null; feedback: InterviewFeedback | null }[];
-  xp_awarded?: XPAward[];
 }
 
 export interface DetectiveCase {
@@ -405,163 +370,3 @@ export interface SpokenInput {
   consent: boolean;
 }
 
-export type CalibrationVerdict = "collecting" | "calibrated" | "overconfident" | "underconfident" | "misconception_risk";
-
-export interface CalibrationTopic {
-  topic: string;
-  answered?: number;
-  confidence: number;
-  accuracy: number;
-  verdict: CalibrationVerdict;
-  gap: number | null;
-  message: string;
-  lesson: string | null;
-  confident_errors?: string[];
-}
-
-export interface CalibrationQuestion {
-  id: string;
-  topic: string;
-  question: string;
-  choices: string[];
-}
-
-export interface CalibrationReport {
-  topics: CalibrationTopic[];
-  answered: number;
-}
-
-export interface CalibrationResult {
-  correct: boolean;
-  correct_choice: number;
-  explanation: string;
-  confident_error: boolean;
-  report: CalibrationReport;
-}
-
-export interface SocraticLesson {
-  id: string;
-  topic: string;
-  title: string;
-}
-
-export interface SocraticTalk {
-  id: string;
-  lesson: string;
-  title: string;
-  topic: string;
-  status: "active" | "complete";
-  messages: { role: "tutor" | "student"; text: string }[];
-}
-
-export interface InsightConcept {
-  concept: string;
-  pct: number;
-  students: number;
-  topic?: string;
-}
-
-export interface InsightTopic {
-  topic: string;
-  students: number;
-  misconceptions: number;
-  repaired: number;
-  repair_rate: number | null;
-  concepts: InsightConcept[];
-  calibration?: { confidence: number; accuracy: number; verdict: CalibrationVerdict; gap: number; message: string };
-}
-
-export interface InsightRecommendation {
-  text: string;
-  source: "ai" | "rules" | "example";
-  topic?: string;
-  concept?: string;
-}
-
-export interface LecturerInsights {
-  live: {
-    topics: InsightTopic[];
-    misunderstood: InsightConcept[];
-    recommendation: InsightRecommendation | null;
-    students: number;
-    sources: { chains: number; duels: number; boss: number; answers: number };
-    min_cohort: number;
-  };
-  example: { topics: InsightTopic[]; recommendation: InsightRecommendation };
-}
-
-export interface Advice {
-  text: string;
-  why: string;
-  concept: string | null;
-  by: string;
-  note?: string | null;
-}
-
-export interface Modules {
-  min_students: number;
-  teaching: { id: string; name: string; join_code: string; members: number }[];
-  joined: { id: string; name: string; lecturer: string; current: boolean }[];
-}
-
-export interface Organisation {
-  billing_available: boolean;
-  free_seats: number;
-  paid_seats: number;
-  modules: { id: string; name: string; shared: boolean }[];
-  org: {
-    id: string;
-    name: string;
-    role: "admin" | "lecturer";
-    seats: number;
-    plan: "free" | "institution";
-    subscription_status: string | null;
-    invite_code: string | null;
-    can_upgrade: boolean;
-    can_manage_billing: boolean;
-    members: { id: string; name: string; role: "admin" | "lecturer"; you: boolean }[];
-  } | null;
-}
-
-export interface OrgInsights {
-  min_students: number;
-  totals: {
-    modules: number; students: number; rooms: number; misconceptions: number; repair_rate: number | null;
-  } | null;
-  modules: {
-    id: string; module: string; lecturer: string; enough: boolean; students: number | null; rooms: number | null;
-    repair_rate: number | null; misconceptions: number | null;
-    concepts: { concept: string; misunderstood: number; students: number }[];
-    confidently_wrong: { topic: string; percent: number; students: number } | null;
-  }[];
-}
-
-export interface Insights {
-  includes_ai: boolean;
-  practice_students: number | null;
-  topics: {
-    topic: string; students: number; accuracy: number; rated_students: number | null; confidence: number | null;
-    rated_accuracy: number | null; confidently_wrong: number | null; sources: string[];
-  }[];
-  enough: boolean;
-  example: boolean;
-  min_students: number;
-  module: string | null;
-  modules: string[];
-  students: number;
-  rooms: number;
-  running: number;
-  misconceptions: number | null;
-  repair: { broken: number; repaired: number; rate: number | null; unrepaired_rooms: number } | null;
-  concepts: {
-    concept: string; students: number; rooms: number; misunderstood: number; incomplete: number;
-    common_mistake: string | null; sources?: string[];
-  }[];
-  hidden_concepts: number;
-  recurring: { concept: string; claim: string; students: number }[];
-  materials: {
-    title: string; excerpt: string; rooms: number; students: number; changed: number; first_listen: number | null;
-  }[];
-  recommendation: Advice | null;
-  room_list: { code: string; topic: string; module: string | null; status: string }[];
-}

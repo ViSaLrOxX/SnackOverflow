@@ -1,7 +1,5 @@
-import bisect
 import hashlib
 import html as htmlmod
-import http.client
 import io
 import json
 import os
@@ -42,7 +40,7 @@ NOTICE_WITHOUT_PERMISSION = (
     r"without\s+(?:the\s+)?permission\s+(?:of|from)\s+the\s+(?:author|publisher|copyright|owner)|"
     r"in\s+any\s+form|in\s+whole\s+or\s+(?:in\s+)?part)")
 NOTICE_ON_ITS_OWN = (
-    r"(?:^(?:[^\w\n]|_)*|[.!?;:|]\s+)(?:please\s+)?(?:(?:not\s+to\s+be|(?:may|must)\s+not\s+be)\s+" + _COPIED +
+    r"(?:^[\W_]*|[.!?;:|]\s+)(?:please\s+)?(?:(?:not\s+to\s+be|(?:may|must)\s+not\s+be)\s+" + _COPIED +
     r"|do\s+not\s+(?:copy|reproduce|redistribute|distribute)(?:\s+(?:or|and)\s+(?:copy|reproduce|redistribute|distribute|share))?)"
     r"\s*(?:[.!|]|$)")
 
@@ -166,8 +164,7 @@ def office_parts(data):
                 if el.text and el.text.strip() and len(list(el)) == 0:
                     meta[tag] = el.text.strip()[:200]
     media = [n for n in names if n.startswith(("ppt/media/", "word/media/")) and not n.endswith("/")]
-    images: list = []
-    skipped, held = 0, 0
+    images, skipped, held = [], 0, 0
     deadline = time.monotonic() + MAX_IMAGE_SECONDS
     for n in media:
         size = z.getinfo(n).file_size
@@ -191,8 +188,7 @@ def pdf_images(data):
         count = len(pages)
     except Exception:
         return [], max(1, present)
-    images: list = []
-    skipped, held = 0, 0
+    images, skipped, held = [], 0, 0
     deadline = time.monotonic() + MAX_IMAGE_SECONDS
     for number in range(count):
         if time.monotonic() > deadline:
@@ -276,30 +272,6 @@ def image_meta(data):
     return meta
 
 
-def strip_html(text, blocks):
-    """Removes the named elements with their contents, then every other tag. Both passes take time in
-    proportion to the text, however many tags are left open."""
-    names = "|".join(blocks)
-    closers: dict[str, list[tuple[int, int]]] = {}
-    for m in re.finditer(r"(?i)</(%s)>" % names, text):
-        closers.setdefault(m.group(1).lower(), []).append((m.start(), m.end()))
-    kept, done = [], 0
-    for m in re.finditer(r"(?i)<(%s)" % names, text):
-        if m.start() < done:
-            continue
-        ends = closers.get(m.group(1).lower(), [])
-        k = bisect.bisect_left(ends, (m.end(),))
-        if k < len(ends):
-            kept += [text[done:m.start()], " "]
-            done = ends[k][1]
-    kept.append(text[done:])
-    pieces = "".join(kept).split(">")
-    for i in range(len(pieces) - 1):
-        start = pieces[i].find("<")
-        pieces[i] = pieces[i][:start] + " " if 0 <= start < len(pieces[i]) - 1 else pieces[i] + ">"
-    return "".join(pieces)
-
-
 def read_upload(filename, data):
     name = (filename or "upload").lower()
     if len(data) > MAX_UPLOAD:
@@ -321,7 +293,7 @@ def read_upload(filename, data):
     if name.endswith((".txt", ".md", ".html", ".htm", ".rtf", ".csv", ".srt", ".vtt")) or not os.path.splitext(name)[1]:
         text = data.decode("utf-8", "replace")
         if name.endswith((".html", ".htm")):
-            text = htmlmod.unescape(strip_html(text, ("script", "style")))
+            text = htmlmod.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style).*?</\1>", " ", text)))
         return {"kind": "text", "text": text, "meta": {}, "images": []}
     raise ValueError("this file type is not supported; use pptx, docx, pdf, txt, md, html or an image")
 
@@ -373,7 +345,7 @@ def nsfw_model_path():
     return os.path.join(os.path.dirname(here), "models", "nsfw_int8.onnx")
 
 
-_session: dict = {}
+_session = {}
 
 
 def nsfw_available():
@@ -413,7 +385,7 @@ def nsfw_score(data, budget=None):
         return None, "image could not be decoded"
     top = 0.0
     while True:
-        arr = (np.asarray(frame.resize((224, 224), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0 - 0.5) / 0.5
+        arr = (np.asarray(frame.resize((224, 224), Image.BILINEAR), dtype=np.float32) / 255.0 - 0.5) / 0.5
         arr = arr.transpose(2, 0, 1)[None, ...]
         out = sess.run(None, {sess.get_inputs()[0].name: arr})[0][0]
         e = np.exp(out - out.max())
@@ -454,14 +426,14 @@ def fetch_nsfw_model(dest=None):
 def sentences_for_search(text, limit=3):
     sents = [re.sub(r"\s+", " ", s).strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text)]
     sents = [s for s in sents if 8 <= len(s.split()) <= 30]
-    freq: dict[str, int] = {}
+    freq = {}
     for w in words(text):
         freq[w] = freq.get(w, 0) + 1
     def rarity(s):
         ws = set(words(s))
         return sum(1.0 / freq[w] for w in ws if len(w) > 4) / (len(ws) ** 0.5 or 1)
     sents.sort(key=lambda s: -rarity(s))
-    chosen: list[str] = []
+    chosen = []
     for s in sents:
         if len(chosen) >= limit:
             break
@@ -543,7 +515,7 @@ def public_url_problem(url):
     except OSError:
         return "host does not resolve"
     for info in infos:
-        ip = ipaddress.ip_address(str(info[4][0]).split("%")[0])
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
         if not ip.is_global:
             return "points at a private or local address"
     return ""
@@ -559,47 +531,11 @@ class CheckedRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def checked_connection(base, req):
-    """A connection that checks the address it actually reached, so that a name which answers differently
-    the second time it is looked up cannot lead to a private one. Nothing is sent before the check."""
-    netloc = urllib.parse.urlparse(req.full_url).netloc.lower()
-    exempt = netloc in trusted_hosts()
-
-    class Checked(base):
-        def connect(self):
-            super().connect()
-            if not exempt and not ipaddress.ip_address(self.sock.getpeername()[0].split("%")[0]).is_global:
-                self.close()
-                raise OSError("connected to a private or local address")
-
-    return Checked
-
-
-class TrustedOnlyProxy(urllib.request.ProxyHandler):
-    """Uses the configured proxy for the trusted search hosts only. A proxy looks names up itself, so the
-    address behind any other link could not be checked; those are fetched directly."""
-
-    def proxy_open(self, req, proxy, type):
-        if urllib.parse.urlparse(req.full_url).netloc.lower() not in trusted_hosts():
-            return None
-        return super().proxy_open(req, proxy, type)
-
-
-class CheckedHTTP(urllib.request.HTTPHandler):
-    def http_open(self, req):
-        return self.do_open(checked_connection(http.client.HTTPConnection, req), req)
-
-
-class CheckedHTTPS(urllib.request.HTTPSHandler):
-    def https_open(self, req):
-        return self.do_open(checked_connection(http.client.HTTPSConnection, req), req, context=self._context)
-
-
 def safe_get(url, timeout=15):
     why = public_url_problem(url)
     if why:
         raise cloud.CloudError("address refused: " + why)
-    opener = urllib.request.build_opener(TrustedOnlyProxy, CheckedRedirect, CheckedHTTP, CheckedHTTPS)
+    opener = urllib.request.build_opener(CheckedRedirect)
     req = urllib.request.Request(url, headers={"User-Agent": "WhisperChain/4.5"})
     try:
         with opener.open(req, timeout=timeout) as r:
@@ -620,7 +556,8 @@ def page_text(url, log):
     if "html" not in ctype and "text" not in ctype:
         return ""
     t = body.decode("utf-8", "replace")
-    return htmlmod.unescape(strip_html(t, ("script", "style", "nav", "header", "footer")))
+    t = re.sub(r"(?is)<(script|style|nav|header|footer).*?</\1>", " ", t)
+    return htmlmod.unescape(re.sub(r"<[^>]+>", " ", t))
 
 
 def crawl(text, log, max_queries=3):

@@ -2,11 +2,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 import { useIdentity } from "../auth";
 import { HeroArt } from "../components/Academic";
-import { Card, ErrorNote, statusLabel, useAction } from "../components/ui";
+import { UploadScan } from "../components/UploadScan";
+import { Card, ErrorNote, Spinner, statusLabel, useAction } from "../components/ui";
 import { recentSessions, useHealth } from "../hooks/useHealth";
 import { go } from "../hooks/useRoute";
-import type { Profile, PublicSession } from "../types";
-import { ClassDashboard, useDashboard } from "./ClassPage";
+import type { Dashboard, Profile, PublicSession } from "../types";
 
 export function HomePage() {
   const { user } = useIdentity();
@@ -75,11 +75,6 @@ function EducatorHome() {
                 <div><strong>{drifting}</strong><span>ideas drifting</span></div>
               </div>
             )}
-            <div className="row wrap">
-              <a className="btn" href="#/class">Class tools</a>
-              <a className="btn" href="#/insights">Practice insights</a>
-              <a className="btn" href="#/org">Organisation</a>
-            </div>
           </div>
           <HeroArt size={120} />
         </div>
@@ -87,10 +82,7 @@ function EducatorHome() {
 
       <div className="grid-2">
         <CreateSession />
-        <Card title="From your lecture notes">
-          <p className="muted">Paste a few sentences or upload a scan and get a ready chain with labelled AI students who change the idea in known ways.</p>
-          <a className="btn" href="#/class">Build a chain from notes</a>
-        </Card>
+        <LectureToChain />
       </div>
 
       <ClassDashboard {...dashboard} />
@@ -137,9 +129,7 @@ function StudentHome() {
         <Card title="Practise today">
           <p className="muted">Short activities to build your streak while you wait for a chain.</p>
           <div className="row wrap">
-            <a className="btn" href="#/quiz">Quiz</a>
-            <a className="btn" href="#/confidence">Confidence check</a>
-            <a className="btn" href="#/socratic">Lessons</a>
+            <a className="btn" href="#/arena">Arena</a>
             <a className="btn" href="#/tutor">Tutor</a>
           </div>
         </Card>
@@ -158,7 +148,7 @@ function StudentHome() {
           </ul>
           <div className="row wrap">
             <a className="btn" href="#/arena">Solve a detective case on it</a>
-            <a className="btn ghost" href="#/interview">Practise it in an interview</a>
+            <a className="btn ghost" href="#/tutor">Work through it with the tutor</a>
           </div>
         </Card>
       )}
@@ -204,7 +194,7 @@ function CreateSession() {
           <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. How a heat pump works" required maxLength={120} />
         </label>
         <label>
-          Module (optional, groups results on the Class page)
+          Module (optional, groups results on your dashboard)
           <input value={course} onChange={(e) => setCourse(e.target.value)} placeholder="e.g. Thermodynamics" maxLength={80} />
         </label>
         <div className="row wrap">
@@ -240,6 +230,103 @@ function CreateSession() {
   );
 }
 
+function LectureToChain() {
+  const { user } = useIdentity();
+  const [title, setTitle] = useState("");
+  const [notes, setNotes] = useState("");
+  const [students, setStudents] = useState(3);
+  const [points, setPoints] = useState(4);
+  const [offline, setOffline] = useState(false);
+  const [course, setCourse] = useState("");
+  const { busy, error, run } = useAction();
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const s = await api.lecture({
+        user_id: user!.id, title: title.trim() || "Lecture notes", notes: notes.trim(), students, points, offline, course,
+      });
+      go(`#/s/${s.code}`);
+    });
+  };
+
+  return (
+    <Card title="Lecture to chain">
+      <form className="form" onSubmit={submit}>
+        <label>Title<input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="How heat pumps work" /></label>
+        <label>Module (optional)<input value={course} onChange={(e) => setCourse(e.target.value)} maxLength={80} placeholder="Thermodynamics" /></label>
+        <label>Notes
+          <textarea rows={6} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={12000}
+            placeholder="Paste a few full sentences from your lecture…" />
+        </label>
+        <UploadScan onText={setNotes} limit={12000} />
+        <div className="row wrap">
+          <label>AI students
+            <input type="number" min={2} max={5} value={students} onChange={(e) => setStudents(Number(e.target.value))} />
+          </label>
+          <label>Key points
+            <input type="number" min={2} max={5} value={points} onChange={(e) => setPoints(Number(e.target.value))} />
+          </label>
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={offline} onChange={(e) => setOffline(e.target.checked)} />
+          Offline room: keep these notes off cloud services
+        </label>
+        <p className="muted small">Key sentences become the key points, and clearly labelled AI students change the idea in known ways for your class to find.</p>
+        <button className="btn primary" disabled={busy || notes.trim().length < 20}>{busy ? "Building…" : "Build the chain"}</button>
+        <ErrorNote error={error} />
+      </form>
+    </Card>
+  );
+}
+
+function useDashboard() {
+  const { user } = useIdentity();
+  const [data, setData] = useState<Dashboard | null>(null);
+  const { error, run } = useAction();
+
+  useEffect(() => {
+    void run(async () => setData(await api.dashboard(user!.id)));
+  }, [user, run]);
+
+  return { data, error };
+}
+
+function ClassDashboard({ data, error }: ReturnType<typeof useDashboard>) {
+  return (
+    <Card title="Class dashboard" aside={data && <span className="muted small">{data.sessions} finished chain(s)</span>}>
+      {!data ? (error ? <ErrorNote error={error} /> : <Spinner />) : data.sessions === 0 ? (
+        <p className="muted">Finish a chain you're guiding and its drift shows up here.</p>
+      ) : (
+        <>
+          {data.hardest_turn && <p>Ideas most often first change at <strong>turn {data.hardest_turn}</strong>.</p>}
+          <div className="dna dna-scroll">
+            <table>
+              <thead>
+                <tr><th scope="col">Key point</th><th scope="col">Drifted</th><th scope="col">Rate</th><th scope="col">Usual turn</th><th scope="col">Usual change</th></tr>
+              </thead>
+              <tbody>
+                {data.points.map((p) => (
+                  <tr key={p.text}>
+                    <th scope="row">{p.text}</th>
+                    <td>{p.drifted} / {p.sessions}</td>
+                    <td>{Math.round(p.rate * 100)}%</td>
+                    <td>{p.usual_turn ?? "–"}</td>
+                    <td>{p.usual_kind ? <span className={`tag s-${p.usual_kind}`}>{p.usual_kind}</span> : "–"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ul className="list-links">
+            {data.recent.map((s) => <li key={s.code}><a href={`#/s/${s.code}`}><strong>{s.code}</strong> {s.topic}</a></li>)}
+          </ul>
+        </>
+      )}
+    </Card>
+  );
+}
+
 function JoinSession() {
   const [code, setCode] = useState("");
   const submit = (e: FormEvent) => {
@@ -256,7 +343,7 @@ function JoinSession() {
         </label>
         <button className="btn primary" disabled={code.length !== 5}>Join session</button>
       </form>
-      <p className="muted small">Or practise on your own: <a href="#/arena">Arena</a>, <a href="#/interview">Interview</a>, or chat with an <a href="#/coach">assistant</a>.</p>
+      <p className="muted small">Or practise on your own in the <a href="#/arena">Arena</a> or with the <a href="#/tutor">Tutor</a>.</p>
     </Card>
   );
 }

@@ -116,10 +116,6 @@ class Settings:
     session_secret: str = _env("WHISPER_SESSION_SECRET") or secrets.token_hex(32)
     base_url: str = _env("WHISPER_BASE_URL", "http://localhost:5173").rstrip("/")
     require_cloud_consent: bool = _env("REQUIRE_CLOUD_CONSENT", "").lower() in ("1", "true", "yes")
-    insights_min_students: int = _at_least(_env("INSIGHTS_MIN_STUDENTS"), 3)
-    stripe_secret_key: str = _env("STRIPE_SECRET_KEY")
-    stripe_price_id: str = _env("STRIPE_PRICE_ID")
-    stripe_webhook_secret: str = _env("STRIPE_WEBHOOK_SECRET")
 
     elevenlabs_api_key: str = _env("ELEVENLABS_API_KEY")
     elevenlabs_agent_id: str = _env("ELEVENLABS_AGENT_ID")
@@ -158,16 +154,6 @@ class Settings:
     @property
     def auth_enabled(self) -> bool:
         return bool(self.auth0_domain and self.auth0_audience) or self.server_sign_in
-
-    @property
-    def auth_problem(self) -> str:
-        """Why the Auth0 settings cannot be used: some are set, but not enough to turn sign-in on."""
-        given = (self.auth0_domain, self.auth0_audience, self.auth0_client_id, self.auth0_client_secret,
-                 self.auth0_allowed_emails, self.auth0_lecturer_emails)
-        if self.auth_enabled or not any(given):
-            return ""
-        return ("Sign-in is only partly set up, so it would be off. Set AUTH0_DOMAIN with AUTH0_AUDIENCE, or with "
-                "AUTH0_CLIENT_ID and AUTH0_CLIENT_SECRET, or leave every AUTH0_ setting empty.")
 
     @property
     def elevenlabs_enabled(self) -> bool:

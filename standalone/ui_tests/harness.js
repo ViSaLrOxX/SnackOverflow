@@ -113,7 +113,6 @@ export function devices() {
   vi.stubGlobal("SpeechSynthesisUtterance", Utterance);
   vi.stubGlobal("speechSynthesis", { speak: (u) => { spoken.push(u.text); u.onend(); } });
   URL.createObjectURL = vi.fn(() => "blob:sound");
-  URL.revokeObjectURL = vi.fn();
   window.SpeechRecognition = undefined;
   window.webkitSpeechRecognition = undefined;
   return { spoken, ...microphone() };

@@ -20,8 +20,7 @@ def ok(r):
 
 with TestClient(app) as c:
     print("health:", ok(c.get("/api/health")))
-    def user(name, role="student"):
-        return ok(c.post("/api/users", json={"name": name, "role": role}))["id"]
+    user = lambda name, role="student": ok(c.post("/api/users", json={"name": name, "role": role}))["id"]
     lecturer = user("Dr Lee", "educator")
     s1, s2, s3, s4 = (user(n) for n in ("Amy", "Ben", "Cal", "Dee"))
 
@@ -41,12 +40,12 @@ with TestClient(app) as c:
     for i, (uid, text) in enumerate(chain):
         h = ok(c.get(f"/api/sessions/{code}/handoff", params={"user_id": uid}))
         assert h["turn_index"] == i
-        turn = ok(c.post(f"/api/sessions/{code}/turns", data={"turn_index": h["turn_index"], "user_id": uid, "text": text}))
+        turn = ok(c.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": text}))
         assert ("changes" in turn) == (i == len(chain) - 1), "comparisons stay hidden until the chain finishes"
         compared = ok(c.get(f"/api/sessions/{code}", params={"user_id": lecturer}))["turns"][i]["changes"]
         print(f"turn {i + 1} {turn['speaker']}:", [ch["status"] for ch in compared])
         if i == 0:
-            r = c.post(f"/api/sessions/{code}/turns", data={"turn_index": 1, "user_id": uid, "text": "again"})
+            r = c.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": "again"})
             assert r.status_code == 409, "same student twice in a row should be blocked"
             hidden = ok(c.get(f"/api/sessions/{code}", params={"user_id": s3}))["turns"][0]
             assert "transcript" not in hidden, "earlier turns must stay hidden while the chain runs"
@@ -83,15 +82,6 @@ with TestClient(app) as c:
         "user_id": s2, "answer": "It says creates, but a heat pump transfers heat; it doesn't create it."}))
     print("verdict:", verdict["found_error"], verdict["explained_correctly"], verdict["xp_awarded"])
 
-    iv = ok(c.post("/api/interviews", json={"user_id": s2, "mode": "technical"}))
-    print("interview Q:", iv["turns"][0]["question"])
-    fb = ok(c.post(f"/api/interviews/{iv['id']}/answer", data={
-        "user_id": s2, "text": "A heat pump transfers heat from a colder region to a warmer region by using external work, "
-                               "so it moves existing heat rather than generating it."}))
-    print("feedback scores:", {k: fb["feedback"][k] for k in ("clarity", "relevance", "reasoning", "technical_accuracy")})
-    done = ok(c.post(f"/api/interviews/{iv['id']}/end", json={"user_id": s2}))
-    print("interview summary:", done["summary"]["average_score"], done["xp_awarded"])
-
     assert ok(c.get("/api/leaderboard")) == []
     ok(c.patch(f"/api/users/{s2}", json={"leaderboard_opt_in": True}))
     print("leaderboard:", ok(c.get("/api/leaderboard")), ok(c.get("/api/leaderboard", params={"scope": "group"})))
@@ -104,10 +94,10 @@ with TestClient(app) as c:
     print("AI participant:", ai["transcript"], "| planted:", ai["planted_change"], "|", ai["changes"][0]["status"])
 
     wav = {"audio": ("a.wav", b"RIFF0000WAVE", "audio/wav")}
-    r = c.post(f"/api/sessions/{solo}/turns", data={"turn_index": 1, "user_id": s2, "text": "Me too"})
+    r = c.post(f"/api/sessions/{solo}/turns", data={"user_id": s2, "text": "Me too"})
     assert r.status_code == 403, "only the owner takes turns in a solo room"
-    assert c.post(f"/api/sessions/{solo}/turns", data={"turn_index": 1, "user_id": s1}, files=wav).status_code == 400
-    r = c.post(f"/api/sessions/{solo}/turns", data={"turn_index": 1, "user_id": s1, "consent": "true"}, files=wav)
+    assert c.post(f"/api/sessions/{solo}/turns", data={"user_id": s1}, files=wav).status_code == 400
+    r = c.post(f"/api/sessions/{solo}/turns", data={"user_id": s1, "consent": "true"}, files=wav)
     assert r.status_code == 503, r.text
     assert ok(c.delete(f"/api/sessions/{solo}", params={"user_id": s1}))["deleted"] == solo
     assert c.get(f"/api/sessions/{solo}").status_code == 404

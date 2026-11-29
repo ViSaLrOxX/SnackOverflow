@@ -9,7 +9,6 @@ import jwt
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
-from starlette.requests import HTTPConnection
 
 from . import allowlist, auth
 from .config import settings
@@ -45,7 +44,7 @@ def _set(response, name: str, value: str, max_age: int) -> None:
     response.set_cookie(name, value, max_age=max_age, path="/", httponly=True, samesite="lax", secure=_secure())
 
 
-def read(request: HTTPConnection) -> dict | None:
+def read(request: Request) -> dict | None:
     return _unsign(request.cookies.get(COOKIE), "session") if settings.server_sign_in else None
 
 

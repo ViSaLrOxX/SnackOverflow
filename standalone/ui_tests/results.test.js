@@ -285,8 +285,6 @@ describe("repair, questions and data", () => {
     expect(text("ask-out")).toContain("no speech recognition");
     window.SpeechRecognition = Recognition;
     click("ask-mic");
-    Recognition.all.at(-1).onerror();
-    expect(text("ask-out")).toBe("Could not hear that. Type the question instead.");
     Recognition.all.at(-1).hear("And why now?");
     await until(() => expect(server.last("POST", "/api/sessions/s1/ask").body.question).toBe("And why now?"));
     server.routes["POST /api/sessions/s1/ask"] = refuse("Compare first.");
@@ -374,25 +372,6 @@ describe("repair, questions and data", () => {
     expect(text("voice-msg")).toBe("Run the comparison first.");
   });
 
-  test("says why a debrief or the sample could not be played", async () => {
-    const { server } = await open(session({ sample: true }), { "POST /api/sessions/s1/narrate": refuse("Voice is switched off.") });
-    click("debrief");
-    await shows("voice-msg", "Voice is switched off.");
-    server.routes["GET /sample/debrief.wav"] = refuse("gone", 404);
-    click("sample-debrief");
-    await shows("voice-msg", "Could not play the sample debrief.");
-    expect(Player.all).toHaveLength(0);
-  });
-
-  test("lets go of the sound it has finished with", async () => {
-    await open(session({ sample: true }), { "GET /sample/debrief.wav": audio() });
-    click("sample-debrief");
-    await flush();
-    click("sample-debrief");
-    await flush();
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:sound");
-  });
-
   test("plays the recorded sample debrief", async () => {
     await open(session({ sample: true }), { "GET /sample/debrief.wav": audio() });
     click("sample-debrief");
@@ -405,14 +384,6 @@ describe("repair, questions and data", () => {
     state.enter(session());
     click("debrief");
     await shows("egress", "Gemini: analysis (42 bytes)");
-  });
-
-  test("says why clearing a room chain was refused", async () => {
-    const { server } = await open(session({ private: true }), { "DELETE /api/sessions/s1": refuse("only the host") });
-    vi.stubGlobal("confirm", vi.fn(() => true));
-    click("wipe");
-    await shows("wipe-msg", "only the host");
-    expect(server.sent("DELETE", "/api/sessions/s1")).toHaveLength(1);
   });
 
   test("downloads the report and clears the chain after asking", async () => {

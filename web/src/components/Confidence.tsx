@@ -85,7 +85,7 @@ export function CalibrationNote({ result }: { result?: Calibration | null }) {
       </p>
       <Compare confidence={result.confidence} accuracy={result.accuracy} />
       {result.revise && (
-        <p className="small">Sure but not right can mean a misconception. It's on your <a href="#/confidence">revision list</a>.</p>
+        <p className="small">Sure but not right can mean a misconception. Work through it with the <a href="#/tutor">tutor</a>.</p>
       )}
     </div>
   );

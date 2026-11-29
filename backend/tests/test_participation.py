@@ -26,8 +26,7 @@ def open_room(client, owner, **extra):
 
 
 def say(client, base, user, text=RIGHT):
-    state = ok(client.get(base, params={"user_id": user}))
-    return client.post(f"{base}/turns", data={"user_id": user, "turn_index": len(state["turns"]), "text": text})
+    return client.post(f"{base}/turns", data={"user_id": user, "text": text})
 
 
 def earned(db, user):
@@ -68,12 +67,11 @@ def slowed(monkeypatch, module, name, seconds=0.2):
 def test_outsiders_cannot_add_ai_turns(client, make_user):
     owner, speaker, outsider = make_user("Lee", "educator"), make_user("Ann"), make_user("Eve")
     code, base = open_room(client, owner)
-    def add(user):
-        return client.post(f"{base}/ai-turns", json={"user_id": user})
+    add = lambda user: client.post(f"{base}/ai-turns", json={"user_id": user})
     refused = add(outsider)
     assert refused.status_code == 403 and refused.json()["detail"] == OUTSIDE
     seen = ok(client.get(base, params={"user_id": outsider}))
-    assert seen["turns"] == [] and seen["is_member"] is False
+    assert len(seen["turns"]) == 1 and seen["is_member"] is False
     assert ok(client.get(base))["is_member"] is False
     ok(add(owner))
     ok(say(client, base, speaker))
@@ -90,8 +88,7 @@ def test_a_seat_makes_you_part_of_the_room(client, make_user):
     assert ok(client.get(base, params={"user_id": seated}))["is_member"]
     ok(say(client, base, owner))
     ok(client.post(f"{base}/finish", json={"user_id": owner}))
-    def repair(user):
-        return client.post(f"{base}/repairs", data={"user_id": user, "text": RIGHT})
+    repair = lambda user: client.post(f"{base}/repairs", data={"user_id": user, "text": RIGHT})
     assert repair(outsider).status_code == 403
     ok(repair(seated))
 
@@ -151,10 +148,8 @@ def test_agents_never_see_offline_rooms_in_lists(client, make_user):
     code, base = open_room(client, owner, offline=True, visibility="public")
     ok(say(client, base, speaker))
     ok(say(client, base, make_user("Bo")))
-    def listed(**kw):
-        return [s["code"] for s in ok(client.get("/api/sessions", **kw))]
-    def ranked(**kw):
-        return [s["session_code"] for s in ok(client.get("/api/leaderboard?scope=group&days=1", **kw))]
+    listed = lambda **kw: [s["code"] for s in ok(client.get("/api/sessions", **kw))]
+    ranked = lambda **kw: [s["session_code"] for s in ok(client.get("/api/leaderboard?scope=group&days=1", **kw))]
     assert code in listed() and code not in listed(headers=AGENT)
     everyone = ranked()
     assert code not in ranked(headers=AGENT)
@@ -177,10 +172,10 @@ def test_finishing_waits_for_the_turn_being_marked(client, make_user, together, 
     ok(say(client, base, speaker))
     slowed(monkeypatch, knowledge_dna, "analyse_text")
     turn, finish = together(
-        (0, "POST", f"{base}/turns", {"data": {"user_id": late, "turn_index": 1, "text": RIGHT}}),
+        (0, "POST", f"{base}/turns", {"data": {"user_id": late, "text": RIGHT}}),
         (0.05, "POST", f"{base}/finish", {"json": {"user_id": owner}}))
     assert turn.status_code == 200 and finish.status_code == 200
-    assert len(finish.json()["turns"]) == 2
+    assert len(finish.json()["turns"]) == 3
 
 
 def test_repairs_arriving_together_complete_the_room_once(client, make_user, together, monkeypatch, db):

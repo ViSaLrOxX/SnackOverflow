@@ -35,13 +35,11 @@ def room(client, make_user, **extra):
 
 
 def say(client, base, user, text=RIGHT):
-    state = ok(client.get(base, params={"user_id": user}))
-    return client.post(f"{base}/turns", data={"user_id": user, "turn_index": len(state["turns"]), "text": text})
+    return client.post(f"{base}/turns", data={"user_id": user, "text": text})
 
 
 def speak(client, base, user, name="a.webm", text=RIGHT):
-    state = ok(client.get(base, params={"user_id": user}))
-    return client.post(f"{base}/turns", data={"user_id": user, "turn_index": len(state["turns"]), "text": text, "consent": "true"},
+    return client.post(f"{base}/turns", data={"user_id": user, "text": text, "consent": "true"},
                        files={"audio": (name, b"sound")})
 
 
@@ -77,7 +75,7 @@ def test_a_finished_open_room_can_be_read_with_the_code(client, make_user):
     assert view(client, base)["revealed"] is False
     ok(client.post(f"{base}/finish", json={"user_id": owner}))
     seen = view(client, base, make_user("Out"))
-    assert seen["revealed"] and seen["turns"][0]["transcript"] == RIGHT
+    assert seen["revealed"] and seen["turns"][1]["transcript"] == RIGHT
 
 
 def test_comparisons_and_key_points_wait_for_the_end(client, make_user):
@@ -87,21 +85,20 @@ def test_comparisons_and_key_points_wait_for_the_end(client, make_user):
     assert mine["transcript"] == RIGHT
     assert not {"changes", "summary", "planted_change", "analysed_by"} & set(mine)
     seen = view(client, base, ann)
-    assert seen["key_points"] == [] and "changes" not in seen["turns"][0] and seen["turns"][0]["transcript"]
-    assert view(client, base, owner)["turns"][0]["changes"]
+    assert seen["key_points"] == [] and "changes" not in seen["turns"][1] and seen["turns"][1]["transcript"]
+    assert view(client, base, owner)["turns"][1]["changes"]
     tutor_url = f"{base}/turns/{mine['id']}/tutor"
     assert client.post(tutor_url, json={"user_id": ann}).json()["detail"] == "The tutor opens when the chain finishes"
     assert client.post(f"{base}/replay", json={"user_id": ann}).status_code == 403
     last = ok(say(client, base, bo))
-    assert last["changes"] and view(client, base, ann)["turns"][0]["changes"]
+    assert last["changes"] and view(client, base, ann)["turns"][1]["changes"]
     ok(client.post(tutor_url, json={"user_id": ann}))
 
 
 def test_the_handoff_goes_only_to_whoever_speaks_next(client, make_user):
     owner, code, base = room(client, make_user)
     ann, bo = make_user("Ann"), make_user("Bo")
-    def ear(who):
-        return client.get(f"{base}/handoff", params={"user_id": who})
+    ear = lambda who: client.get(f"{base}/handoff", params={"user_id": who})
     assert ear("").status_code in (400, 404)
     ok(say(client, base, ann))
     assert ear(ann).status_code == 409
@@ -111,8 +108,7 @@ def test_the_handoff_goes_only_to_whoever_speaks_next(client, make_user):
     assert refused.status_code == 403
     ok(client.get(f"{solo}/handoff", params={"user_id": solo_owner}))
     seats_owner, _, seats = room(client, make_user, mode="seats")
-    def heard(who):
-        return client.get(f"{seats}/handoff", params={"user_id": who})
+    heard = lambda who: client.get(f"{seats}/handoff", params={"user_id": who})
     assert heard(seats_owner).status_code == 409
     ok(client.post(f"{seats}/seats", json={"user_id": ann, "name": "Ann"}))
     assert heard(bo).status_code == 403
@@ -136,14 +132,13 @@ def test_typed_text_with_a_copyright_notice_is_refused_everywhere(client, make_u
     owner = make_user("Lee", "educator")
     code = ok(client.post("/api/sessions", json={"owner_id": owner, "topic": "Heat"}))["code"]
     base = f"/api/sessions/{code}"
-    def send(text):
-        return client.post(f"{base}/reference", data={"user_id": owner, "text": text})
+    send = lambda text: client.post(f"{base}/reference", data={"user_id": owner, "text": text})
     assert "copyright notice" in send(NOTICE).json()["detail"]
     ok(send(RIGHT + " Licensed under Creative Commons CC-BY."))
     ok(client.put(f"{base}/key-points", json={"user_id": owner, "key_points": HEAT}))
     speaker = make_user("Ann")
     assert say(client, base, speaker, NOTICE).status_code == 422
-    assert view(client, base, owner)["turns"] == []
+    assert [t["is_ai"] for t in view(client, base, owner)["turns"]] == [True]
     ok(say(client, base, speaker))
     ok(client.post(f"{base}/finish", json={"user_id": owner}))
     assert client.post(f"{base}/repairs", data={"user_id": speaker, "text": NOTICE}).status_code == 422
@@ -171,9 +166,8 @@ def test_a_new_reference_replaces_the_recording_and_tells_the_room(client, make_
     owner = make_user("Lee", "educator")
     made = ok(client.post("/api/sessions", json={"owner_id": owner, "topic": "Heat"}))
     base = f"/api/sessions/{made['code']}"
-    def send(name):
-        return ok(client.post(f"{base}/reference", data={"user_id": owner, "text": RIGHT, "consent": "true"},
-                                           files={"audio": (name, b"sound")}))
+    send = lambda name: ok(client.post(f"{base}/reference", data={"user_id": owner, "text": RIGHT, "consent": "true"},
+                                       files={"audio": (name, b"sound")}))
     first = send("a.webm")
     with client.websocket_connect(f"/ws/sessions/{made['code']}") as ws:
         for _ in range(100):
@@ -199,8 +193,7 @@ def test_replay_is_narrated_once_until_something_changes(client, make_user, monk
 
     monkeypatch.setattr(voice, "synthesize", synthesize)
     session = view(client, base, owner)
-    def play():
-        return ok(client.post(f"{base}/replay", json={"user_id": owner}))
+    play = lambda: ok(client.post(f"{base}/replay", json={"user_id": owner}))
     first = play()
     count = len(spoken)
     assert count and first["voiced"] and play() == first and len(spoken) == count
@@ -228,9 +221,8 @@ def test_replay_is_narrated_once_until_something_changes(client, make_user, monk
 def test_a_group_board_needs_two_people(client, make_user, db):
     _, code, base = room(client, make_user, visibility="public")
     ok(say(client, base, make_user("Ann")))
-    def ranked():
-        return [r for r in ok(client.get("/api/leaderboard", params={"scope": "group"}))
-                          if r["session_code"] == code]
+    ranked = lambda: [r for r in ok(client.get("/api/leaderboard", params={"scope": "group"}))
+                      if r["session_code"] == code]
     assert ranked() == []
     ok(say(client, base, make_user("Bo")))
     assert [r["members"] for r in ranked()] == [2]
@@ -267,16 +259,15 @@ def test_recordings_need_a_right_to_the_room(client, auth0, db):
     base = f"/api/sessions/{made['code']}"
     ref = ok(client.post(f"{base}/reference", data={"user_id": owner, "text": RIGHT, "consent": "true"},
                          files={"audio": ("r.webm", b"sound")}, headers=own))["reference_audio_url"]
-    def hear(url, head):
-        return client.get(url, headers=head).status_code
+    hear = lambda url, head: client.get(url, headers=head).status_code
     assert hear(ref, own) == 200 and hear(ref, out_head) == 403
     ok(client.put(f"{base}/key-points", json={"user_id": owner, "key_points": HEAT}, headers=own))
-    assert hear(ref, ann_head) == 200
-    first = ok(client.post(f"{base}/turns", data={"user_id": ann, "turn_index": 0, "text": RIGHT, "consent": "true"},
+    assert hear(ref, ann_head) == 403  # the first person hears the AI's opening turn, not the recording
+    first = ok(client.post(f"{base}/turns", data={"user_id": ann, "text": RIGHT, "consent": "true"},
                            files={"audio": ("a.webm", b"sound")}, headers=ann_head))["audio_url"]
     assert hear(first, ann_head) == 200 and hear(first, bo_head) == 200
     assert hear(ref, bo_head) == 403
-    second = ok(client.post(f"{base}/turns", data={"user_id": bo, "turn_index": 1, "text": RIGHT}, headers=bo_head))
+    second = ok(client.post(f"{base}/turns", data={"user_id": bo, "text": RIGHT}, headers=bo_head))
     assert second["audio_url"] is None
     assert hear(first, out_head) == 403
     ok(client.post(f"{base}/finish", json={"user_id": owner}, headers=own))
@@ -379,8 +370,7 @@ def test_a_client_that_leaves_before_signing_in_is_dropped(run, setting):
 
 
 def test_lecturer_accounts_can_be_limited_to_listed_addresses(client, auth0):
-    def ask(token, **body):
-        return client.post("/api/me", json=body, headers={"Authorization": f"Bearer {token}"})
+    ask = lambda token, **body: client.post("/api/me", json=body, headers={"Authorization": f"Bearer {token}"})
     assert ok(ask("open-teacher", role="educator"))["role"] == "educator"
     auth0(auth0_lecturer_emails=frozenset({"prof@uni.test"}))
     for token in ("fresh-student", "fresh-other:x@uni.test", "fresh-unproven:?prof@uni.test"):
@@ -423,7 +413,7 @@ def test_with_consent_rules_nothing_is_sent_unless_it_can_be_logged(client, make
     assert reply.status_code == 503 and "nothing was sent" in reply.json()["detail"]
     spoken = ok(speak(client, base, make_user("Ann")))
     assert spoken["transcript"] == RIGHT
-    mute = client.post(f"{base}/turns", data={"user_id": make_user("Bo"), "turn_index": 1, "consent": "true"},
+    mute = client.post(f"{base}/turns", data={"user_id": make_user("Bo"), "consent": "true"},
                        files={"audio": ("a.webm", b"sound")})
     assert mute.status_code == 503 and len(stored(session["id"])) == 1
     assert web.calls == []
@@ -436,9 +426,8 @@ def test_an_upload_search_stops_when_it_cannot_be_logged(client, make_user, sett
     fetched = []
     monkeypatch.setattr(uploadscan.cloud, "http", lambda *a, **k: fetched.append(a) or (200, {}, b"{}"))
     text = b"Tides come from the pull of the moon on the oceans while the sun adds a smaller pull of its own. " * 4
-    def send():
-        return client.post("/api/scan", data={"user_id": uid, "web_consent": "true"},
-                                   files={"file": ("t.txt", text)})
+    send = lambda: client.post("/api/scan", data={"user_id": uid, "web_consent": "true"},
+                               files={"file": ("t.txt", text)})
     ok(send())
     assert fetched
     assert [e["service"] for e in ok(client.get("/api/data-log", params={"user_id": uid}))][-1] == "web-search"

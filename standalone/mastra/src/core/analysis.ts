@@ -21,34 +21,8 @@ export function parseKeyPoints(text: string): Point[] {
   return points;
 }
 
-const DENIAL = new RegExp(
-  "(?<![\\p{L}\\p{N}])(?:none of (?:this|that|it) (?:means|shows|proves|says|suggests)" +
-    "|(?:this|that|it) (?:does not|doesnt) (?:mean|show|prove|say|suggest)" +
-    "|(?:(?:it|this|that) (?:is|was) (?:not|never)|(?:its|thats) (?:not|never)|(?:it|this|that) isnt) (?:true|the case|correct) that" +
-    "|(?:it is|its|this is|that is|thats) (?:false|untrue|wrong|a myth) (?:that|to say that|to think that)" +
-    "|(?:nobody|no one) (?:should )?(?:believes?|thinks?|says?) that)(?![\\p{L}\\p{N}])",
-  "u",
-);
-
-export function deniedPositions(text: string): Set<number> {
-  const covered = new Set<number>();
-  let start = 0;
-  for (const clause of text.split(/(?<=[.!?;:,])|(?<![\p{L}\p{N}_])(?=but(?![\p{L}\p{N}_]))/iu)) {
-    const toks = tokens(clause);
-    const joined = toks.join(" ");
-    const found = DENIAL.exec(joined);
-    if (found) {
-      const first = joined.slice(0, found.index + found[0].length).split(" ").length;
-      for (let i = first; i < toks.length; i++) covered.add(start + i);
-    }
-    start += toks.length;
-  }
-  return covered;
-}
-
 export function wrongPresent(text: string, phrase: string): boolean {
-  const denied = deniedPositions(text);
-  const seq = tokens(text).filter((w, i) => !STOP.has(w) && !denied.has(i)).map(stem);
+  const seq = tokens(text).filter((w) => !STOP.has(w)).map(stem);
   const sub = stems(phrase);
   const n = sub.length;
   if (n === 0) return false;
@@ -60,14 +34,13 @@ export function wrongPresent(text: string, phrase: string): boolean {
 
 export function negatedKeywords(text: string, keywords: Set<string>): string[] {
   const toks = tokens(text);
-  const denied = deniedPositions(text);
   const flagged: Array<[string, string]> = [];
   const plain = new Set<string>();
   toks.forEach((w, i) => {
     const k = stem(w);
     if (keywords.has(k)) {
       const window = toks.slice(Math.max(0, i - 2), i);
-      if (denied.has(i) || window.some((t) => NEG.has(t))) flagged.push([w, k]);
+      if (window.some((t) => NEG.has(t))) flagged.push([w, k]);
       else plain.add(k);
     }
   });
@@ -133,7 +106,7 @@ export type Change = {
 export function narrationLine(step: number, c: { to: string; dropped: string[]; introduced: string[]; to_phrase: string }): string {
   const d = c.dropped.join(" ");
   const i = c.to_phrase || c.introduced.join(" ");
-  if (c.to === "distorted" && d && i) return `Here, between ${step > 1 ? `student ${step - 1}` : "the lecturer"} and student ${step}, '${d}' became '${i}'. Let's test the difference.`;
+  if (c.to === "distorted" && d && i) return `Here, between student ${step - 1} and student ${step}, '${d}' became '${i}'. Let's test the difference.`;
   if (c.to === "distorted" && i) return `Here, student ${step} turned the idea into '${i}'. Let's test the difference.`;
   if (d) return `Here, student ${step} lost '${d}'. Let's find out why it went missing.`;
   return `Here, student ${step} changed the idea. Let's compare it with the lecturer's version.`;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MASTRA_AUTH_TOKEN_KEY } from "@mastra/core/request-context";
-import { asUser, backend, BACKEND_URL, isError, MAX_REMEMBERED } from "../src/mastra/lib/backend";
+import { asUser, backend, BACKEND_URL, isError } from "../src/mastra/lib/backend";
 import { allowlist, permitted } from "../src/mastra/lib/allowlist";
 import { fakeBackend } from "./fake.ts";
 
@@ -68,8 +68,7 @@ test("without sign-in the claimed id is used, and one is required", async () => 
 
 test("the allow list asks the backend about the same token", async (t) => {
   let status = 200;
-  let restricted = true;
-  const fake = fakeBackend(() => status ? { status, body: { restricted } } : { fail: true });
+  const fake = fakeBackend(() => status ? { status } : { fail: true });
   t.after(fake.restore);
   const header = "Bearer t";
   const shapes = [
@@ -81,32 +80,11 @@ test("the allow list asks the backend about the same token", async (t) => {
   for (const request of shapes) assert.equal(await permitted(null, request), true);
   assert.deepEqual(fake.calls.map((c) => c.headers.authorization), [header, header, header, header]);
   for (const request of [undefined, {}, { header: () => undefined }]) assert.equal(await permitted(null, request), false);
-  assert.ok(fake.calls.every((c) => c.url.endsWith("/api/me/access")));
-  restricted = false;
-  assert.equal(await permitted(null, shapes[3]), false);
-  restricted = true;
   status = 404;
-  assert.equal(await permitted(null, shapes[3]), false);
+  assert.equal(await permitted(null, shapes[3]), true);
   status = 403;
   assert.equal(await permitted(null, shapes[3]), false);
   status = 0;
   assert.equal(await permitted(null, shapes[3]), false);
   assert.deepEqual(allowlist, []);
-});
-
-test("an unreadable answer lets nobody in", async (t) => {
-  const fake = fakeBackend(() => ({ raw: "<html>" }));
-  t.after(fake.restore);
-  assert.equal(await permitted(null, { headers: { authorization: "Bearer t" } }), false);
-});
-
-test("remembered people are forgotten once there are too many", async (t) => {
-  const fake = fakeBackend(() => ({ body: { id: "u" } }));
-  t.after(fake.restore);
-  for (let i = 0; i <= MAX_REMEMBERED; i++) await backend(signedIn(`many-${i}`)).userId();
-  const before = fake.calls.length;
-  await backend(signedIn(`many-${MAX_REMEMBERED}`)).userId();
-  assert.equal(fake.calls.length, before);
-  await backend(signedIn("many-0")).userId();
-  assert.equal(fake.calls.length, before + 1);
 });

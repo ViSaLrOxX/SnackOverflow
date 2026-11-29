@@ -75,8 +75,8 @@ with TestClient(app) as c:
     expect(c.put(f"/api/sessions/{code}/key-points", headers=B, json={"user_id": bob["id"], "key_points": ["x"]}), 403)
     expect(c.put(f"/api/sessions/{code}/key-points", headers=A, json={"user_id": alice["id"],
            "key_points": ["Transfers heat", "Using external work"]}), 200)
-    expect(c.post(f"/api/sessions/{code}/turns", headers=A, data={"user_id": bob["id"], "turn_index": 0, "text": "hi"}), 403)
-    expect(c.post(f"/api/sessions/{code}/turns", headers=B, data={"user_id": bob["id"], "turn_index": 0, "text": "It moves heat using work."}), 200)
+    expect(c.post(f"/api/sessions/{code}/turns", headers=A, data={"user_id": bob["id"], "text": "hi"}), 403)
+    expect(c.post(f"/api/sessions/{code}/turns", headers=B, data={"user_id": bob["id"], "text": "It moves heat using work."}), 200)
     print("cross-user writes refused; owner and own-turn actions allowed")
 
     expect(c.get(f"/api/sessions/{code}", headers=B, params={"user_id": alice["id"]}), 403)

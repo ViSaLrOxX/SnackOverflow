@@ -26,10 +26,6 @@ function JoinById({ game }: { game: "boss" | "duel" }) {
   );
 }
 
-function keepAwards<T extends Boss | Duel>(next: T) {
-  return (shown: T | null): T => ({ ...next, xp_awarded: next.xp_awarded ?? shown?.xp_awarded });
-}
-
 function usePoll(active: boolean, fn: () => void) {
   useEffect(() => {
     if (!active) return;
@@ -102,7 +98,7 @@ export function BossBattle({ id }: { id?: string }) {
   const { busy, error, run } = useAction();
 
   const refresh = useCallback(() => {
-    api.boss(id!, me.id).then((next) => setBoss(keepAwards(next))).catch(() => undefined);
+    api.boss(id!, me.id).then(setBoss).catch(() => undefined);
   }, [id, me.id]);
   useEffect(() => {
     if (id) void run(async () => setBoss(await api.boss(id, me.id)));
@@ -185,7 +181,7 @@ export function DuelCard({ id }: { id?: string }) {
   const { busy, error, run } = useAction();
 
   const refresh = useCallback(() => {
-    api.duel(id!, me.id).then((next) => setDuel(keepAwards(next))).catch(() => undefined);
+    api.duel(id!, me.id).then(setDuel).catch(() => undefined);
   }, [id, me.id]);
   useEffect(() => {
     if (id) void run(async () => setDuel(await api.duel(id, me.id)));

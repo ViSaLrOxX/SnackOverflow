@@ -12,7 +12,6 @@ export interface HasRequestContext {
   requestContext?: { get(key: string): unknown };
 }
 
-export const MAX_REMEMBERED = 500;
 const userIdByToken = new Map<string, string>();
 
 export function backend(ctx?: HasRequestContext) {
@@ -59,7 +58,6 @@ export function backend(ctx?: HasRequestContext) {
       if (cached) return cached;
       const me = await send<{ id: string }>("POST", "/api/me", {});
       if (isError(me)) return me;
-      if (userIdByToken.size >= MAX_REMEMBERED) userIdByToken.clear();
       userIdByToken.set(token, me.id);
       return me.id;
     }

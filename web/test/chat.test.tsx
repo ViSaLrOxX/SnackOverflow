@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentChat } from "../src/components/AgentChat";
 import { answerApproval, loadThread, streamAgent, type StreamHandlers } from "../src/mastra";
-import { CoachPage } from "../src/pages/CoachPage";
 import { click, flush, resetWorld, submit, type } from "./helpers";
 
 vi.mock("../src/auth", async () => (await import("./helpers")).authModule);
@@ -41,7 +40,7 @@ function held() {
 }
 
 async function mount(props: Partial<Parameters<typeof AgentChat>[0]> = {}) {
-  const view = render(<AgentChat agent="arena" {...props} />);
+  const view = render(<AgentChat agent="tutor" {...props} />);
   await flush();
   return view;
 }
@@ -80,10 +79,10 @@ describe("chatting with a guide", () => {
   it("keeps one thread per learner, guide and room", async () => {
     const view = await mount();
     const first = vi.mocked(loadThread).mock.calls[0][1];
-    expect(localStorage.getItem("whisper:thread:u1:arena:main")).toBe(first);
-    view.rerender(<AgentChat agent="arena" scope="AB" />);
+    expect(localStorage.getItem("whisper:thread:u1:tutor:main")).toBe(first);
+    view.rerender(<AgentChat agent="tutor" scope="AB" />);
     await flush();
-    expect(localStorage.getItem("whisper:thread:u1:arena:AB")).not.toBe(first);
+    expect(localStorage.getItem("whisper:thread:u1:tutor:AB")).not.toBe(first);
     view.unmount();
     await mount();
     expect(vi.mocked(loadThread).mock.lastCall![1]).toBe(first);
@@ -92,9 +91,9 @@ describe("chatting with a guide", () => {
   it("streams a reply, showing what the guide is doing", async () => {
     const reply = held();
     await mount({ context: "[ctx]" });
-    await click("Give me a Misconception Detective case.");
+    await click("Can you help me with something I got wrong in my last chain?");
     expect(vi.mocked(streamAgent).mock.calls[0].slice(0, 3)).toEqual([
-      "arena", "[ctx]\n\nGive me a Misconception Detective case.", { thread: expect.any(String), resource: "u1" },
+      "tutor", "[ctx]\n\nCan you help me with something I got wrong in my last chain?", { thread: expect.any(String), resource: "u1" },
     ]);
     expect(body()).toContain("⋯ thinking");
     expect(button("New chat").disabled).toBe(true);
@@ -108,13 +107,13 @@ describe("chatting with a guide", () => {
     await reply.say((h) => h.onText("Hello "));
     await reply.say((h) => h.onText("there"));
     await reply.finish();
-    expect(bubbles()).toEqual(["Give me a Misconception Detective case.", "Hello there"]);
+    expect(bubbles()).toEqual(["Can you help me with something I got wrong in my last chain?", "Hello there"]);
     expect(button("Send").disabled).toBe(false);
     await submit(box());
     expect(vi.mocked(streamAgent).mock.lastCall![1]).toBe("more");
     expect(box().value).toBe("");
     await reply.finish();
-    expect(bubbles()).toEqual(["Give me a Misconception Detective case.", "Hello there", "more"]);
+    expect(bubbles()).toEqual(["Can you help me with something I got wrong in my last chain?", "Hello there", "more"]);
   });
 
   it("sends on Enter but not Shift+Enter or for blank messages", async () => {
@@ -172,7 +171,7 @@ describe("chatting with a guide", () => {
       h.onError!("But late");
     });
     await click(label);
-    expect(vi.mocked(answerApproval).mock.calls[0].slice(0, 3)).toEqual(["arena", approval, yes]);
+    expect(vi.mocked(answerApproval).mock.calls[0].slice(0, 3)).toEqual(["tutor", approval, yes]);
     expect(bubbles()).toEqual(["delete it", "Done"]);
     expect(screen.getByRole("alert").textContent).toContain("But late");
     expect(box().disabled).toBe(false);
@@ -236,18 +235,5 @@ describe("chatting with a guide", () => {
     expect([...log.querySelectorAll("td")].map((c) => c.textContent)).toEqual(["c", "d"]);
     expect([...log.querySelectorAll("ul li")].map((c) => c.textContent)).toEqual(["one", "two"]);
     expect([...log.querySelectorAll("ol li")].map((c) => c.textContent)).toEqual(["first", "second"]);
-  });
-});
-
-describe("guides page", () => {
-  it("switches between guides", async () => {
-    const view = render(<CoachPage agent="nobody" />);
-    await flush();
-    expect(vi.mocked(loadThread).mock.calls[0][0]).toBe("whisper-chain-host");
-    await click(/Study tutor/);
-    expect(window.location.hash).toBe("#/coach/tutor");
-    view.rerender(<CoachPage agent="tutor" />);
-    await flush();
-    expect(vi.mocked(loadThread).mock.lastCall![0]).toBe("tutor");
   });
 });

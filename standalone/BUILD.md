@@ -71,7 +71,7 @@ Nothing is ranked or scored per person. The timeline is about the idea, not the 
 
 ## Offline and cloud use
 
-Recordings are stored in `data/` on the laptop and never leave it by themselves. The offline comparison works without any key: it matches the key words of each point against each transcript, flags a point as wrong when a listed mistake appears or a key word is negated (including by an opening phrase such as "it is not true that", which covers the rest of its clause), and reports the first person where that happens. You type transcripts yourself in this mode.
+Recordings are stored in `data/` on the laptop and never leave it by themselves. The offline comparison works without any key: it matches the key words of each point against each transcript, flags a point as wrong when a listed mistake appears or a key word is negated, and reports the first person where that happens. You type transcripts yourself in this mode.
 
 The cloud parts are opt-in. Under "Consent for cloud use" you enter who agreed and tick what they agreed to, separately for Gemini and for ElevenLabs. Without a recorded consent for a service, the server refuses calls to it, whatever the buttons say. The Data section lists every call that was made and how many bytes were sent.
 

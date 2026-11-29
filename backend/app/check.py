@@ -6,13 +6,12 @@ from urllib.parse import urlsplit
 
 from . import db as database
 from .ai import llm
-from .ai.schemas import GuideReply, TeachingAdvice
+from .ai.schemas import GuideReply
 from .config import settings
 from .db import HYPERTABLES, ChainSession, EgressLog, SessionLocal, User, backend_name, hypertables, init_db
-from .services import billing, insights, voice
-from .wc import example_class
+from .services import voice
 
-NAMES = [*llm.ORDER, "cohere", "elevenlabs", "storage", "recommendation", "billing"]
+NAMES = [*llm.ORDER, "cohere", "elevenlabs", "storage"]
 
 
 def scrub(text: str) -> str:
@@ -63,34 +62,12 @@ async def check_storage() -> tuple[bool, str]:
     return True, detail
 
 
-async def check_recommendation() -> tuple[bool, str]:
-    candidates = llm._candidates("analysis")
-    if not candidates:
-        return False, "Set an AI provider key in backend/.env first (see .env.example)"
-    facts = insights.advice_facts(insights.summarise(example_class.data()))
-    provider = candidates[0]
-    try:
-        text = await llm._CALLS[provider](insights.ADVICE_SYSTEM, insights.advice_prompt(facts), TeachingAdvice)
-        made = TeachingAdvice.model_validate_json(text or "")
-    except Exception as e:
-        return False, scrub(f"{type(e).__name__}: {e}")[:400]
-    invented = insights.unsupported_figures(f"{made.recommendation} {made.why}", facts)
-    if invented:
-        return False, f"{provider} quoted figures that aren't in the results: {', '.join(invented)}"
-    return True, (f"{provider} wrote a recommendation for the made-up example class. Read it before relying on it.\n"
-                  f"{made.recommendation}\n{made.why}")
-
-
 async def check(provider: str) -> tuple[bool, str]:
     if provider == "storage":
         return await check_storage()
     if settings.offline_only:
         return False, "WHISPER_OFFLINE_ONLY=1 is set, so no call was made."
     await init_db()
-    if provider == "recommendation":
-        return await check_recommendation()
-    if provider == "billing":
-        return await billing.check()
     if provider == "cohere":
         if not settings.cohere_api_key:
             return False, "Set COHERE_API_KEY in backend/.env"

@@ -143,46 +143,17 @@ with TestClient(app) as c:
     def rate(item, value):
         return expect(c.put(f"/api/practice/{item['id']}/confidence", json={**mine, "confidence": value}))
 
-    def check(bank_id, value, text):
-        item = start(mode="check", bank_id=bank_id)
-        rate(item, value)
-        return expect(c.post(f"/api/practice/{item['id']}/answer", json={**mine, "text": text}))
-
     assert len(expect(c.get("/api/practice/questions"))) == len(QUESTIONS)
-    assert expect(c.get("/api/confidence", params=mine))["topics"] == []
 
-    item = start(mode="check", topic="electronics")
+    item = start(mode="tutor", topic="electronics")
     assert item["topic"] == "Electronics" and item["answer"] is None and item["reached"] == []
-    expect(c.post(f"/api/practice/{item['id']}/answer", json={**mine, "text": "It stays the same."}), 409)
+    expect(c.post("/api/practice", json={**mine, "mode": "check", "topic": "electronics"}), 422)
     expect(c.put(f"/api/practice/{item['id']}/confidence", json={**mine, "confidence": 101}), 422)
     for odd in (True, 50.5, "50"):
         expect(c.put(f"/api/practice/{item['id']}/confidence", json={**mine, "confidence": odd}), 422)
     expect(c.put(f"/api/practice/{item['id']}/confidence", json={"user_id": bo, "confidence": 5}), 404)
     rate(item, 50)
-    picked = next(q["id"] for q in QUESTIONS if q["question"] == item["question"])
-    done = expect(c.post(f"/api/practice/{item['id']}/answer", json={**mine, "text": SAMPLES[picked][0][0]}))
-    assert done["result"]["accuracy"] == 100 and done["result"]["calibration"] == "underconfident", done
-    expect(c.put(f"/api/practice/{item['id']}/confidence", json={**mine, "confidence": 90}), 409)
-    expect(c.post(f"/api/practice/{item['id']}/answer", json={**mine, "text": "Again."}), 409)
-
-    thermo = check("thermo-pump", 95, SAMPLES["thermo-pump"][1][0])
-    assert thermo["result"]["revise"] and thermo["result"]["calibration"] == "overconfident", thermo
-    assert all(row["point"].startswith("Idea ") for row in thermo["result"]["rows"]), thermo["result"]["rows"]
-    mech = check("mech-vacuum", 90, SAMPLES["mech-vacuum"][0][0])
-    assert mech["result"]["calibration"] == "calibrated", mech
-    report = expect(c.get("/api/confidence", params=mine))
-    got = {t["topic"]: (t["calibration"], t["revise"]) for t in report["topics"]}
-    assert got == {"Electronics": ("underconfident", False), "Thermodynamics": ("overconfident", True),
-                   "Mechanics": ("calibrated", False)}, got
-    assert report["topics"][0]["topic"] == "Thermodynamics" and report["overall"]["answers"] == 3
-    assert [r["topic"] for r in report["revision"]] == ["Thermodynamics"] and report["revision"][0]["can_tutor"]
-    assert "moves heat" not in json.dumps(report), "the report must not give the answer away"
-    assert expect(c.get("/api/confidence", params={"user_id": bo}))["topics"] == []
-    expect(c.post("/api/practice", json={"user_id": bo, "mode": "tutor",
-                                         "record_id": report["revision"][0]["record_id"]}), 404)
-    again = start(mode="tutor", record_id=report["revision"][0]["record_id"])
-    assert again["question"] == BY_ID["thermo-pump"]["question"] and again["answer"] is None
-    print("check yourself: confidence is taken first, then compared per topic; confident misses queue for revision")
+    print("tutor start: built-in questions, confidence rated before the first answer")
 
     talk = start(mode="tutor", bank_id="elec-resistor")
     assert talk["question"] == "Why do you think current decreases after passing through a resistor?"
@@ -204,8 +175,6 @@ with TestClient(app) as c:
     assert step["status"] == "resolved" and step["history"][-1]["text"] == socratic.DONE and len(step["answer"]) == 2
     assert step["result"]["accuracy"] == 0, "calibration keeps the unaided first answer"
     expect(c.post(f"/api/practice/{talk['id']}/reply", json={**mine, "text": "More."}), 409)
-    flagged = expect(c.get("/api/confidence", params=mine))
-    assert {t["topic"]: t["revise"] for t in flagged["topics"]}["Electronics"]
     print("socratic: the resistor dialogue leads from the misconception to energy without telling the answer")
 
     stuck = start(mode="tutor", bank_id="mech-vacuum")
@@ -230,52 +199,36 @@ with TestClient(app) as c:
     assert second["status"] == "resolved", second
     expect(c.post("/api/practice", json={**mine, "mode": "tutor", "topic": "Quantum tunnelling"}), 400)
     expect(c.post("/api/practice", json={**mine, "mode": "tutor"}), 400)
-    expect(c.post(f"/api/practice/{own['id']}/answer", json={**mine, "text": "x"}), 409)
     print("socratic: stuck learners get new angles, reveal opens after 3 tries, own facts work offline")
-
-    before = expect(c.get("/api/confidence", params=mine))["overall"]["answers"]
-
-    def answers():
-        return expect(c.get("/api/confidence", params=mine))["overall"]["answers"]
 
     case = expect(c.post("/api/challenges/detective",
                          json={**mine, "topic": "Circuits", "fact": "Current is conserved in a series circuit"}))
     got = expect(c.post(f"/api/challenges/{case['id']}/answer",
                         json={**mine, "answer": "No idea, looks fine.", "confidence": 80}))
-    assert got["calibration"]["confidence"] == 80 and "marked_by" not in got and answers() == before + 1
+    assert got["calibration"]["confidence"] == 80 and "marked_by" not in got
     got = expect(c.post("/api/daily/answer", json={**mine, "text": "Not sure at all.", "confidence": 75}))
-    assert got["calibration"]["confidence"] == 75 and answers() == before + 2
+    assert got["calibration"]["confidence"] == 75
     got = expect(c.post("/api/daily/answer", json={**mine, "text": "Still not sure.", "confidence": 5}))
-    assert got["calibration"] is None and answers() == before + 2, "only the first daily try counts"
+    assert got["calibration"] is None, "only the first daily try counts"
     expect(c.post("/api/daily/answer", json={"user_id": bo, "text": "No rating on the first try."}))
     got = expect(c.post("/api/daily/answer", json={"user_id": bo, "text": "Rated retry.", "confidence": 99}))
-    assert got["calibration"] is None and expect(c.get("/api/confidence", params={"user_id": bo}))["topics"] == []
+    assert got["calibration"] is None
     boss = expect(c.post("/api/boss", json=mine))
     got = expect(c.post(f"/api/boss/{boss['id']}/answer", json={**mine, "text": "It moves heat.", "confidence": 60}))
-    assert got["calibration"]["confidence"] == 60 and answers() == before + 3
+    assert got["calibration"]["confidence"] == 60
     duel = expect(c.post("/api/duels", json={**mine, "topic": "Heat", "key_points": ["Heat flows from hot to cold"]}))
     expect(c.post(f"/api/duels/{duel['id']}/submit",
                   json={**mine, "text": "Heat flows from hot to cold.", "confidence": 40}))
-    assert answers() == before + 3, "a duel is only scored once both people have explained"
     expect(c.post(f"/api/duels/{duel['id']}/submit",
                   json={"user_id": bo, "text": "Pressure builds up in the pipes.", "confidence": 90}))
-    assert answers() == before + 4
-    assert expect(c.get("/api/confidence", params={"user_id": bo}))["topics"][0]["calibration"] == "overconfident"
-    for mode, added in (("technical", 1), ("behavioural", 0)):
-        count = answers()
-        iv = expect(c.post("/api/interviews", json={**mine, "mode": mode, "topic": "Stacks"}))
-        got = expect(c.post(f"/api/interviews/{iv['id']}/answer",
-                            data={**mine, "text": "A stack is last in first out.", "confidence": "85"}))
-        assert (got["calibration"] is not None) == bool(added) and answers() == count + added, (mode, got)
-    expect(c.post(f"/api/interviews/{iv['id']}/answer", data={**mine, "text": "x", "confidence": "400"}), 422)
-    print("existing games: detective, daily, boss, duel and technical interview answers feed the same report")
+    print("arena games: detective, daily, boss and duel answers record confidence")
 
     room = expect(c.post("/api/sessions", json={"owner_id": bo, "topic": "Cells", "max_turns": 3, "offline": True}))
     code, base = room["code"], f"/api/sessions/{room['code']}"
     expect(c.post(f"{base}/reference", data={"user_id": bo, "text": "Mitochondria release energy from glucose."}))
     expect(c.put(f"{base}/key-points",
                  json={"user_id": bo, "key_points": ["Mitochondria release energy from glucose | wrong: create energy"]}))
-    turn = expect(c.post(f"{base}/turns", data={**mine, "turn_index": 0, "text": "Mitochondria create energy from nothing."}))
+    turn = expect(c.post(f"{base}/turns", data={**mine, "text": "Mitochondria create energy from nothing."}))
     expect(c.post("/api/practice", json={"user_id": bo, "mode": "tutor", "session_code": code,
                                          "turn_id": turn["turn_id"] if "turn_id" in turn else turn["id"]}), 403)
     expect(c.post("/api/practice", json={**mine, "mode": "tutor", "session_code": code, "turn_id": turn["id"]}), 403)
@@ -285,8 +238,6 @@ with TestClient(app) as c:
     rate(hidden, 99)
     expect(c.post(f"/api/practice/{hidden['id']}/reply", json={**mine, "text": "They create energy."}))
     agent = {"X-Whisper-Client": "agent"}
-    assert "Cells" in [t["topic"] for t in expect(c.get("/api/confidence", params=mine))["topics"]]
-    assert "Cells" not in [t["topic"] for t in expect(c.get("/api/confidence", params=mine, headers=agent))["topics"]]
     expect(c.get(f"/api/practice/{hidden['id']}", params=mine, headers=agent), 403)
     assert model_calls == [], "without consent nothing reaches a model"
     print("rooms: guidance on your own turn only; offline-room results stay away from agents and cloud")
@@ -364,7 +315,6 @@ with TestClient(app) as c:
 
     expect(c.delete(base, params={"user_id": bo}))
     expect(c.get(f"/api/practice/{hidden['id']}", params=mine), 404)
-    assert "Cells" not in [t["topic"] for t in expect(c.get("/api/confidence", params=mine))["topics"]]
-    print("room deletion removes its practice questions and calibration results")
+    print("room deletion removes its practice questions")
 
 print("ALL LEARNING CHECKS PASSED")

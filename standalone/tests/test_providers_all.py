@@ -54,15 +54,13 @@ class Providers(unittest.TestCase):
         self.assertEqual(seen[0][0], "/v1/chat/completions")
         self.assertEqual(seen[0][1], "Bearer mk")
         self.assertEqual(json.loads(seen[0][3])["model"], "mistral-small-latest")
-        srv.shutdown()
-        srv.server_close()
+        srv.shutdown(); srv.server_close()
 
     def test_mistral_json(self):
         srv, url, seen = start(body={"choices": [{"message": {"content": "{\"a\": 1}"}}]})
         os.environ.update({"MISTRAL_API_KEY": "mk", "MISTRAL_BASE_URL": url})
         self.assertEqual(cloud.llm_json("mistral", "x"), {"a": 1})
-        srv.shutdown()
-        srv.server_close()
+        srv.shutdown(); srv.server_close()
 
     def test_openrouter_default_is_deepseek(self):
         self.assertTrue(cloud.settings()["openrouter_model"].startswith("deepseek/"))
@@ -102,8 +100,7 @@ class Providers(unittest.TestCase):
                            "OPENROUTER_API_KEY": "ok", "OPENROUTER_BASE_URL": url})
         for p in ("mistral", "groq", "openrouter"):
             self.assertTrue(cloud.live_check(p)["ok"], p)
-        srv.shutdown()
-        srv.server_close()
+        srv.shutdown(); srv.server_close()
 
     def test_failed_check_scrubs_the_key(self):
         srv, url, seen = start(status=401, body={"error": "bad"})
@@ -111,16 +108,14 @@ class Providers(unittest.TestCase):
         r = cloud.live_check("mistral")
         self.assertFalse(r["ok"])
         self.assertNotIn("secret-mistral-key", r["detail"])
-        srv.shutdown()
-        srv.server_close()
+        srv.shutdown(); srv.server_close()
 
     def test_elevenlabs_free_tier_block_is_explained(self):
         srv, url, seen = start(status=401, body={"detail": {"status": "detected_unusual_activity"}})
         os.environ.update({"ELEVENLABS_API_KEY": "ek", "ELEVENLABS_BASE_URL": url})
         r = cloud.live_check("elevenlabs")
         self.assertFalse(r["ok"])
-        srv.shutdown()
-        srv.server_close()
+        srv.shutdown(); srv.server_close()
 
 
 class Consent(Base):

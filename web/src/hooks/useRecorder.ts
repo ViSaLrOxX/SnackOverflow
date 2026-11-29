@@ -11,12 +11,6 @@ export function useRecorder(maxSeconds = 60) {
   const recorder = useRef<MediaRecorder | null>(null);
   const timer = useRef<number | null>(null);
   const generation = useRef(0);
-  const preview = useRef<string | null>(null);
-
-  const releasePreview = () => {
-    if (preview.current) URL.revokeObjectURL(preview.current);
-    preview.current = null;
-  };
 
   const clearTimer = () => {
     if (timer.current !== null) window.clearInterval(timer.current);
@@ -29,13 +23,13 @@ export function useRecorder(maxSeconds = 60) {
   }, []);
 
   const start = useCallback(async () => {
-    if (!supported || recorder.current?.state === "recording") return;
+    if (!supported) return;
     const mine = ++generation.current;
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
-      if (mine === generation.current) setState("denied");
+      setState("denied");
       return;
     }
     if (mine !== generation.current) {
@@ -48,12 +42,12 @@ export function useRecorder(maxSeconds = 60) {
     rec.onstop = () => {
       stream.getTracks().forEach((t) => t.stop());
       if (mine !== generation.current) return;
-      clearTimer();
       const b = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
-      releasePreview();
-      preview.current = URL.createObjectURL(b);
       setBlob(b);
-      setUrl(preview.current);
+      setUrl((old) => {
+        if (old) URL.revokeObjectURL(old);
+        return URL.createObjectURL(b);
+      });
       setState("done");
     };
     recorder.current = rec;
@@ -72,15 +66,16 @@ export function useRecorder(maxSeconds = 60) {
     generation.current++;
     stop();
     setBlob(null);
-    releasePreview();
-    setUrl(null);
+    setUrl((old) => {
+      if (old) URL.revokeObjectURL(old);
+      return null;
+    });
     setSeconds(0);
     setState(supported ? "idle" : "unsupported");
   }, [stop, supported]);
 
   useEffect(() => () => {
     generation.current++;
-    releasePreview();
     clearTimer();
     if (recorder.current?.state === "recording") recorder.current.stop();
   }, []);

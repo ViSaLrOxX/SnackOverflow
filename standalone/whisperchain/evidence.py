@@ -20,8 +20,7 @@ def closest_sentence(text, point_text):
 def verified(quote, transcript):
     if not quote:
         return False
-    def flat(s):
-        return re.sub(r"\s+", " ", s.lower()).strip()
+    flat = lambda s: re.sub(r"\s+", " ", s.lower()).strip()
     return flat(quote) in flat(transcript)
 
 

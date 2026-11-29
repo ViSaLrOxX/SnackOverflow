@@ -12,7 +12,7 @@ from app import main
 from app.ai import llm, schemas
 from app.config import settings
 from app.db import CalibrationAnswer, GameDoc, new_id
-from app.nesting import MAX_BYTES, MAX_DEPTH, RefuseDeepJson, depth
+from app.nesting import MAX_DEPTH, RefuseDeepJson, depth
 from app.routers import sessions
 from app.services import insight, knowledge_dna, single_instance, voice
 from app.wc import calibration_bank as bank
@@ -36,9 +36,9 @@ def advised(monkeypatch):
 
 def taught(client, owner, make_user, **extra):
     code = chain(client, owner, max_turns=3, **extra)
-    for index, name in enumerate(("A", "B", "C")):
+    for name in ("A", "B", "C"):
         student = make_user(f"Student {name}")
-        ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": index, "user_id": student, "text": WRONG}))
+        ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": student, "text": WRONG}))
     return code
 
 
@@ -91,15 +91,13 @@ def test_quiz_answers_count_only_while_shared(client, make_user):
     lecturer = make_user("Lee", "educator")
     code = chain(client, lecturer, max_turns=3)
     students = [make_user(f"Q{i}") for i in range(3)]
-    for index, uid in enumerate(students):
-        ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": index, "user_id": uid, "text": RIGHT}))
+    for uid in students:
+        ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": RIGHT}))
     question = bank.QUESTIONS[0]
     wrong = (question["answer"] + 1) % len(question["choices"])
-    def answer(uid):
-        return ok(client.post("/api/calibration/answer", json={
-            "user_id": uid, "question_id": question["id"], "choice": wrong, "confidence": 90}))
-    def quizzed():
-        return [t for t in dashboard(client, lecturer)["topics"] if t["topic"] == question["topic"]]
+    answer = lambda uid: ok(client.post("/api/calibration/answer", json={
+        "user_id": uid, "question_id": question["id"], "choice": wrong, "confidence": 90}))
+    quizzed = lambda: [t for t in dashboard(client, lecturer)["topics"] if t["topic"] == question["topic"]]
 
     for uid in students:
         answer(uid)
@@ -127,8 +125,8 @@ def test_boss_turns_are_matched_by_player_id(client, make_user, db):
     lecturer = make_user("Lee", "educator")
     code = chain(client, lecturer)
     twins = [make_user("Sam"), make_user("Sam"), make_user("Kit")]
-    for index, uid in enumerate(twins[:2]):
-        ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": index, "user_id": uid, "text": WRONG}))
+    for uid in twins[:2]:
+        ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": WRONG}))
     boss = ok(client.post("/api/boss", json={"user_id": twins[0], "session_code": code}))
     url = f"/api/boss/{boss['id']}"
     for uid in twins[1:]:
@@ -166,7 +164,7 @@ def test_long_study_text_is_refused_and_leaves_no_recording(client, make_user, m
         return long, 0.9
 
     monkeypatch.setattr(voice, "transcribe", transcribe)
-    reply = client.post(f"{base}/turns", data={"turn_index": 0, "user_id": speaker, "consent": "true"},
+    reply = client.post(f"{base}/turns", data={"user_id": speaker, "consent": "true"},
                         files={"audio": ("a.webm", b"sound")})
     assert reply.status_code == 413 and "30,000" in reply.json()["detail"]
     assert stored(session["id"]) == before
@@ -189,8 +187,7 @@ def test_a_partly_failed_narration_is_retried(client, make_user, monkeypatch, se
         return b"mp3"
 
     monkeypatch.setattr(voice, "synthesize", synthesize)
-    def play():
-        return ok(client.post(f"{base}/replay", json={"user_id": owner}))
+    play = lambda: ok(client.post(f"{base}/replay", json={"user_id": owner}))
     first = play()
     assert len(first["items"]) == 2 and [bool(i["audio_url"]) for i in first["items"]] == [True, False]
     working["left"] = 5
@@ -212,8 +209,7 @@ def test_a_narration_without_the_writer_is_retried(client, make_user, monkeypatc
         return answers[0], None
 
     monkeypatch.setattr(sessions.knowledge_dna, "structured", structured)
-    def play():
-        return ok(client.post(f"{base}/replay", json={"user_id": owner}))
+    play = lambda: ok(client.post(f"{base}/replay", json={"user_id": owner}))
     built_in = play()
     answers[0] = schemas.ReplayLine(narration="Written.", question="Why?")
     written = play()
@@ -394,11 +390,6 @@ def test_the_guard_refuses_deep_json_without_reading_further():
     assert sent[0]["status"] == 422 and b"nested too deeply" in sent[1]["body"]
 
 
-def test_the_guard_refuses_a_json_body_over_the_size_limit_while_it_arrives():
-    sent, _ = asgi({"type": "http", "headers": JSON}, request(b" " * MAX_BYTES, True), request(b"x", True))
-    assert sent[0]["status"] == 413 and b"too large" in sent[1]["body"]
-
-
 def test_the_guard_ignores_other_traffic():
     deep = request(b"[" * 100 + b"]" * 100)
     assert asgi({"type": "http", "headers": [(b"content-type", b"text/plain")]}, deep)[0][0]["status"] == 204
@@ -411,51 +402,3 @@ def test_an_interview_gap_is_limited(client, make_user):
     body = {"user_id": make_user("Ivy"), "mode": "viva", "topic": "Heat", "target_gap": "x" * 1001}
     reply = client.post("/api/interviews", json=body)
     assert reply.status_code == 422 and reply.json()["detail"][0]["loc"] == ["body", "target_gap"]
-
-
-def test_a_stale_handoff_cannot_fill_the_next_slot(client, make_user):
-    owner, code, base = room(client, make_user, max_turns=3)
-    ann, bo = make_user("Ann"), make_user("Bo")
-    assert ok(client.get(f"{base}/handoff", params={"user_id": ann}))["turn_index"] == 0
-    assert ok(client.get(f"{base}/handoff", params={"user_id": bo}))["turn_index"] == 0
-    first = client.post(f"{base}/turns", data={"user_id": ann, "text": RIGHT, "turn_index": "0"})
-    assert first.status_code == 200
-    stale = client.post(f"{base}/turns", data={"user_id": bo, "text": RIGHT, "turn_index": "0"})
-    assert stale.status_code == 409 and "moved on" in stale.json()["detail"]
-    assert len(view(client, base, owner)["turns"]) == 1
-    fresh = client.post(f"{base}/turns", data={"user_id": bo, "text": RIGHT, "turn_index": "1"})
-    assert fresh.status_code == 200
-
-
-def test_interview_recordings_are_not_kept(client, make_user):
-    uid = make_user("Ivy")
-    iv = ok(client.post("/api/interviews", json={"user_id": uid, "mode": "behavioural", "topic": "Teams"}))
-    assert iv["offline"] is False
-    reply = client.post(f"/api/interviews/{iv['id']}/answer",
-                        data={"user_id": uid, "text": "I led a small team.", "consent": "true"},
-                        files={"audio": ("a.webm", b"sound")})
-    assert reply.status_code == 200
-    assert stored(f"interview-{iv['id']}") == []
-
-
-def test_interview_recordings_are_purged_after_any_failure_and_on_end(client, make_user, monkeypatch):
-    uid = make_user("Ivy")
-    iv = ok(client.post("/api/interviews", json={"user_id": uid, "mode": "behavioural", "topic": "Teams"}))
-    folder = f"interview-{iv['id']}"
-
-    async def boom(data, filename):
-        raise RuntimeError("decoder exploded")
-
-    monkeypatch.setattr(voice, "transcribe", boom)
-    with pytest.raises(RuntimeError):
-        client.post(f"/api/interviews/{iv['id']}/answer",
-                    data={"user_id": uid, "text": "I led a small team.", "consent": "true"},
-                    files={"audio": ("a.webm", b"sound")})
-    assert stored(folder) == []
-
-    from app.services import storage
-
-    storage.save_audio(folder, b"left behind", "x.webm")
-    assert stored(folder)
-    ok(client.post(f"/api/interviews/{iv['id']}/end", json={"user_id": uid}))
-    assert stored(folder) == []

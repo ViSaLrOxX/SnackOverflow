@@ -62,14 +62,6 @@ class PgStoreTests(unittest.TestCase):
         self.assertEqual(len(self.store.doc_list("room")) >= 1, True)
         self.assertIsNone(self.store.doc_get("room", "NOPE"))
 
-    def test_lookup_finds_a_room_by_session_id(self):
-        doc = self.store.create({"title": "Old room"})
-        room = {"code": "OLD123", "session": doc["id"]}
-        self.store.doc_put("room", room["code"], room)
-        self.assertEqual(self.store.room_for_session(doc["id"]), room)
-        self.assertIsNone(self.store.room_for_session("missing"))
-        self.store.delete_session(doc["id"])
-
     def test_audio_stays_local(self):
         self.store.save_audio("sid", 0, b"abc")
         self.assertEqual(self.store.load_audio("sid", 0), b"abc")
@@ -125,29 +117,6 @@ class PgStoreTests(unittest.TestCase):
         self.assertIsInstance(rs.impl, Store)
         self.assertEqual(rs.get(doc["id"])["title"], "after")
         self.assertEqual(len([m for m in msgs if "switching to SQLite" in m]), 1)
-
-    def test_changes_made_while_it_was_away_are_copied_back(self):
-        from whisperchain import store_pg
-        held = self.store.create({"title": "before", "steps": [{"transcript": "one"}]})
-        away = store_pg.FallbackStore(self.dir)
-        away.save(dict(held, title="during", steps=[{"transcript": "two"}]))
-        made = away.create({"title": "new", "steps": [{"transcript": "three"}]})
-        away.log_egress(made["id"], "gemini", "analyse", 7)
-        away.doc_put("room", "COPY", {"code": "COPY", "session": made["id"]})
-        with self.assertRaises(store_pg.StorageUnavailable):
-            away.delete_session(held["id"])
-        messages = []
-        opened = store_pg.open_store(self.dir, self.url, messages.append)
-        self.assertIn("copied 4 record(s)", messages[-1])
-        self.assertEqual(opened.get(held["id"])["title"], "during")
-        self.assertEqual(opened.get(made["id"])["title"], "new")
-        self.assertEqual([(r["service"], r["bytes"]) for r in opened.egress(made["id"])], [("gemini", 7)])
-        self.assertEqual(opened.doc_get("room", "COPY")["session"], made["id"])
-        rows = opened.impl.db.execute("select text from wc_steps where session=%s", (held["id"],)).fetchall()
-        self.assertEqual(rows, [("two",)])
-        for doc in (held, made):
-            opened.delete_session(doc["id"])
-        opened.impl.db.close()
 
     def test_delete_removes_docs_that_point_at_the_session(self):
         doc = self.store.create({"title": "d"})

@@ -1,8 +1,6 @@
 import { Agent } from "@mastra/core/agent";
 import { getKnowledgeDNA, getSession, getTutorPack } from "../tools/chain";
-import {
-  answerDetectiveCase, answerInterview, endInterview, getLeaderboard, newDetectiveCase, startInterview,
-} from "../tools/learning";
+import { answerDetectiveCase, getLeaderboard, newDetectiveCase } from "../tools/learning";
 import { getProfile, registerUser, setLeaderboardOptIn } from "../tools/users";
 import {
   answerDailyChallenge, attackBoss, getDailyChallenge, joinBossBattle, startBossBattle,
@@ -29,32 +27,8 @@ How to tutor:
   (e.g. "What's the difference between moving heat and producing heat?").
 - Use simple analogies. Keep turns under four sentences.
 - When they can state the idea correctly in their own words, say so, offer the "Remember" points and a
-  YouTube link from the tutor pack, and suggest the Arena detective or an interview to lock it in.
+  YouTube link from the tutor pack, and suggest an Arena detective case to lock it in.
 - Talk only about what the recorded evidence shows, never about what they were "thinking".
-`,
-});
-
-export const interviewer = new Agent({
-  id: "interviewer",
-  name: "Interviewer",
-  description: "Whisper Interview: technical, behavioural, graduate and viva practice with formative feedback.",
-  model: MODEL,
-  memory,
-  tools: { registerUser, getProfile, startInterview, answerInterview, endInterview },
-  instructions: `
-You run Whisper Interview practice sessions.
-
-${SHARED_RULES}
-
-- Ask which type they want (technical, behavioural, graduate recruitment, academic viva), whether they have a
-  topic (if not, the backend targets their latest knowledge gap), and whether they want pressure mode.
-- Pressure mode means tougher follow-ups. Remind them they can switch it off at any time; if they ask, stop
-  applying pressure in your tone and note it.
-- start-interview, then ask the returned question exactly. Store the interview id in working memory.
-- Pass each answer to answer-interview word for word. Share the four scores (1-5), one strength, one
-  improvement and the exercise briefly, then ask the next question it returns.
-- When they're done, end-interview and summarise. Always say this is formative practice, not a prediction of
-  hiring outcomes.
 `,
 });
 

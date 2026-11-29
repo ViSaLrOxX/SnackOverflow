@@ -27,11 +27,7 @@ $("ask").onclick = async () => {
   }
   const names = $<HTMLInputElement>("names").value.split(",").map((s) => s.trim()).filter(Boolean);
   const on = $<HTMLInputElement>("consent").checked;
-  const saved = await api("POST", `/api/sessions/${sessionId}/consent`, { names, gemini: on });
-  if (saved.status !== 200) {
-    out.textContent = (saved.json as AskReply).error || "The consent choice could not be saved";
-    return;
-  }
+  await api("POST", `/api/sessions/${sessionId}/consent`, { names, gemini: on });
   const r = await api("POST", "/agents/facilitator", { session_id: sessionId, question: $<HTMLTextAreaElement>("q").value });
   const j = r.json as AskReply;
   out.textContent = j.reply ? `${j.reply} (${j.engine}${j.note ? ", " + j.note : ""})` : j.error || "Something went wrong";

@@ -14,12 +14,11 @@ from .. import datalog
 from ..config import settings
 from ..db import ChainSession, KeyPoint, get_db, new_id
 from ..services import knowledge_dna, storage
-from ..services.knowledge_dna import KEY_POINT_LIMIT
 from ..wc import drift, uploadscan
 from ..wc.judge import parse_key_point
 from ..wc.sample import SAMPLE
-from .common import TEXT_LIMIT, actor, get_user, removed_on_failure, screen_text
-from .sessions import add_turn, clean_course, load, require_owner, session_view
+from .common import TEXT_LIMIT, actor, get_user, screen_text
+from .sessions import add_turn, clean_course, session_view
 
 router = APIRouter(prefix="/api", tags=["extras"])
 
@@ -56,15 +55,13 @@ async def sample_chain(body: UserRef, db: AsyncSession = Depends(get_db)) -> dic
                            [parse_key_point(line) for line in SAMPLE["key_points"]], texts[0])
     session.reference_audio = await asyncio.to_thread(
         storage.save_audio, session.id, SAMPLE["audio"](0), "voice0.wav")
-    async with removed_on_failure([session.reference_audio]):
-        db.add(session)
-        await db.commit()
+    db.add(session)
+    await db.commit()
     with datalog.scope(session.id, offline=True):
         for i, text in enumerate(texts[1:], 1):
             path = await asyncio.to_thread(storage.save_audio, session.id, SAMPLE["audio"](i), f"voice{i}.wav")
-            async with removed_on_failure([path]):
-                await add_turn(db, session, text=text, display_name=f"Sample voice {i} (synthetic)", is_ai=True,
-                               input_mode="audio", audio_path=path)
+            await add_turn(db, session, text=text, display_name=f"Sample voice {i} (synthetic)", is_ai=True,
+                           input_mode="audio", audio_path=path)
     return session_view(session, user.id)
 
 
@@ -77,7 +74,7 @@ async def lecture_to_chain(body: Lecture, db: AsyncSession = Depends(get_db)) ->
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     session = _new_session(user.id, body.title.strip() or "Lecture notes", body.students, body.offline,
-                           [(drift.key_point(s, KEY_POINT_LIMIT), []) for s in sentences], " ".join(sentences))
+                           [(s.rstrip(".!?"), []) for s in sentences], " ".join(sentences))
     session.course = clean_course(body.course)
     db.add(session)
     await db.commit()
@@ -130,11 +127,8 @@ def _library_path(user_id: str):
 
 @router.post("/scan")
 async def scan_upload(user_id: str = Form(...), file: UploadFile = File(...), web_consent: bool = Form(False),
-                      room_code: str | None = Form(None, max_length=8), db: AsyncSession = Depends(get_db)) -> dict:
+                      db: AsyncSession = Depends(get_db)) -> dict:
     user = await get_user(db, user_id)
-    room = await load(db, room_code) if room_code is not None else None
-    if room is not None:
-        require_owner(room, user.id)
     data = await file.read(uploadscan.MAX_UPLOAD + 1)
     if not data:
         raise HTTPException(400, "The file is empty")
@@ -145,8 +139,6 @@ async def scan_upload(user_id: str = Form(...), file: UploadFile = File(...), we
     allowed, reason = web_consent, "Tick the web search box to look for the source online."
     if settings.offline_only:
         allowed, reason = False, "Offline only mode is on, so the source search was skipped."
-    elif room is not None and room.offline:
-        allowed, reason = False, "This room is offline, so the source search was skipped."
     unlogged: list[datalog.DataLogUnavailable] = []
 
     async def note(*call) -> None:

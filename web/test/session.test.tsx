@@ -196,7 +196,7 @@ describe("taking a turn", () => {
     expect(body()).toContain("translated to English");
     await type(screen.getByPlaceholderText("Explain it in your own words…"), "La chaleur bouge");
     await submit(button(/Pass it on/));
-    expect(server.last("POST", "turns").body).toEqual({ user_id: "u1", consent: "false", text: "La chaleur bouge", lang: "fr", turn_index: "0" });
+    expect(server.last("POST", "turns").body).toEqual({ user_id: "u1", consent: "false", text: "La chaleur bouge", lang: "fr" });
     await update(room({
       is_owner: false, turns: [turn(0, {
         user_id: "u1", translation: "Heat moves", transcription_concerns: "noisy",
@@ -481,71 +481,5 @@ describe("after the chain", () => {
     const before = server.sent("GET", "/dna").length;
     await update(finished({ repairs: [{ id: "a", kind: "group_repair", text: "x", score: 1, success: true, results: [], created_at: "" }] }));
     expect(server.sent("GET", "/dna").length).toBe(before + 1);
-  });
-});
-
-describe("room recording and handoff regressions", () => {
-  it("keeps offline uploads local and saves a consenting recording with a typed transcript", async () => {
-    resetWorld({}, { speech_to_text: true });
-    installMicrophone({});
-    const setup = room({ offline: true, status: "reference_pending", reference_text: null, key_points: [] });
-    const { server } = await open(setup, {
-      "POST /api/scan": { filename: "notes.txt", flagged: false, status: "passed", flags: [], notices: [], stages: [] },
-      "POST /api/sessions/AB123/reference": setup,
-    });
-    const picker = screen.getByLabelText("File to check");
-    expect(screen.queryByText(/Also search the web/)).toBeNull();
-    await act(async () => {
-      fireEvent.change(picker, { target: { files: [new File(["Local notes"], "notes.txt")] } });
-    });
-    expect(server.last("POST", "/api/scan").body).toMatchObject({ web_consent: "false", room_code: "AB123" });
-    await click("Record", "tab");
-    await click(/Start recording/);
-    await click(/Stop/);
-    const save = button("Save explanation");
-    expect(save.disabled).toBe(true);
-    await click(/I consent/, "checkbox");
-    expect(save.disabled).toBe(true);
-    await type(screen.getByPlaceholderText("What you said (fallback transcript)"), "Heat pumps transfer heat.");
-    await submit(save);
-    expect(server.last("POST", "/reference").body).toMatchObject({
-      consent: "true", text: "Heat pumps transfer heat.", audio: expect.any(File),
-    });
-    removeMicrophone();
-  });
-
-  it("shows a stale handoff conflict and sends the latest index after reopening the whisper", async () => {
-    const { server, update } = await open(room({ is_owner: false }), {
-      "GET /api/sessions/AB123/handoff": { turn_index: 0, from: "Guide", is_ai: false, audio_url: null, transcript: "Old wording." },
-      "POST /api/sessions/AB123/turns": fail("The chain has moved on. Hear the latest whisper before submitting.", 409),
-    });
-    await click("Hear the previous whisper");
-    await type(screen.getByPlaceholderText("Explain it in your own words…"), "My first explanation.");
-    await submit(button(/Pass it on/));
-    expect(body()).toContain("The chain has moved on.");
-    expect(server.last("POST", "/turns").body.turn_index).toBe("0");
-    await update(room({ is_owner: false, turns: [turn(0, { user_id: "u2" })] }));
-    server.routes["GET /api/sessions/AB123/handoff"] = {
-      turn_index: 1, from: "Ben", is_ai: false, audio_url: null, transcript: "New wording.",
-    };
-    server.routes["POST /api/sessions/AB123/turns"] = turn(1);
-    await click("Hear the previous whisper");
-    expect(body()).toContain("New wording.");
-    await type(screen.getByPlaceholderText("Explain it in your own words…"), "My revised explanation.");
-    await submit(button(/Pass it on/));
-    expect(server.last("POST", "/turns").body.turn_index).toBe("1");
-  });
-
-  it("surfaces other submission failures without treating them as a stale handoff", async () => {
-    const { server } = await open(room({ is_owner: false }), {
-      "GET /api/sessions/AB123/handoff": { turn_index: 0, from: "Guide", is_ai: false, audio_url: null, transcript: "Heat moves." },
-      "POST /api/sessions/AB123/turns": fail("Write a longer explanation.", 400),
-    });
-    const refreshes = server.sent("GET", "/api/sessions/AB123?").length;
-    await click("Hear the previous whisper");
-    await type(screen.getByPlaceholderText("Explain it in your own words…"), "Here is my explanation.");
-    await submit(button(/Pass it on/));
-    expect(body()).toContain("Write a longer explanation.");
-    expect(server.sent("GET", "/api/sessions/AB123?")).toHaveLength(refreshes);
   });
 });

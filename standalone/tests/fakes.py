@@ -61,7 +61,7 @@ class FakeCloud:
                         text = side_reply(parts[0]["text"])
                     elif req.get("generationConfig", {}).get("responseMimeType") == "application/json":
                         prompt = parts[0]["text"]
-                        ids = [row.split(":")[0] for row in prompt.split("Key points:")[1].split("Transcripts:")[0].strip().splitlines()]
+                        ids = [l.split(":")[0] for l in prompt.split("Key points:")[1].split("Transcripts:")[0].strip().splitlines()]
                         pts = []
                         for k in ids:
                             pts.append({"id": k, "statuses": ["survived", "survived", "weakened", "distorted", "lost"],
@@ -89,7 +89,7 @@ class FakeCloud:
                         self.end_headers()
                         return
                     if "response_format" in req and "Key points:" in prompt:
-                        ids = [row.split(":")[0] for row in prompt.split("Key points:")[1].split("Transcripts:")[0].strip().splitlines()]
+                        ids = [l.split(":")[0] for l in prompt.split("Key points:")[1].split("Transcripts:")[0].strip().splitlines()]
                         pts = [{"id": k, "statuses": ["survived", "survived", "weakened", "distorted", "lost"],
                                 "first_change_step": 2, "from_phrase": "moves heat", "to_phrase": "makes heat",
                                 "explanation": "Student 2 softened the claim.", "test_question": "q", "expected_answer": "a"} for k in ids]

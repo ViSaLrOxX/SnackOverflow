@@ -1,5 +1,4 @@
 import json
-from http.cookiejar import CookieJar
 import os
 import tempfile
 import threading
@@ -24,8 +23,6 @@ class Base(unittest.TestCase):
         if self.keys:
             os.environ.update({"GEMINI_API_KEY": "gk", "ELEVENLABS_API_KEY": "ek", "ELEVENLABS_AGENT_ID": "agent1",
                                "GEMINI_BASE_URL": self.fake.url, "ELEVENLABS_BASE_URL": self.fake.url})
-        self.cookies = CookieJar()
-        self.http = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.cookies))
         self.tmp = tempfile.TemporaryDirectory()
         self.srv = build_server("127.0.0.1", 0, self.tmp.name)
         self.base = "http://127.0.0.1:%d" % self.srv.server_address[1]
@@ -41,7 +38,7 @@ class Base(unittest.TestCase):
             if v is not None:
                 os.environ[k] = v
 
-    def call(self, method, path, body=None, raw=None, ctype=None, member=True):
+    def call(self, method, path, body=None, raw=None, ctype=None):
         data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
         req = urllib.request.Request(self.base + path, data=data, method=method)
         if ctype or body is not None:
@@ -49,8 +46,7 @@ class Base(unittest.TestCase):
         if not getattr(self, "no_token", False):
             req.add_header("X-Whisper-Token", self.srv.app.live_token)
         try:
-            http = self.http.open if member else urllib.request.urlopen
-            with http(req, timeout=10) as r:
+            with urllib.request.urlopen(req, timeout=10) as r:
                 b = r.read()
                 if r.headers.get("Content-Type", "").startswith("application/json"):
                     return r.status, json.loads(b)

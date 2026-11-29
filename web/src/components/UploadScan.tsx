@@ -11,9 +11,7 @@ function headline(r: ScanResult): string {
   return r.text ? `${r.filename}: nothing flagged, text loaded.` : `${r.filename}: nothing flagged, but it has no text to load.`;
 }
 
-export function UploadScan({ onText, limit = 30000, roomCode, offline = false }: {
-  onText: (text: string) => void; limit?: number; roomCode?: string; offline?: boolean;
-}) {
+export function UploadScan({ onText, limit = 30000 }: { onText: (text: string) => void; limit?: number }) {
   const { user } = useIdentity();
   const [web, setWeb] = useState(false);
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -26,7 +24,7 @@ export function UploadScan({ onText, limit = 30000, roomCode, offline = false }:
     if (!file) return;
     setResult(null);
     void run(async () => {
-      const r = await api.scanUpload(user!.id, file, !offline && web, roomCode);
+      const r = await api.scanUpload(user!.id, file, web);
       setResult(r);
       if (r.status === "passed" && r.text) load(r);
     });
@@ -40,10 +38,10 @@ export function UploadScan({ onText, limit = 30000, roomCode, offline = false }:
   return (
     <details className="upload">
       <summary>Load from a file (slides, Word, PDF, text or image)</summary>
-      {!offline && <label className="check">
+      <label className="check">
         <input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} />
         Also search the web for the source (sends a few short phrases from the file to a search site)
-      </label>}
+      </label>
       <input type="file" aria-label="File to check" disabled={busy}
         accept=".pptx,.docx,.pdf,.txt,.md,.png,.jpg,.jpeg,.gif,.webp,.bmp"
         onChange={(e) => {

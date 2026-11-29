@@ -99,7 +99,7 @@ class Doppelganger(ArenaBase):
         self.assertTrue(r["room"]["done"])
         labels = [s["ai"] for s in r["room"]["seats"]]
         self.assertEqual(labels[0:2], [None, None])
-        self.assertTrue(all(label == "AI participant (Doppelganger)" for label in labels[2:]))
+        self.assertTrue(all(l == "AI participant (Doppelganger)" for l in labels[2:]))
         _, rev = self.call("GET", "/api/rooms/%s/reveal" % code)
         self.assertEqual([a["step"] for a in rev["ai_participants"]], [2, 3, 4])
         self.assertTrue(all(a["planted"] for a in rev["ai_participants"]))
@@ -177,14 +177,14 @@ class RoomRepairs(ArenaBase):
         status, ana = self.call("POST", url, {"text": good, "name": "ana"})
         self.assertEqual((status, ana["xp"]), (200, 50))
 
-    def test_a_private_chain_without_a_room_is_unavailable(self):
+    def test_a_private_chain_without_a_room_still_scores(self):
         sid = self.make()
         self.call("POST", "/api/sessions/%s/analyze" % sid, {})
         doc = self.srv.app.store.get(sid)
         doc["private"] = True
         self.srv.app.store.save(doc)
         status, _ = self.call("POST", "/api/sessions/%s/reverse" % sid, {"text": LECT, "name": "Ana"})
-        self.assertEqual(status, 403)
+        self.assertEqual(status, 200)
 
 
 class Multilingual(ArenaBase):

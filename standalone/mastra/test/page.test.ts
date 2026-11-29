@@ -8,10 +8,8 @@ test("the agents page loads an example and asks with the chosen consent", async 
   t.after(() => delete (globalThis as any).document);
   const calls: [string, string, unknown][] = [];
   let answer: object = {};
-  let refusal: object | null = null;
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     calls.push([init.method!, url, init.body ? JSON.parse(String(init.body)) : undefined]);
-    if (refusal && url.endsWith("/consent")) return Response.json(refusal, { status: 400 });
     return Response.json(url === "/api/sample" ? { id: "s1" } : url === "/agents/facilitator" ? answer : {});
   });
   const page = "../web/main.ts";
@@ -39,11 +37,4 @@ test("the agents page loads an example and asks with the chosen consent", async 
   answer = {};
   await ask.onclick();
   assert.equal(elements.out.textContent, "Something went wrong");
-  for (const [reply, shown] of [[{ error: "record the participants" }, "record the participants"], [{}, "The consent choice could not be saved"]] as const) {
-    refusal = reply;
-    calls.length = 0;
-    await ask.onclick();
-    assert.equal(elements.out.textContent, shown);
-    assert.equal(calls.length, 1);
-  }
 });

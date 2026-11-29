@@ -14,8 +14,7 @@ from .auth import AuthMiddleware, current_claims
 from .config import settings
 from .db import ChainSession, SessionLocal, backend_name, init_db
 from .nesting import RefuseDeepJson
-from .routers import (arena, calibration, consent, extras, games, insight, insights, interviews, learning, modules,
-                      orgs, sessions, socratic, users)
+from .routers import arena, consent, extras, games, learning, sessions, users
 from .routers.common import actor
 from .services import storage, voice
 from .services.single_instance import single_instance
@@ -26,8 +25,6 @@ logging.basicConfig(level=logging.INFO)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    if settings.auth_problem:
-        raise RuntimeError(settings.auth_problem)
     settings.storage_dir.mkdir(parents=True, exist_ok=True)
     with single_instance(settings.storage_dir):
         await init_db()
@@ -52,18 +49,11 @@ app.include_router(users.me_router)
 app.include_router(users.router)
 app.include_router(sessions.router)
 app.include_router(sessions.ws_router)
-app.include_router(interviews.router)
 app.include_router(arena.router)
 app.include_router(extras.router)
 app.include_router(games.router)
-app.include_router(insight.router)
-app.include_router(calibration.router)
-app.include_router(socratic.router)
 app.include_router(consent.router)
 app.include_router(learning.router)
-app.include_router(insights.router)
-app.include_router(modules.router)
-app.include_router(orgs.router)
 app.include_router(websession.router)
 
 
@@ -117,7 +107,6 @@ async def tutor_signed_url(code: str | None = None, user_id: str | None = None) 
             if not user_id:
                 raise HTTPException(400, "user_id is required")
             sessions.require_part(session, user_id)
-            sessions.require_revealed(session, user_id, "The tutor opens when the chain finishes")
             scope, offline = session.id, session.offline
         elif user_id:
             scope = user_id

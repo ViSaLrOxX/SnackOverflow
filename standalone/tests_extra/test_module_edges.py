@@ -282,13 +282,6 @@ class PostgresStoreWithoutAServer(unittest.TestCase):
     def sql(self, fragment):
         return [p for q, p in self.pg.queries if fragment in q]
 
-    def test_the_sqlite_fallback_adds_a_chain_it_has_not_seen(self):
-        store = self.mod.FallbackStore(self.dir)
-        store.save({"id": "abc", "title": "kept"})
-        store.save({"id": "abc", "title": "changed"})
-        self.assertEqual(store.get("abc")["title"], "changed")
-        store.db.close()
-
     def test_tables_and_hypertables(self):
         self.assertEqual(self.mod.PgStore(self.dir, "u").info(), {"backend": "tiger", "hypertables": False})
         self.assertEqual(len(self.sql("create table")), 4)
@@ -314,10 +307,6 @@ class PostgresStoreWithoutAServer(unittest.TestCase):
         self.assertEqual(store.list(), [{"id": "a"}])
         self.assertEqual(store.doc_get("room", "C"), {"code": "C"})
         self.assertEqual(store.doc_list("room"), [{"code": "C"}])
-        self.assertEqual(store.room_for_session("a"), {"code": "C"})
-        self.pg.rows["from wc_docs"] = []
-        self.assertIsNone(store.room_for_session("b"))
-        self.pg.rows["from wc_docs"] = [({"code": "C"},)]
         self.assertEqual(store.egress("a"), [{"ts": 1.0, "service": "gemini", "purpose": "analyse", "bytes": 9}])
         store.log_egress("a", "groq", "p", 1)
         store.doc_put("room", "C", {})
@@ -374,78 +363,12 @@ class PostgresStoreWithoutAServer(unittest.TestCase):
             self.assertIsInstance(store, Store)
             store.db.close()
         self.assertIn("OperationalError", messages[0])
-        self.assertIsInstance(store, self.mod.FallbackStore)
+        with mock.patch.object(self.mod, "PgStore", side_effect=ImportError):
+            for log in (messages.append, None):
+                self.mod.open_store(self.dir, "u", log).db.close()
+        self.assertIn("psycopg is not installed", messages[-1])
         self.pg.fail.clear()
         self.assertEqual(self.mod.open_store(self.dir, "u").info()["backend"], "tiger")
-
-    def test_restoring_keeps_the_original_times(self):
-        store = self.mod.PgStore(self.dir, "u")
-        store.restore_session({"id": "a", "title": "t"}, 12.5)
-        store.restore_egress("a", 13.5, "gemini", "analyse", 9)
-        self.assertEqual(self.sql("on conflict(id) do nothing")[0][:2], ("a", 12.5))
-        self.assertEqual(self.sql("to_timestamp")[0], ("a", 13.5, "gemini", "analyse", 9))
-        self.assertEqual(len(self.sql("update wc_sessions")), 1)
-
-    def test_chains_that_tiger_holds_cannot_be_deleted_while_it_is_away(self):
-        away = self.mod.FallbackStore(self.dir)
-        local = away.create({"title": "made here"})["id"]
-        away.save({"id": "remote", "title": "read from Tiger"})
-        away.save({"id": "remote", "title": "changed"})
-        self.assertEqual(away.get("remote")["title"], "changed")
-        for sid in ("remote", "never-seen"):
-            with self.assertRaisesRegex(self.mod.StorageUnavailable, "not deleted"):
-                away.delete_session(sid)
-        self.assertIsNotNone(away.get("remote"))
-        away.delete_session(local)
-        self.assertIsNone(away.get(local))
-
-    def test_changes_are_copied_back_once(self):
-        away = self.mod.FallbackStore(self.dir)
-        kept = away.create({"title": "kept"})
-        gone = away.create({"title": "gone"})
-        away.log_egress(kept["id"], "gemini", "analyse", 5)
-        away.log_egress(gone["id"], "gemini", "analyse", 6)
-        away.delete_session(gone["id"])
-        fresh = {"events": [], "xp": 0, "badges": [], "scores": {}, "streak": 0, "best_streak": 0, "last_day": None,
-                 "opt_in": False}
-        away.doc_put("profile", "new", dict(fresh, name="New"))
-        away.doc_put("profile", "old", dict(fresh, name="Old", badges=["b"]))
-        away.doc_put("room", "R", {"code": "R"})
-        away.doc_put("room", "G", {"code": "G", "session": "x"})
-        lost = away.create({"title": "lost"})["id"]
-        with away.lock:
-            away.db.execute("delete from sessions where id=?", (lost,))
-            away.db.execute("delete from docs where id='G'")
-            away.db.commit()
-        target = mock.Mock()
-        target.doc_get.side_effect = lambda kind, key: dict(fresh, name="Old", badges=["a"]) if key == "old" else None
-        self.assertEqual(away.copy_back(target), 5)
-        self.assertEqual(target.restore_session.call_args.args[0]["title"], "kept")
-        self.assertEqual(target.restore_session.call_count, 1)
-        sid, _, service, purpose, size = target.restore_egress.call_args.args
-        self.assertEqual((sid, service, purpose, size, target.restore_egress.call_count),
-                         (kept["id"], "gemini", "analyse", 5, 1))
-        put = {call.args[1]: call.args[2] for call in target.doc_put.call_args_list}
-        self.assertEqual(sorted(put), ["R", "new", "old"])
-        self.assertEqual(put["old"]["badges"], ["a", "b"])
-        self.assertIsNone(away.get(kept["id"]))
-        self.assertEqual(away.copy_back(target), 0)
-
-    def test_a_copy_that_fails_is_tried_again(self):
-        away = self.mod.FallbackStore(self.dir)
-        away.create({"title": "waiting"})
-        target, messages = mock.Mock(), []
-        target.restore_session.side_effect = self.pg.OperationalError("down")
-        self.mod.copy_back(self.dir, target, messages.append)
-        self.assertIn("could not copy", messages[-1])
-        self.mod.copy_back(self.dir, target)
-        target.restore_session.side_effect = None
-        self.mod.copy_back(self.dir, target, messages.append)
-        self.assertIn("copied 1 record(s)", messages[-1])
-        count = len(messages)
-        self.mod.copy_back(self.dir, target, messages.append)
-        self.mod.copy_back(self.dir, target)
-        self.assertEqual(len(messages), count)
 
 
 if __name__ == "__main__":

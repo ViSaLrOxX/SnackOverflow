@@ -187,14 +187,14 @@ function Setup({ session, onChange }: { session: ChainSession; onChange: (s: Cha
             <p>“{session.reference_text}”</p>
           </div>
         )}
-        <UploadScan onText={(text) => setFill({ text })} roomCode={session.code} offline={session.offline} />
+        <UploadScan onText={(text) => setFill({ text })} />
         <SpokenInputForm
           fill={fill}
           submitLabel={hasReference ? "Replace explanation" : "Save explanation"}
           placeholder="e.g. A heat pump transfers heat from a colder region to a warmer region using external work…"
           minChars={10}
           busy={busy}
-          voiceAvailable={!session.offline && (health?.speech_to_text ?? true)}
+          voiceAvailable={health?.speech_to_text ?? true}
           onSubmit={(input) => run(async () => {
             const updated = await api.setReference(session.code, user!.id, input);
             onChange(updated);
@@ -275,10 +275,7 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
             {seated && <p><strong>Pass the screen to {seat?.name}.</strong> Everyone else looks away or steps out.</p>}
             <p>You'll hear <strong>only</strong> the person before you. Listen closely, then pass it on in your own words.</p>
             <button className="btn primary" disabled={listen.busy}
-              onClick={() => listen.run(async () => {
-                setHandoff(await api.handoff(session.code, me.id));
-                turnAction.setError(null);
-              })}>
+              onClick={() => listen.run(async () => setHandoff(await api.handoff(session.code, me.id)))}>
               {listen.busy ? "Loading…" : "Hear the previous whisper"}
             </button>
             <ErrorNote error={listen.error} />
@@ -307,6 +304,7 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
               {!handoff.audio_url && handoff.transcript && <ReadAloud text={handoff.transcript} lang={handoff.lang} />}
             </div>
             <h3>Your turn: pass it on</h3>
+            <p className="muted small">Say it in your own words. A turn that repeats what you heard almost word for word is sent back for you to reword.</p>
             <label className="inline">
               I'm explaining in
               <select value={lang} onChange={(e) => setLang(e.target.value as Lang)}>
@@ -318,19 +316,16 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
               submitLabel="Pass it on "
               placeholder="Explain it in your own words…"
               busy={turnAction.busy}
-              voiceAvailable={!session.offline && (health?.speech_to_text ?? true)}
+              voiceAvailable={health?.speech_to_text ?? true}
               onSubmit={(input) => turnAction.run(async () => {
-                const t = await api.submitTurn(session.code, me.id, input, handoff.turn_index, lang).catch((error: unknown) => {
-                  if (error instanceof ApiError && error.status === 409) onChange();
-                  throw error;
-                });
+                const t = await api.submitTurn(session.code, me.id, input, lang);
                 onChange();
                 return t;
               })}
             />
+            <ErrorNote error={turnAction.error} />
           </>
         )}
-        <ErrorNote error={turnAction.error} />
       </Card>
 
       {myTurns.map((t) => <MyTurn key={t.id} turn={t} session={session} />)}
@@ -439,7 +434,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
   const loadDna = dnaAction.run;
   useEffect(() => {
     void loadDna(async () => setDna(await api.dna(session.code, me.id)));
-  }, [session, me.id, loadDna]);
+  }, [session.code, me.id, session.repairs.length, loadDna]);
 
   const facilitator = !!health?.facilitator && !session.offline && session.is_member;
   const planted = session.turns.filter((t) => t.is_ai && t.planted_change);
@@ -537,7 +532,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
               placeholder="The corrected explanation…"
               minChars={10}
               busy={repairAction.busy}
-              voiceAvailable={!session.offline && (health?.speech_to_text ?? true)}
+              voiceAvailable={health?.speech_to_text ?? true}
               onSubmit={(input) => repairAction.run(async () => {
                 const r = await api.repair(session.code, me.id, kind, input);
                 setLastRepair(r);
@@ -585,7 +580,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
               <TutorPanel code={session.code} turnId={t.id} userId={me.id} topic={session.topic} offline={session.offline} />
             </div>
           ))}
-          <p className="muted small">Your gaps also feed your next <a href="#/arena">detective case</a> and <a href="#/interview">interview</a>.</p>
+          <p className="muted small">Your gaps also feed your next <a href="#/arena">detective case</a>.</p>
         </Card>
       )}
 

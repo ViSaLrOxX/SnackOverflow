@@ -85,8 +85,7 @@ def test_repeated_trap_moves_on():
 
 def test_practice_sources(client, make_user, db, setting, monkeypatch):
     uid, other = make_user("Prac"), make_user("Else")
-    def new(**body):
-        return client.post("/api/practice", json={"user_id": uid, "mode": "tutor", **body})
+    new = lambda **body: client.post("/api/practice", json={"user_id": uid, "mode": "tutor", **body})
     assert new(record_id="nope").status_code == 404
     assert new(bank_id="nope").status_code == 404
     assert new().status_code == 400
@@ -110,7 +109,7 @@ def test_practice_sources(client, make_user, db, setting, monkeypatch):
 
     owner = make_user("Lee", "educator")
     code = chain(client, owner)
-    turn = ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": 0, "user_id": uid, "text": WRONG}))
+    turn = ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": WRONG}))
     assert new(session_code=code, turn_id="nope").status_code == 404
     assert client.post("/api/practice", json={"user_id": other, "mode": "tutor", "session_code": code,
                                               "turn_id": turn["id"]}).status_code == 403
@@ -239,7 +238,7 @@ def test_example_and_offline_advice(client, make_user):
     assert made["by"] == "rules" and "No AI provider" in made["note"]
     code = chain(client, teacher, offline=True, max_turns=8)
     for n in range(6):
-        ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": n, "user_id": make_user(f"o{n}"), "text": RIGHT}))
+        ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": make_user(f"o{n}"), "text": RIGHT}))
     ok(client.post(f"/api/sessions/{code}/finish", json={"user_id": teacher}))
     local = ok(client.post("/api/insights/advice", json={"user_id": teacher}))
     assert local["by"] == "rules" and "Offline rooms are never sent" in local["note"]
@@ -255,8 +254,7 @@ def test_module_limits(client, make_user, monkeypatch):
     monkeypatch.setattr(modules, "MAX_OWNED", 5)
     second = ok(client.post("/api/modules", json={"user_id": teacher, "name": "Two"}))["teaching"][1]
     monkeypatch.setattr(modules, "MAX_JOINED", 1)
-    def join(m):
-        return client.post("/api/modules/join", json={"user_id": student, "code": m["join_code"], "agree": True})
+    join = lambda m: client.post("/api/modules/join", json={"user_id": student, "code": m["join_code"], "agree": True})
     ok(join(first))
     ok(join(first))
     assert join(second).status_code == 409
@@ -287,19 +285,16 @@ def test_organisation_rules(client, make_user, monkeypatch, setting, web, db):
     assert full.status_code == 409 and "seats are taken" in full.json()["detail"]
     mine = next(m["id"] for m in joined["members"] if m["you"])
     boss = next(m["id"] for m in joined["members"] if not m["you"])
-    def role(who, member, value):
-        return client.put(f"{base}/members/{member}", json={"user_id": who, "role": value})
+    role = lambda who, member, value: client.put(f"{base}/members/{member}", json={"user_id": who, "role": value})
     assert role(admin, "nope", "admin").status_code == 404
     assert role(admin, boss, "lecturer").status_code == 409
     ok(role(admin, boss, "admin"))
-    def drop(who, member):
-        return client.delete(f"{base}/members/{member}", params={"user_id": who})
+    drop = lambda who, member: client.delete(f"{base}/members/{member}", params={"user_id": who})
     assert drop(other, boss).status_code == 403
     assert drop(admin, "nope").status_code == 404
     assert drop(admin, boss).status_code == 409
     teaching = ok(client.post("/api/modules", json={"user_id": admin, "name": "Physics"}))["teaching"][0]
-    def share(who, module, shared):
-        return client.put(f"{base}/modules/{module}", json={"user_id": who, "shared": shared})
+    share = lambda who, module, shared: client.put(f"{base}/modules/{module}", json={"user_id": who, "shared": shared})
     assert share(other, teaching["id"], True).status_code == 404
     monkeypatch.setattr(orgs, "MAX_MODULES", 0)
     assert share(admin, teaching["id"], True).status_code == 409
@@ -310,12 +305,11 @@ def test_organisation_rules(client, make_user, monkeypatch, setting, web, db):
     ok(share(admin, next(m["id"] for m in second if m["name"] == "Chemistry"), True))
     for n in range(3):
         code = chain(client, admin, course="Physics", max_turns=1)
-        ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": 0, "user_id": make_user(f"s{n}"), "text": WRONG}))
+        ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": make_user(f"s{n}"), "text": WRONG}))
     totals = ok(client.get(f"{base}/insights", params={"user_id": other}))["totals"]
     assert totals["modules"] == 1 and totals["students"] == 3
 
-    def pay(path, who=admin):
-        return client.post(f"{base}/billing/{path}", json={"user_id": who})
+    pay = lambda path, who=admin: client.post(f"{base}/billing/{path}", json={"user_id": who})
     assert pay("checkout").status_code == 503 and pay("portal").status_code == 503
     setting(stripe_secret_key="sk", stripe_price_id="price", stripe_webhook_secret="whsec")
     assert pay("portal").status_code == 409
@@ -409,8 +403,8 @@ def test_lecturer_dashboard(client, make_user, db, monkeypatch, run):
     assert empty["live"]["recommendation"] is None and empty["live"]["students"] == 0
     code = chain(client, teacher, max_turns=6)
     for i, uid in enumerate(students[:3]):
-        ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": i, "user_id": uid, "text": WRONG if i != 1 else RIGHT}))
-    ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": 3, "user_id": teacher, "text": RIGHT}))
+        ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": WRONG if i != 1 else RIGHT}))
+    ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": teacher, "text": RIGHT}))
     ok(client.post(f"/api/sessions/{code}/ai-turns", json={"user_id": teacher}))
     ok(client.post(f"/api/sessions/{code}/finish", json={"user_id": teacher}))
     ok(client.post(f"/api/sessions/{code}/repairs", data={"user_id": students[0], "text": WRONG}))
@@ -425,7 +419,7 @@ def test_lecturer_dashboard(client, make_user, db, monkeypatch, run):
 
     db(orphan)
     offline = chain(client, teacher, offline=True)
-    ok(client.post(f"/api/sessions/{offline}/turns", data={"turn_index": 0, "user_id": students[3], "text": WRONG}))
+    ok(client.post(f"/api/sessions/{offline}/turns", data={"user_id": students[3], "text": WRONG}))
     chain(client, teacher)
     duel = ok(client.post("/api/duels", json={"user_id": teacher, "topic": "Stacks",
                                               "key_points": ["A stack is last in first out"]}))
@@ -475,7 +469,7 @@ def test_lecturer_dashboard(client, make_user, db, monkeypatch, run):
 def test_tutor_privacy_and_offline_guide_answer(client, make_user):
     owner, speaker, outsider = make_user("Own", "educator"), make_user("Spk"), make_user("Out")
     code = chain(client, owner)
-    turn = ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": 0, "user_id": speaker, "text": WRONG}))
+    turn = ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": speaker, "text": WRONG}))
     url = f"/api/sessions/{code}/turns/{turn['id']}/tutor"
     assert client.post(url, json={"user_id": outsider}).status_code == 403
     assert client.post(url, json={"user_id": speaker}).status_code == 403
