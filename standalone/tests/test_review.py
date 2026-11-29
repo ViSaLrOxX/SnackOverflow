@@ -47,6 +47,27 @@ class Review(Base):
         self.assertEqual(self.srv.app.store.get(sid)["steps"][1]["transcript"], "")
         self.assertEqual(self.call("DELETE", "/api/sessions/%s" % sid)[0], 403)
 
+    def test_a_running_room_chain_stays_closed_past_two_hundred_rooms(self):
+        code = self.room()
+        sid = self.srv.app.arena.room(code)["session"]
+        for _ in range(201):
+            self.room()
+        self.assertEqual(self.call("GET", "/api/sessions/%s" % sid)[0], 403)
+
+    def test_the_host_name_cannot_delete_a_running_room_chain(self):
+        code = self.room()
+        sid = self.srv.app.arena.room(code)["session"]
+        self.assertEqual(self.call("DELETE", "/api/sessions/%s?host=Dr%%20Rao" % sid)[0], 403)
+        self.assertEqual(self.srv.app.store.get(sid)["id"], sid)
+
+    def test_a_finished_room_chain_is_closed_to_the_sessions_routes_when_wrong_host(self):
+        code = self.room()
+        self.call("POST", "/api/rooms/%s/seats/0" % code, {"name": "Dr Rao", "transcript": "Heat moves from cold to warm using electricity."})
+        self.call("POST", "/api/rooms/%s/doppelganger" % code, {"name": "Dr Rao", "fill_all": True})
+        sid = self.srv.app.arena.room(code)["session"]
+        self.assertEqual(self.call("DELETE", "/api/sessions/%s?host=Someone" % sid)[0], 403)
+        self.assertEqual(self.call("DELETE", "/api/sessions/%s?host=Dr%%20Rao" % sid)[0], 200)
+
     def test_a_finished_room_chain_can_be_read_but_not_rewritten(self):
         code = self.room()
         self.call("POST", "/api/rooms/%s/seats/0" % code, {"name": "Dr Rao", "transcript": "Heat moves from cold to warm using electricity."})
