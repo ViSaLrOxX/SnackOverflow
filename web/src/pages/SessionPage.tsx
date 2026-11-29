@@ -275,19 +275,21 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
               {handoff.translated_from && (
                 <p className="muted small">
                   They explained it in {LANGS.find((l) => l.id === handoff.translated_from)?.label ?? handoff.translated_from}.
-                  You're getting a machine translation into English, so it may not be word-perfect.
+                  {handoff.lang === handoff.translated_from
+                    ? " It couldn't be translated, so this is their own wording."
+                    : " You're getting a machine translation into English, so it may not be word-perfect."}
                 </p>
               )}
               {handoff.audio_url ? (
                 <>
                   <MediaAudio src={handoff.audio_url} label="Previous turn" />
                   <button className="link small" onClick={() => setShowText((v) => !v)}>{showText ? "Hide" : "Show"} transcript</button>
-                  {showText && <p className="quote">“{handoff.transcript}”</p>}
+                  {showText && <p className="quote" dir="auto">“{handoff.transcript}”</p>}
                 </>
               ) : (
-                <p className="quote">“{handoff.transcript}”</p>
+                <p className="quote" dir="auto">“{handoff.transcript}”</p>
               )}
-              {!handoff.audio_url && handoff.transcript && <ReadAloud text={handoff.transcript} />}
+              {!handoff.audio_url && handoff.transcript && <ReadAloud text={handoff.transcript} lang={handoff.lang} />}
             </div>
             <h3>Your turn: pass it on</h3>
             <label className="inline">
@@ -371,7 +373,7 @@ function MyTurn({ turn, session }: { turn: Turn; session: ChainSession }) {
   return (
     <Card title={`How your turn (${turn.index + 1}) came through`}>
       {turn.transcript && <p className="quote" dir="auto">“{turn.transcript}”</p>}
-      {turn.translation && <p className="muted small">Compared as: “{turn.translation}”</p>}
+      {turn.translation && <p className="muted small" dir="auto">Compared as: “{turn.translation}”</p>}
       {turn.transcription_concerns && (
         <p className="note">Possible transcription issue (not counted against you): {turn.transcription_concerns}</p>
       )}
@@ -442,7 +444,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
               <li key={t.id}>
                 <strong>{t.index + 1}. {t.speaker}</strong> {t.is_ai && <span className="tag ai">AI</span>}
                 {t.transcript && <p className="quote" dir="auto">“{t.transcript}”</p>}
-                {t.translation && <p className="muted small">Compared as: “{t.translation}”</p>}
+                {t.translation && <p className="muted small" dir="auto">Compared as: “{t.translation}”</p>}
                 {t.audio_url && <MediaAudio src={t.audio_url} />}
                 {t.transcription_concerns && <p className="muted small">Transcription note: {t.transcription_concerns}</p>}
               </li>
@@ -505,7 +507,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
             ? "Together, write the corrected explanation. Every key point must come back for the repair to succeed."
             : "Rebuild the lecturer's original from the final turn alone, then compare."}
         </p>
-        {kind === "reverse_whisper" && finalTurn?.transcript && <p className="quote">Final turn: “{finalTurn.transcript}”</p>}
+        {kind === "reverse_whisper" && finalTurn?.transcript && <p className="quote" dir="auto">Final turn: “{finalTurn.transcript}”</p>}
         <SpokenInputForm
           submitLabel="Check our repair"
           placeholder="The corrected explanation…"

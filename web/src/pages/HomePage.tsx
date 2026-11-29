@@ -5,8 +5,8 @@ import { HeroArt } from "../components/Academic";
 import { Card, ErrorNote, statusLabel, useAction } from "../components/ui";
 import { recentSessions, useHealth } from "../hooks/useHealth";
 import { go } from "../hooks/useRoute";
-import type { Dashboard, Profile, PublicSession } from "../types";
-import { ClassDashboard } from "./ClassPage";
+import type { Profile, PublicSession } from "../types";
+import { ClassDashboard, useDashboard } from "./ClassPage";
 
 export function HomePage() {
   const { user } = useIdentity();
@@ -55,11 +55,8 @@ function RecentAndOpen() {
 function EducatorHome() {
   const { user } = useIdentity();
   const me = user!;
-  const [data, setData] = useState<Dashboard | null>(null);
-
-  useEffect(() => {
-    api.dashboard(me.id).then(setData).catch(() => undefined);
-  }, [me.id]);
+  const dashboard = useDashboard();
+  const { data } = dashboard;
 
   const drifting = data ? data.points.filter((p) => p.rate >= 0.5).length : 0;
 
@@ -96,7 +93,7 @@ function EducatorHome() {
         </Card>
       </div>
 
-      <ClassDashboard />
+      <ClassDashboard {...dashboard} />
 
       <RecentAndOpen />
 

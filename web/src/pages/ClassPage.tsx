@@ -31,12 +31,16 @@ export function ClassPage() {
             <a className="btn" href="#/org">Open organisation</a>
           </Card>
           <LectureToChain />
-          <ClassDashboard />
+          <OwnDashboard />
         </>
       ) : (
         <>
           <MyProgress />
           <LectureToChain />
+          <details className="service">
+            <summary className="muted small">Chains you've guided</summary>
+            <OwnDashboard />
+          </details>
         </>
       )}
     </div>
@@ -46,14 +50,15 @@ export function ClassPage() {
 function MyProgress() {
   const { user } = useIdentity();
   const [profile, setProfile] = useState<Profile | null>(null);
+  const { error, run } = useAction();
 
   useEffect(() => {
-    api.profile(user!.id).then(setProfile).catch(() => undefined);
-  }, [user]);
+    void run(async () => setProfile(await api.profile(user!.id)));
+  }, [user, run]);
 
   return (
     <Card title="Your progress" aside={<span className="muted small">Only you can see this</span>}>
-      {!profile ? <Spinner /> : (
+      {!profile ? (error ? <ErrorNote error={error} /> : <Spinner />) : (
         <>
           <div className="stats">
             <div><strong>{profile.xp}</strong><span>XP</span></div>
@@ -126,7 +131,7 @@ function LectureToChain() {
   );
 }
 
-export function ClassDashboard() {
+export function useDashboard() {
   const { user } = useIdentity();
   const [data, setData] = useState<Dashboard | null>(null);
   const { error, run } = useAction();
@@ -135,6 +140,14 @@ export function ClassDashboard() {
     void run(async () => setData(await api.dashboard(user!.id)));
   }, [user, run]);
 
+  return { data, error };
+}
+
+function OwnDashboard() {
+  return <ClassDashboard {...useDashboard()} />;
+}
+
+export function ClassDashboard({ data, error }: ReturnType<typeof useDashboard>) {
   return (
     <Card title="Class dashboard" aside={data && <span className="muted small">{data.sessions} finished chain(s)</span>}>
       {!data ? (error ? <ErrorNote error={error} /> : <Spinner />) : data.sessions === 0 ? (

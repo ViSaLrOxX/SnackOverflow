@@ -67,7 +67,7 @@ export function InterviewPage() {
         <header className="page-head">
           
           <div>
-            <p className="eyebrow">Whisper Interview · Fireside chat</p>
+            <p className="eyebrow">Whisper Interview</p>
             <h1>Practise explaining out loud</h1>
             <p className="lede">Answer out loud. You get feedback on clarity, relevance, reasoning and accuracy. This is formative practice, not a prediction of hiring outcomes.</p>
           </div>
