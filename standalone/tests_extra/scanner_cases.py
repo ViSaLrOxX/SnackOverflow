@@ -1,3 +1,5 @@
+import contextlib
+import hashlib
 import io
 import os
 import socket
@@ -229,10 +231,91 @@ class ScannerCases:
                 with self.assertRaises(RuntimeError):
                     self.s.fetch_nsfw_model(target)
             body = b"0" * (10 * 1024 * 1024)
-            with mock.patch.object(self.s.cloud, "http", return_value=(200, {}, body)):
-                with mock.patch.dict(os.environ, {"WHISPER_NSFW_MODEL": target}):
-                    saved, digest = self.s.fetch_nsfw_model()
+            asked = []
+
+            def http(url, timeout):
+                asked.append(url)
+                return 200, {}, body
+
+            with mock.patch.object(self.s.cloud, "http", http):
+                with self.assertRaisesRegex(RuntimeError, "checksum"):
+                    self.s.fetch_nsfw_model(target)
+                self.assertFalse(os.path.exists(target))
+                with self.patched(NSFW_SHA256=hashlib.sha256(body).hexdigest()):
+                    with mock.patch.dict(os.environ, {"WHISPER_NSFW_MODEL": target}):
+                        saved, digest = self.s.fetch_nsfw_model()
             self.assertEqual((saved, os.path.getsize(target), len(digest)), (target, len(body), 64))
+            self.assertIn("/resolve/%s/" % self.s.NSFW_REVISION, asked[0])
+            self.assertNotIn("/main/", asked[0])
+
+    @contextlib.contextmanager
+    def red_is_flagged(self):
+        """A stand-in model that scores a red picture as unsafe and any other colour as safe."""
+        class Session:
+            def __init__(self, path, providers):
+                pass
+
+            def get_inputs(self):
+                return [types.SimpleNamespace(name="pixels")]
+
+            def run(self, outputs, feeds):
+                red, green = (feeds["pixels"][0, i].mean() for i in (0, 1))
+                return [numpy.array([[0.0, 9.0 if red > green else -9.0]])]
+
+        with mock.patch.dict(os.environ, {"WHISPER_NSFW_MODEL": __file__}):
+            with mock.patch.dict(sys.modules, {"onnxruntime": types.SimpleNamespace(InferenceSession=Session)}):
+                yield
+
+    def animation(self, *colours):
+        out = io.BytesIO()
+        frames = [Image.new("RGB", (8, 8), c) for c in colours]
+        frames[0].save(out, "GIF", save_all=True, append_images=frames[1:])
+        return out.getvalue()
+
+    @unittest.skipUnless(numpy and Image, "needs numpy and Pillow")
+    def test_every_animation_frame_is_checked(self):
+        s = self.s
+        later = self.animation("white", "blue", "red")
+        clean = self.animation("white", "blue", "black")
+        with self.red_is_flagged():
+            self.assertGreater(s.nsfw_score(later)[0], s.NSFW_FLAG)
+            score, why = s.nsfw_score(clean)
+            self.assertLess(score, s.NSFW_FLAG)
+            self.assertEqual(why, "")
+            self.assertEqual(s.scan("a.gif", later)["status"], "flagged")
+            self.assertEqual(s.scan("a.gif", clean)["status"], "passed")
+
+    @unittest.skipUnless(numpy and Image, "needs numpy and Pillow")
+    def test_animations_that_cannot_be_fully_checked(self):
+        s = self.s
+        clean = self.animation("white", "blue", "black")
+        with self.red_is_flagged():
+            for budget in ({"frames": 1, "until": float("inf")}, {"frames": 9, "until": 0}):
+                self.assertEqual(s.nsfw_score(clean, budget),
+                                 (None, "this animation is too long to check every frame"))
+            with self.patched(MAX_FRAMES=0):
+                self.assertEqual(s.scan("a.gif", clean)["status"], "unchecked")
+
+            class Frames:
+                def __init__(self, seek_error=None, convert_error=None):
+                    self.seek_error, self.convert_error, self.at = seek_error, convert_error, 0
+
+                def convert(self, mode):
+                    if self.at and self.convert_error:
+                        raise self.convert_error
+                    return Image.new("RGB", (8, 8), "white")
+
+                def tell(self):
+                    return self.at
+
+                def seek(self, frame):
+                    if self.seek_error:
+                        raise self.seek_error
+                    self.at = frame
+
+            for broken in (Frames(seek_error=OSError()), Frames(convert_error=OSError())):
+                with mock.patch.object(Image, "open", return_value=broken):
+                    self.assertEqual(s.nsfw_score(b"x"), (None, "an animation frame could not be decoded"))
 
     def test_search(self):
         pages = "".join('<a class="result__a" href="%s">x</a>' % u for u in (
@@ -340,7 +423,7 @@ class ScannerCases:
         self.assertEqual((result["status"], result["notices"][0]["type"]), ("flagged", "near_duplicate"))
         self.assertIn("Closest source found: https://a.test", result["message"])
         self.assertFalse(result["can_use"])
-        with self.patched(nsfw_available=lambda: (True, ""), nsfw_score=lambda data: (0.99, "")):
+        with self.patched(nsfw_available=lambda: (True, ""), nsfw_score=lambda data, budget=None: (0.99, "")):
             image = s.scan("a.png", b"x")
         self.assertEqual(image["flags"][0]["type"], "nsfw")
         self.assertIn("not safe for work", image["message"])
@@ -357,7 +440,9 @@ class ScannerCases:
         s = self.s
         parts = {"word/document.xml": "<d/>", "word/media/": "", "word/media/a.png": "a",
                  "word/media/b.png": "junk", "word/media/c.emf": "c"}
-        scores = lambda data: (None, "image could not be decoded") if data == b"junk" else (0.0, "")
+        def scores(data, budget=None):
+            return (None, "image could not be decoded") if data == b"junk" else (0.0, "")
+
         with self.patched(nsfw_available=lambda: (True, ""), nsfw_score=scores):
             result = s.scan("a.docx", archive(parts))
         self.assertEqual((result["status"], result["unchecked_images"], result["can_use"]), ("partial", 2, False))
@@ -369,7 +454,7 @@ class ScannerCases:
             self.assertEqual(len(s.office_parts(archive(many))[2]), 2)
         with self.patched(MAX_PART_BYTES=0):
             self.assertEqual(s.office_parts(archive(many))[3], 5)
-        with self.patched(nsfw_available=lambda: (True, ""), nsfw_score=lambda data: (0.0, "")):
+        with self.patched(nsfw_available=lambda: (True, ""), nsfw_score=lambda data, budget=None: (0.0, "")):
             clean = s.scan("a.docx", archive(many))
         self.assertEqual((clean["status"], clean["stages"][0]["nsfw_checked"]), ("passed", True))
 
