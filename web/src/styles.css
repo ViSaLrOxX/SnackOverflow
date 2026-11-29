@@ -193,6 +193,7 @@ label.check input { width: auto; margin-top: .3rem; accent-color: var(--primary)
 .hero .btn:hover:not(:disabled) { border-color: #fff; }
 .hero-body { position: relative; z-index: 1; display: flex; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap; align-items: center; }
 .hero-art { opacity: .9; }
+.hero .stats + .row { margin-top: .9rem; }
 @media (max-width: 640px) { .hero-art { display: none; } }
 
 .stats { display: flex; gap: .9rem; flex-wrap: wrap; margin-top: 1rem; }
