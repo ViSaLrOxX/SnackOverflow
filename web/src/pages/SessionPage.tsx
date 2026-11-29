@@ -116,7 +116,13 @@ export function SessionPage({ code }: { code: string }) {
             <SeatsCard session={session} onChange={refresh} />
           )}
           {session.status === "active" && <ActiveChain session={session} onChange={refresh} />}
-          {(session.status === "repair" || session.status === "complete") && <Results session={session} onChange={refresh} />}
+          {(session.status === "repair" || session.status === "complete") && (session.revealed
+            ? <Results session={session} onChange={refresh} />
+            : (
+              <Card title="Results">
+                <p className="muted">This is a private session, so only the lecturer and the people in this chain can see its results.</p>
+              </Card>
+            ))}
           {session.is_owner && <OwnerTools session={session} onChange={refresh} />}
           {session.is_owner && <ConsentPanel code={session.code} />}
         </div>
@@ -241,6 +247,7 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
   const last = session.turns.at(-1);
   const blocked = session.mode === "group" && last?.user_id === me.id;
   const waiting = seated && !(seat && (seat.mine || session.is_owner));
+  const hidden = myTurns.some((t) => !t.changes);
   const solo = session.mode === "individual" && !session.is_owner;
   const [guideView, setGuideView] = useState(false);
 
@@ -268,7 +275,7 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
             {seated && <p><strong>Pass the screen to {seat?.name}.</strong> Everyone else looks away or steps out.</p>}
             <p>You'll hear <strong>only</strong> the person before you. Listen closely, then pass it on in your own words.</p>
             <button className="btn primary" disabled={listen.busy}
-              onClick={() => listen.run(async () => setHandoff(await api.handoff(session.code)))}>
+              onClick={() => listen.run(async () => setHandoff(await api.handoff(session.code, me.id)))}>
               {listen.busy ? "Loading…" : "Hear the previous whisper"}
             </button>
             <ErrorNote error={listen.error} />
@@ -321,6 +328,7 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
       </Card>
 
       {myTurns.map((t) => <MyTurn key={t.id} turn={t} session={session} />)}
+      {hidden && <p className="muted small">How each turn compared stays hidden until the chain finishes, so nobody sees the original early.</p>}
 
       {session.is_member && (
         <Card title="Add an AI student">
@@ -378,14 +386,14 @@ function MyTurn({ turn, session }: { turn: Turn; session: ChainSession }) {
   const { user } = useIdentity();
   const slipped = turn.changes?.some((c) => c.status === "distorted" || c.status === "omitted");
   return (
-    <Card title={`How your turn (${turn.index + 1}) came through`}>
+    <Card title={turn.changes ? `How your turn (${turn.index + 1}) came through` : `Your turn (${turn.index + 1}) is in`}>
       {turn.transcript && <p className="quote" dir="auto">“{turn.transcript}”</p>}
       {turn.translation && <p className="muted small" dir="auto">Compared as: “{turn.translation}”</p>}
       {turn.transcription_concerns && (
         <p className="note">Possible transcription issue (not counted against you): {turn.transcription_concerns}</p>
       )}
       {turn.changes && session.key_points.length > 0 && <ChangeList changes={turn.changes} session={session} />}
-      <p className="muted small">+30 XP for taking part.{slipped && " Something shifted. That's how the game works, and the tutor can help."}</p>
+      <p className="muted small">A turn that touches at least one key point earns 30 XP.{slipped && " Something shifted. That's how the game works, and the tutor can help."}</p>
       {slipped && <TutorPanel code={session.code} turnId={turn.id} userId={user!.id} topic={session.topic} offline={session.offline} />}
     </Card>
   );
