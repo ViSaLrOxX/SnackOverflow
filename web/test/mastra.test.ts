@@ -87,22 +87,22 @@ describe("streaming", () => {
       event({ type: "error" }), text("ok"),
     ));
     const out: string[] = [];
-    await streamAgent("arena", "hi", memory, { onText: (t) => out.push(t) });
+    await streamAgent("tutor", "hi", memory, { onText: (t) => out.push(t) });
     expect(out).toEqual(["ok"]);
   });
 
   it("does nothing for an empty reply", async () => {
     serve(() => new Response(null));
     const { seen, handlers } = recorder();
-    await streamAgent("arena", "hi", memory, handlers);
+    await streamAgent("tutor", "hi", memory, handlers);
     expect(seen).toEqual([]);
   });
 
   it.each([[true, "approve"], [false, "decline"]])("answers an approval (%s)", async (yes, verb) => {
     const calls = serve(stream(text("done")));
     const { seen, handlers } = recorder();
-    await answerApproval("arena", { runId: "r", toolCallId: "c", toolName: "t", args: {} }, yes, handlers);
-    expect(calls[0].url).toBe(`http://localhost:4111/api/agents/arena/${verb}-tool-call`);
+    await answerApproval("tutor", { runId: "r", toolCallId: "c", toolName: "t", args: {} }, yes, handlers);
+    expect(calls[0].url).toBe(`http://localhost:4111/api/agents/tutor/${verb}-tool-call`);
     expect(JSON.parse(calls[0].init.body as string)).toEqual({ runId: "r", toolCallId: "c" });
     expect(seen).toEqual([["text", "done"]]);
   });

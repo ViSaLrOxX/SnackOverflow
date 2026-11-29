@@ -2,13 +2,11 @@ import { agentHeaders } from "./api";
 import { config } from "./config";
 
 
-export type AgentId = "whisper-chain-host" | "tutor" | "interviewer" | "arena";
+export type AgentId = "whisper-chain-host" | "tutor";
 
 export const AGENTS: { id: AgentId; name: string; blurb: string; starter: string }[] = [
   { id: "whisper-chain-host", name: "Session host", blurb: "Run or join a Whisper Chain by chat", starter: "Hi! I'd like to start or join a Whisper Chain." },
   { id: "tutor", name: "Study tutor", blurb: "Talk through an idea that changed in your turn", starter: "Can you help me with something I got wrong in my last chain?" },
-  { id: "interviewer", name: "Interview coach", blurb: "Practise technical, behavioural or viva questions", starter: "I'd like to practise an interview." },
-  { id: "arena", name: "Case coach", blurb: "Detective cases, XP and leaderboards", starter: "Give me a Misconception Detective case." },
 ];
 
 export interface PendingApproval {

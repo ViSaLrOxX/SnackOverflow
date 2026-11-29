@@ -75,7 +75,7 @@ def test_a_finished_open_room_can_be_read_with_the_code(client, make_user):
     assert view(client, base)["revealed"] is False
     ok(client.post(f"{base}/finish", json={"user_id": owner}))
     seen = view(client, base, make_user("Out"))
-    assert seen["revealed"] and seen["turns"][0]["transcript"] == RIGHT
+    assert seen["revealed"] and seen["turns"][1]["transcript"] == RIGHT
 
 
 def test_comparisons_and_key_points_wait_for_the_end(client, make_user):
@@ -85,13 +85,13 @@ def test_comparisons_and_key_points_wait_for_the_end(client, make_user):
     assert mine["transcript"] == RIGHT
     assert not {"changes", "summary", "planted_change", "analysed_by"} & set(mine)
     seen = view(client, base, ann)
-    assert seen["key_points"] == [] and "changes" not in seen["turns"][0] and seen["turns"][0]["transcript"]
-    assert view(client, base, owner)["turns"][0]["changes"]
+    assert seen["key_points"] == [] and "changes" not in seen["turns"][1] and seen["turns"][1]["transcript"]
+    assert view(client, base, owner)["turns"][1]["changes"]
     tutor_url = f"{base}/turns/{mine['id']}/tutor"
     assert client.post(tutor_url, json={"user_id": ann}).json()["detail"] == "The tutor opens when the chain finishes"
     assert client.post(f"{base}/replay", json={"user_id": ann}).status_code == 403
     last = ok(say(client, base, bo))
-    assert last["changes"] and view(client, base, ann)["turns"][0]["changes"]
+    assert last["changes"] and view(client, base, ann)["turns"][1]["changes"]
     ok(client.post(tutor_url, json={"user_id": ann}))
 
 
@@ -138,7 +138,7 @@ def test_typed_text_with_a_copyright_notice_is_refused_everywhere(client, make_u
     ok(client.put(f"{base}/key-points", json={"user_id": owner, "key_points": HEAT}))
     speaker = make_user("Ann")
     assert say(client, base, speaker, NOTICE).status_code == 422
-    assert view(client, base, owner)["turns"] == []
+    assert [t["is_ai"] for t in view(client, base, owner)["turns"]] == [True]
     ok(say(client, base, speaker))
     ok(client.post(f"{base}/finish", json={"user_id": owner}))
     assert client.post(f"{base}/repairs", data={"user_id": speaker, "text": NOTICE}).status_code == 422
@@ -262,7 +262,7 @@ def test_recordings_need_a_right_to_the_room(client, auth0, db):
     hear = lambda url, head: client.get(url, headers=head).status_code
     assert hear(ref, own) == 200 and hear(ref, out_head) == 403
     ok(client.put(f"{base}/key-points", json={"user_id": owner, "key_points": HEAT}, headers=own))
-    assert hear(ref, ann_head) == 200
+    assert hear(ref, ann_head) == 403  # the first person hears the AI's opening turn, not the recording
     first = ok(client.post(f"{base}/turns", data={"user_id": ann, "text": RIGHT, "consent": "true"},
                            files={"audio": ("a.webm", b"sound")}, headers=ann_head))["audio_url"]
     assert hear(first, ann_head) == 200 and hear(first, bo_head) == 200

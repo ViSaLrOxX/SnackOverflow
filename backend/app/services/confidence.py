@@ -3,14 +3,12 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import datalog
 from ..db import ConfidenceRecord, CourseMember, new_id, now
 from ..wc import judge
 
 GAP = 15
 HIGH_CONFIDENCE = 70
 LOW_ACCURACY = 60
-RECENT = 5
 WEIGHTS = {"retained": 1.0, "partial": 0.5, "omitted": 0.0, "distorted": 0.0}
 
 
@@ -73,44 +71,3 @@ async def record(db: AsyncSession, user_id: str, *, topic: str, source: str, con
         statuses=_results(points or [], statuses, answer) if course_id else None, created_at=now())
     db.add(row)
     return None if confidence is None else {**view(confidence, accuracy), "record_id": row.id}
-
-
-def _mean(values: list[float]) -> float:
-    return sum(values) / len(values)
-
-
-async def summary(db: AsyncSession, user_id: str, can_plan: bool = False) -> dict:
-    rows = list(await db.scalars(
-        select(ConfidenceRecord)
-        .where(ConfidenceRecord.user_id == user_id, ConfidenceRecord.confidence >= 0)
-        .order_by(ConfidenceRecord.created_at)))
-    if datalog.from_agent():
-        rows = [r for r in rows if not r.offline]
-
-    grouped: dict[str, list[ConfidenceRecord]] = {}
-    latest: dict[tuple[str, str], ConfidenceRecord] = {}
-    for r in rows:
-        grouped.setdefault(r.topic.casefold(), []).append(r)
-        latest[(r.topic.casefold(), r.question)] = r
-
-    revision = [
-        {"record_id": r.id, "topic": r.topic, "question": r.question, "source": r.source, "at": r.created_at.isoformat(),
-         "can_tutor": bool(r.points) or (can_plan and not r.offline), **view(r.confidence, r.accuracy)}
-        for r in sorted(latest.values(), key=lambda r: r.created_at, reverse=True)
-        if needs_revision(r.confidence, r.accuracy)]
-    flagged = {item["topic"].casefold() for item in revision}
-
-    topics = []
-    for key, items in grouped.items():
-        recent = items[-RECENT:]
-        entry = view(_mean([r.confidence for r in recent]), _mean([r.accuracy for r in recent]))
-        entry["revise"] = entry["revise"] or key in flagged
-        topics.append({"topic": items[-1].topic, "answers": len(items), "counted": len(recent), **entry})
-    topics.sort(key=lambda t: (not t["revise"], -t["gap"], t["topic"].casefold()))
-
-    overall = None
-    if rows:
-        overall = {"answers": len(rows),
-                   **view(_mean([r.confidence for r in rows]), _mean([r.accuracy for r in rows]))}
-    return {"topics": topics, "revision": revision[:10], "overall": overall,
-            "rules": {"gap": GAP, "high_confidence": HIGH_CONFIDENCE, "low_accuracy": LOW_ACCURACY, "recent": RECENT}}

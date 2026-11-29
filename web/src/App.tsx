@@ -4,16 +4,8 @@ import { BrandMark } from "./components/Academic";
 import { ErrorNote, Spinner } from "./components/ui";
 import { useRoute } from "./hooks/useRoute";
 import { ArenaPage } from "./pages/ArenaPage";
-import { InsightsPage } from "./pages/InsightsPage";
-import { ConfidencePage } from "./pages/ConfidencePage";
-import { ClassPage } from "./pages/ClassPage";
-import { CoachPage } from "./pages/CoachPage";
 import { HomePage } from "./pages/HomePage";
-import { InterviewPage } from "./pages/InterviewPage";
-import { OrgPage } from "./pages/OrgPage";
 import { SessionPage } from "./pages/SessionPage";
-import { QuizPage } from "./pages/QuizPage";
-import { SocraticPage } from "./pages/SocraticPage";
 import { SignInPage } from "./pages/SignInPage";
 import { TutorPage } from "./pages/TutorPage";
 
@@ -43,13 +35,6 @@ export function App() {
     ["#/", "", "Home", route.name === "home" || route.name === "session"],
     ["#/arena", "", "Arena", route.name === "arena"],
     ["#/tutor", "", "Tutor", route.name === "tutor"],
-    ["#/confidence", "", "Confidence", route.name === "confidence"],
-    ["#/interview", "", "Interview", route.name === "interview"],
-    ["#/quiz", "", "Quiz", route.name === "quiz"],
-    ["#/socratic", "", "Lessons", route.name === "socratic"],
-    ["#/class", "", "Class", route.name === "class" || route.name === "org"],
-    ...(user.role === "educator" ? [["#/insights", "", "Practice insights", route.name === "insights"] as [string, string, string, boolean]] : []),
-    ["#/coach", "", "Assistants", route.name === "coach"],
   ];
 
   return (
@@ -77,15 +62,7 @@ export function App() {
         {route.name === "home" && <HomePage />}
         {route.name === "session" && <SessionPage key={route.code} code={route.code} />}
         {route.name === "arena" && <ArenaPage key={`${route.game ?? ""}/${route.id ?? ""}`} game={route.game} id={route.id} />}
-        {route.name === "quiz" && <QuizPage />}
-        {route.name === "socratic" && <SocraticPage key={route.lesson ?? ""} lesson={route.lesson} />}
-        {route.name === "class" && <ClassPage />}
-        {route.name === "insights" && <InsightsPage />}
-        {route.name === "org" && <OrgPage />}
-        {route.name === "interview" && <InterviewPage />}
-        {route.name === "confidence" && <ConfidencePage />}
         {route.name === "tutor" && <TutorPage key={route.id ?? ""} id={route.id} />}
-        {route.name === "coach" && <CoachPage agent={route.agent} />}
       </main>
       <footer className="app-footer">Whisper Chain · Trace an idea from one student to the next</footer>
     </div>

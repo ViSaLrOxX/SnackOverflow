@@ -82,15 +82,6 @@ with TestClient(app) as c:
         "user_id": s2, "answer": "It says creates, but a heat pump transfers heat; it doesn't create it."}))
     print("verdict:", verdict["found_error"], verdict["explained_correctly"], verdict["xp_awarded"])
 
-    iv = ok(c.post("/api/interviews", json={"user_id": s2, "mode": "technical"}))
-    print("interview Q:", iv["turns"][0]["question"])
-    fb = ok(c.post(f"/api/interviews/{iv['id']}/answer", data={
-        "user_id": s2, "text": "A heat pump transfers heat from a colder region to a warmer region by using external work, "
-                               "so it moves existing heat rather than generating it."}))
-    print("feedback scores:", {k: fb["feedback"][k] for k in ("clarity", "relevance", "reasoning", "technical_accuracy")})
-    done = ok(c.post(f"/api/interviews/{iv['id']}/end", json={"user_id": s2}))
-    print("interview summary:", done["summary"]["average_score"], done["xp_awarded"])
-
     assert ok(c.get("/api/leaderboard")) == []
     ok(c.patch(f"/api/users/{s2}", json={"leaderboard_opt_in": True}))
     print("leaderboard:", ok(c.get("/api/leaderboard")), ok(c.get("/api/leaderboard", params={"scope": "group"})))

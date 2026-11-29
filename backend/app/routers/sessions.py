@@ -273,9 +273,19 @@ async def approve_key_points(code: str, body: ApproveKeyPoints, db: AsyncSession
         session.key_points.extend(KeyPoint(id=new_id(), idx=i, text=t, wrong=w or None, approved=True)
                                   for i, (t, w) in enumerate(parsed))
         session.status = "active"
-        await db.commit()
-        await push(session)
+        await open_with_jargon(db, session)
     return session_view(session, body.user_id)
+
+
+async def open_with_jargon(db: AsyncSession, session: ChainSession) -> None:
+    """Every chain opens with an AI participant who overcomplicates the lecturer's explanation, so the
+    first person has to dig the ideas out of the jargon. It gets its own extra slot (and seat), so the
+    people in the chain keep every turn the lecturer asked for."""
+    session.max_turns += 1
+    if session.seats is not None:
+        session.seats = [None, *session.seats]
+    with datalog.scope(session.id, offline=session.offline):
+        await add_ai_turn(db, session, participants.OPENING_STYLE)
 
 
 @router.put("/{code}/course")

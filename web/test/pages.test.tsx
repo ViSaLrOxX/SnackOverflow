@@ -2,11 +2,8 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { ArenaPage } from "../src/pages/ArenaPage";
-import { ClassPage } from "../src/pages/ClassPage";
 import { HomePage } from "../src/pages/HomePage";
-import { InterviewPage } from "../src/pages/InterviewPage";
 import { SignInPage } from "../src/pages/SignInPage";
-import { installMicrophone, removeMicrophone } from "./fakes";
 import { backend, click, fail, flush, healthy, reply, resetWorld, submit, tick, type, world } from "./helpers";
 
 vi.mock("../src/auth", async () => (await import("./helpers")).authModule);
@@ -152,19 +149,23 @@ const dashboard = {
   recent: [{ code: "R0001", topic: "Heat" }],
 };
 
-describe("class page", () => {
-  it("shows a student the practice builder and dashboard", async () => {
-    const server = backend({ "GET /api/users/u1": { id: "u1", xp: 1, streak_days: 0, badges: [], recent_xp: [], gaps: [] }, "POST /api/lecture": { code: "LEC01" } });
-    render(<ClassPage />);
+describe("lecturer home page", () => {
+  const lecturer = (routes: Record<string, unknown> = {}) => {
+    resetWorld({ role: "educator", name: "Dr Lee" });
+    return backend({ "GET /api/dashboard": dashboard, "GET /api/sessions": [], ...routes });
+  };
+
+  it("builds a chain from lecture notes", async () => {
+    const server = lecturer({ "POST /api/lecture": { code: "LEC01" } });
+    render(<HomePage />);
     await flush();
-    expect(body()).not.toContain("Lecturer intelligence");
     expect(button("Build the chain").disabled).toBe(true);
     await type(field("Notes"), "Heat pumps move heat from cold to warm.");
     await type(field("Module (optional)"), "Thermo");
     await type(field("Title"), "  ");
     await type(field("AI students"), "4");
     await type(field("Key points"), "2");
-    await click(/Offline room/, "checkbox");
+    await click(/keep these notes off cloud services/, "checkbox");
     await submit(button("Build the chain"));
     expect(server.last("POST", "lecture").body).toEqual({
       user_id: "u1", title: "Lecture notes", notes: "Heat pumps move heat from cold to warm.", students: 4, points: 2, offline: true, course: "Thermo",
@@ -173,11 +174,11 @@ describe("class page", () => {
   });
 
   it("loads notes from a file", async () => {
-    backend({
+    lecturer({
       "GET /api/dashboard": { ...dashboard, hardest_turn: null },
       "POST /api/scan": { filename: "n.txt", flagged: false, status: "passed", flags: [], notices: [], stages: [], message: "ok", text: "x".repeat(13000) },
     });
-    render(<ClassPage />);
+    render(<HomePage />);
     await flush();
     expect(body()).not.toContain("Ideas most often first change");
     await act(async () => void fireEvent.change(field("File to check"), { target: { files: [new File(["x"], "n.txt")] } }));
@@ -187,54 +188,30 @@ describe("class page", () => {
   });
 
   it("explains an empty or unavailable dashboard", async () => {
-    resetWorld({ role: "educator" });
-    backend({ "GET /api/dashboard": { ...dashboard, sessions: 0 } });
-    const view = render(<ClassPage />);
+    lecturer({ "GET /api/dashboard": { ...dashboard, sessions: 0 } });
+    const view = render(<HomePage />);
+    expect(view.container.querySelector(".spinner")).toBeTruthy();
     await flush();
     expect(body()).toContain("Finish a chain you're guiding");
     view.unmount();
-    backend({ "GET /api/dashboard": fail("Down", 500) });
-    render(<ClassPage />);
+    backend({ "GET /api/dashboard": fail("Down", 500), "GET /api/sessions": [] });
+    render(<HomePage />);
     await flush();
     expect(screen.getAllByRole("alert").map((n) => n.textContent)).toContain("Down");
   });
 
-  it("shows a student their own progress and no class dashboard", async () => {
-    const none = { sessions: 0, points: [], turns: [], hardest_turn: null, recent: [] };
-    backend({ "GET /api/users/u1": { id: "u1", xp: 5, streak_days: 1, badges: ["a"], recent_xp: [], gaps: [] },
-      "GET /api/dashboard": none });
-    const view = render(<ClassPage />);
-    expect(view.container.querySelector(".spinner")).toBeTruthy();
-    await flush();
-    expect(body()).toContain("No topics to revisit yet");
-    expect(screen.getByText("Chains you've guided").closest("details")!.open).toBe(false);
-    expect(body()).toContain("Finish a chain you're guiding");
-    expect(body()).not.toContain("Class tools");
-    view.unmount();
-    backend({ "GET /api/users/u1": { id: "u1", xp: 5, streak_days: 1, badges: [], recent_xp: [],
-      gaps: [{ status: "omitted", key_point: "Idea", topic: "Heat", note: "" }] }, "GET /api/dashboard": none });
-    render(<ClassPage />);
-    await flush();
-    expect(body()).toContain("Idea");
-    expect(body()).not.toContain("No topics to revisit yet");
-  });
-
-  it("says why a student's progress couldn't load", async () => {
-    backend({ "GET /api/users/u1": fail("No profile", 500), "GET /api/dashboard": fail("Down", 500) });
-    const view = render(<ClassPage />);
-    await flush();
-    expect(screen.getAllByRole("alert").map((n) => n.textContent)).toEqual(["No profile", "Down"]);
-    expect(view.container.querySelector(".spinner")).toBeNull();
-  });
-
-  it("shows the lecturer dashboard on the home page", async () => {
-    resetWorld({ role: "educator", name: "Dr Lee" });
-    const server = backend({ "GET /api/dashboard": dashboard, "GET /api/sessions": [] });
+  it("shows the class dashboard", async () => {
+    const server = lecturer();
     const view = render(<HomePage />);
     await flush();
     expect(server.sent("GET", "/api/dashboard")).toHaveLength(1);
     expect(body()).toContain("Good to see you, Dr Lee.");
     expect(body()).toContain("2finished chains3usual drift turn1ideas drifting");
+    expect(body()).toContain("turn 3");
+    expect(body()).toContain("2 finished chain(s)");
+    expect(screen.getByRole("row", { name: /Moves heat/ }).textContent).toBe("Moves heat1 / 250%2distorted");
+    expect(screen.getByRole("row", { name: /Needs work/ }).textContent).toBe("Needs work0 / 20%––");
+    expect(screen.getByRole("link", { name: /R0001 Heat/ }).getAttribute("href")).toBe("#/s/R0001");
     view.unmount();
     backend({ "GET /api/dashboard": { ...dashboard, hardest_turn: null }, "GET /api/sessions": [] });
     render(<HomePage />);
@@ -246,21 +223,6 @@ describe("class page", () => {
     await flush();
     expect(body()).toContain("Good to see you, Dr Lee.");
     expect(body()).not.toContain("finished chains");
-  });
-
-  it("adds the lecturer tools for educators", async () => {
-    resetWorld({ role: "educator" });
-    backend({
-      "GET /api/dashboard": dashboard, "GET /api/insights": fail("x"), "GET /api/modules": { min_students: 3, teaching: [], joined: [] },
-    });
-    render(<ClassPage />);
-    await flush();
-    expect(body()).toContain("Lecturer intelligence");
-    expect(body()).toContain("turn 3");
-    expect(body()).toContain("2 finished chain(s)");
-    expect(screen.getByRole("row", { name: /Moves heat/ }).textContent).toBe("Moves heat1 / 250%2distorted");
-    expect(screen.getByRole("row", { name: /Needs work/ }).textContent).toBe("Needs work0 / 20%––");
-    expect(screen.getByRole("link", { name: "Open organisation" }).getAttribute("href")).toBe("#/org");
   });
 });
 
@@ -518,116 +480,6 @@ describe("arena", () => {
   });
 });
 
-const feedback = {
-  clarity: 4, relevance: 3, reasoning: 2, technical_accuracy: 5, strengths: ["Clear"], improvements: ["Example"],
-  targeted_exercise: "Try again", follow_up_question: "And?",
-};
-const interview = (over: object = {}) => ({
-  id: "i1", mode: "technical", topic: "Heat", target_gap: null, pressure: false, status: "active", summary: null,
-  turns: [{ index: 0, question: "What is heat?", answer: null, feedback: null }], ...over,
-});
-
-describe("interview", () => {
-  it("asks rated technical questions with a timer", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const server = backend({
-      "POST /api/interviews": interview(),
-      "POST /api/interviews/i1/answer": { feedback, calibration, next_question: "Why does it flow?" },
-      "PATCH /api/interviews/i1": () => interview({ pressure: true }),
-      "POST /api/interviews/i1/end": interview({
-        status: "complete", xp_awarded: [{ kind: "interview", points: 30 }],
-        summary: { average_score: 3.45, questions_answered: 1, improvements: ["Examples"], note: "Practice only" },
-      }),
-    });
-    render(<InterviewPage />);
-    await type(field(/^Topic/), " Heat ");
-    await click("Behavioural");
-    await click("Technical");
-    await click(/Pressure mode/, "checkbox");
-    await type(field("Answer timer"), "hard");
-    await submit(button(/start the interview/i));
-    expect(server.calls[0].body).toEqual({ user_id: "u1", mode: "technical", topic: "Heat", pressure: true });
-    expect(body()).toContain("Technical · Heat");
-    await rate();
-    expect(screen.getByRole("timer").textContent).toBe("40s left");
-    await tick(45_000);
-    expect(screen.getByRole("timer").textContent).toBe("5s over time. Finish your thought.");
-    await type(screen.getByPlaceholderText("Your answer…"), "Energy");
-    await submit(screen.getByPlaceholderText("Your answer…"));
-    expect(server.last("POST", "answer").body).toMatchObject({ text: "Energy", confidence: "70" });
-    expect(body()).toContain("Question 2");
-    expect(body()).toContain("Why does it flow?");
-    expect(body()).toContain("Clarity4/5");
-    expect(body()).toContain("Interviewer cuts in");
-    expect(body()).toContain("Overconfident");
-    await rate();
-    expect(screen.getByRole("timer").textContent).toBe("40s left");
-    await click("Turn on pressure mode");
-    expect(server.last("PATCH", "interviews").body).toEqual({ user_id: "u1", pressure: true });
-    expect(body()).toContain("recordings stop at 40 seconds");
-    await click("Turn off pressure mode");
-    await click("Finish interview");
-    expect(body()).toContain("3.5average / 5");
-    expect(body()).toContain("Examples");
-    expect(body()).toContain("+30 XP");
-    await click("New interview");
-    expect(button(/start the interview/i)).toBeTruthy();
-  });
-
-  it.each([[false, 120], [true, 60]])("asks behavioural questions without rating (pressure %s)", async (pressure, seconds) => {
-    resetWorld({}, { speech_to_text: false });
-    const server = backend({
-      "POST /api/interviews": interview({ mode: "behavioural", pressure, turns: [] }),
-      "POST /api/interviews/i1/answer": { feedback, calibration: null, next_question: "Next?" },
-      "POST /api/interviews/i1/end": interview({ status: "complete" }),
-    });
-    render(<InterviewPage />);
-    await submit(button(/start the interview/i));
-    expect(server.calls[0].body.topic).toBeUndefined();
-    expect(screen.queryByLabelText("Confidence from 0 to 100 percent")).toBeNull();
-    expect(screen.queryByRole("timer")).toBeNull();
-    expect(body().includes(`stop at ${seconds} seconds`)).toBe(pressure);
-    await type(screen.getByPlaceholderText("Your answer…"), "Story");
-    await submit(screen.getByPlaceholderText("Your answer…"));
-    expect(server.last("POST", "answer").body.confidence).toBeUndefined();
-    expect(body()).not.toContain("Interviewer cuts in");
-    await click("Finish interview");
-    expect(body()).toContain("Debrief");
-    expect(screen.queryByText("answered")).toBeNull();
-  });
-
-  it("offers recording before the service check returns", async () => {
-    world.health = undefined;
-    installMicrophone({});
-    backend({ "POST /api/interviews": interview({ mode: "behavioural" }) });
-    render(<InterviewPage />);
-    await submit(button(/start the interview/i));
-    expect(body()).not.toContain("Speech-to-text isn't configured");
-    expect(button(/Start recording/)).toBeTruthy();
-    removeMicrophone();
-  });
-
-  it("shows an empty debrief and errors", async () => {
-    resetWorld();
-    world.health = undefined;
-    const server = backend({ "POST /api/interviews": fail("Busy") });
-    render(<InterviewPage />);
-    await submit(button(/start the interview/i));
-    expect(screen.getByRole("alert").textContent).toBe("Busy");
-    server.routes["POST /api/interviews"] = interview({ mode: "viva" });
-    server.routes["POST /api/interviews/i1/end"] = fail("Cannot end");
-    await submit(button(/start the interview/i));
-    await click("Finish interview");
-    expect(screen.getByRole("alert").textContent).toBe("Cannot end");
-    server.routes["POST /api/interviews/i1/end"] = interview({
-      status: "complete", summary: { average_score: null, questions_answered: 0, improvements: [], note: "None yet" },
-    });
-    await click("Finish interview");
-    expect(body()).toContain("–average / 50answered");
-    expect(body()).not.toContain("Work on");
-  });
-});
-
 describe("app shell", () => {
   const quiet = () => vi.stubGlobal("fetch", () => new Promise(() => {}));
 
@@ -666,9 +518,9 @@ describe("app shell", () => {
     view.rerender(<App />);
     await flush();
     expect(top.mock.calls).toEqual([[0, 0]]);
-    await move("#/coach");
+    await move("#/tutor");
     expect(top).toHaveBeenCalledTimes(2);
-    await move("#/coach/tutor");
+    await move("#/tutor/p1");
     expect(top).toHaveBeenCalledTimes(2);
     await move("#/arena");
     expect(top).toHaveBeenCalledTimes(3);
@@ -678,9 +530,7 @@ describe("app shell", () => {
   it.each([
     ["", "Home", "Set up a new chain"], ["#/s/AB123", "Home", "Loading session"], ["#/arena", "Arena", "Case file"],
     ["#/arena/duel/d1", "Arena", "Explanation duel"], ["#/tutor", "Tutor", "Pick something to work out"],
-    ["#/tutor/p1", "Tutor", "Work it out"], ["#/confidence", "Confidence", "Do you know what you know?"],
-    ["#/interview", "Interview", "Pack for the trip"], ["#/quiz", "Quiz", "Pick a topic"], ["#/socratic", "Lessons", "Pick a conversation"],
-    ["#/class", "Class", "Your practice"], ["#/org", "Class", "Organisation"], ["#/coach", "Assistants", "Session host"],
+    ["#/tutor/p1", "Tutor", "Work it out"], ["#/quiz", "Home", "Set up a new chain"], ["#/coach", "Home", "Set up a new chain"],
   ])("opens %s", async (hash, tab, shown) => {
     quiet();
     window.location.hash = hash;
@@ -688,16 +538,17 @@ describe("app shell", () => {
     await flush();
     expect(screen.getByRole("link", { current: "page" }).textContent).toBe(tab);
     expect(document.querySelector("main")!.textContent).toContain(shown);
-    expect(screen.queryByRole("link", { name: "Practice insights" })).toBeNull();
+    expect([...document.querySelectorAll("nav a")].map((a) => a.textContent)).toEqual(["Home", "Arena", "Tutor"]);
   });
 
-  it("gives educators their insights and shows who is signed in", async () => {
+  it("gives educators the same tabs and shows who is signed in", async () => {
     quiet();
     resetWorld({ role: "educator" });
     window.location.hash = "#/insights";
     const view = render(<App />);
     await flush();
-    expect(screen.getByRole("link", { current: "page" }).textContent).toBe("Practice insights");
+    expect(screen.getByRole("link", { current: "page" }).textContent).toBe("Home");
+    expect([...document.querySelectorAll("nav a")].map((a) => a.textContent)).toEqual(["Home", "Arena", "Tutor"]);
     expect(document.querySelector(".who")!.textContent).toBe("Ana ReiddevSign out");
     await click("Sign out");
     expect(world.logout).toHaveBeenCalled();

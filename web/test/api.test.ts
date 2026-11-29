@@ -63,26 +63,6 @@ const calls: [string, () => Promise<unknown>, string, string, object?][] = [
   ["lecture", () => api.lecture({ user_id: "u", title: "t", notes: "n", students: 2, points: 2, offline: true, course: "c" }),
     "POST", "/api/lecture", { user_id: "u", title: "t", notes: "n", students: 2, points: 2, offline: true, course: "c" }],
   ["dashboard", () => api.dashboard("u"), "GET", "/api/dashboard?user_id=u"],
-  ["insights", () => api.insights("u", "a&b", true), "GET", "/api/insights?user_id=u&course=a%26b&include_ai=true"],
-  ["insightsExample", () => api.insightsExample(), "GET", "/api/insights/example"],
-  ["insightsAdvice", () => api.insightsAdvice("u", "m", false, true), "POST", "/api/insights/advice", { user_id: "u", course: "m", example: false, include_ai: true }],
-  ["modules", () => api.modules("u"), "GET", "/api/modules?user_id=u"],
-  ["openModule", () => api.openModule("u", "n"), "POST", "/api/modules", { user_id: "u", name: "n" }],
-  ["closeModule", () => api.closeModule("m", "u"), "DELETE", "/api/modules/m?user_id=u"],
-  ["joinModule", () => api.joinModule("u", "c"), "POST", "/api/modules/join", { user_id: "u", code: "c", agree: true }],
-  ["currentModule", () => api.currentModule("u", null), "PUT", "/api/modules/current", { user_id: "u", module_id: null }],
-  ["leaveModule", () => api.leaveModule("m", "u"), "DELETE", "/api/modules/m/membership?user_id=u"],
-  ["organisation", () => api.organisation("u"), "GET", "/api/orgs?user_id=u"],
-  ["createOrganisation", () => api.createOrganisation("u", "n"), "POST", "/api/orgs", { user_id: "u", name: "n" }],
-  ["joinOrganisation", () => api.joinOrganisation("u", "c"), "POST", "/api/orgs/join", { user_id: "u", code: "c" }],
-  ["newInviteCode", () => api.newInviteCode("o", "u"), "POST", "/api/orgs/o/invite-code", { user_id: "u" }],
-  ["setOrgRole", () => api.setOrgRole("o", "m", "u", "admin"), "PUT", "/api/orgs/o/members/m", { user_id: "u", role: "admin" }],
-  ["removeOrgMember", () => api.removeOrgMember("o", "m", "u"), "DELETE", "/api/orgs/o/members/m?user_id=u"],
-  ["shareWithOrg", () => api.shareWithOrg("o", "m", "u", true), "PUT", "/api/orgs/o/modules/m", { user_id: "u", shared: true }],
-  ["orgInsights", () => api.orgInsights("o", "u"), "GET", "/api/orgs/o/insights?user_id=u"],
-  ["checkout", () => api.checkout("o", "u"), "POST", "/api/orgs/o/billing/checkout", { user_id: "u" }],
-  ["billingPortal", () => api.billingPortal("o", "u"), "POST", "/api/orgs/o/billing/portal", { user_id: "u" }],
-  ["setCourse", () => api.setCourse("C", "u", "c"), "PUT", "/api/sessions/C/course", { user_id: "u", course: "c" }],
   ["daily", () => api.daily(), "GET", "/api/daily"],
   ["answerDaily", () => api.answerDaily("u", "t", 5), "POST", "/api/daily/answer", { user_id: "u", text: "t", confidence: 5 }],
   ["newBoss", () => api.newBoss("u", "C"), "POST", "/api/boss", { user_id: "u", session_code: "C" }],
@@ -95,27 +75,10 @@ const calls: [string, () => Promise<unknown>, string, string, object?][] = [
   ["leaderboard", () => api.leaderboard("group", 30), "GET", "/api/leaderboard?scope=group&days=30"],
   ["newDetective", () => api.newDetective("u", "t", "f"), "POST", "/api/challenges/detective", { user_id: "u", topic: "t", fact: "f" }],
   ["answerDetective", () => api.answerDetective("c", "u", "a", 1), "POST", "/api/challenges/c/answer", { user_id: "u", answer: "a", confidence: 1 }],
-  ["startInterview", () => api.startInterview({ user_id: "u", mode: "viva", pressure: false }), "POST", "/api/interviews", { user_id: "u", mode: "viva", pressure: false }],
-  ["answerInterview", () => api.answerInterview("i", "u", spoken, 40), "POST", "/api/interviews/i/answer", { user_id: "u", consent: "true", text: "words", confidence: "40" }],
-  ["answerInterview unrated", () => api.answerInterview("i", "u", spoken, null), "POST", "/api/interviews/i/answer", { user_id: "u", consent: "true", text: "words" }],
-  ["setInterviewPressure", () => api.setInterviewPressure("i", "u", true), "PATCH", "/api/interviews/i", { user_id: "u", pressure: true }],
-  ["endInterview", () => api.endInterview("i", "u"), "POST", "/api/interviews/i/end", { user_id: "u" }],
-  ["calibrationTopics", () => api.calibrationTopics(), "GET", "/api/calibration/topics"],
-  ["calibrationQuestions", () => api.calibrationQuestions("u", "A B"), "GET", "/api/calibration/questions?user_id=u&topic=A%20B"],
-  ["calibrationAnswer", () => api.calibrationAnswer({ user_id: "u", question_id: "q", choice: 1, confidence: 2 }), "POST", "/api/calibration/answer", { user_id: "u", question_id: "q", choice: 1, confidence: 2 }],
-  ["calibrationReport", () => api.calibrationReport("u"), "GET", "/api/calibration/report?user_id=u"],
-  ["calibrationReset", () => api.calibrationReset("u"), "DELETE", "/api/calibration/answers?user_id=u"],
-  ["socraticLessons", () => api.socraticLessons(), "GET", "/api/socratic/lessons"],
-  ["startSocratic", () => api.startSocratic("u", "l"), "POST", "/api/socratic", { user_id: "u", lesson: "l" }],
-  ["getSocratic", () => api.getSocratic("t", "u"), "GET", "/api/socratic/t?user_id=u"],
-  ["lecturerInsights", () => api.lecturerInsights("u"), "GET", "/api/lecturer/insights?user_id=u"],
-  ["replySocratic", () => api.replySocratic("t", "u", "m"), "POST", "/api/socratic/t/reply", { user_id: "u", message: "m" }],
-  ["confidenceReport", () => api.confidenceReport("u"), "GET", "/api/confidence?user_id=u"],
   ["practiceQuestions", () => api.practiceQuestions(), "GET", "/api/practice/questions"],
-  ["newPractice", () => api.newPractice({ user_id: "u", mode: "check" }), "POST", "/api/practice", { user_id: "u", mode: "check" }],
+  ["newPractice", () => api.newPractice({ user_id: "u", mode: "tutor" }), "POST", "/api/practice", { user_id: "u", mode: "tutor" }],
   ["practice", () => api.practice("p", "u"), "GET", "/api/practice/p?user_id=u"],
   ["ratePractice", () => api.ratePractice("p", "u", 3), "PUT", "/api/practice/p/confidence", { user_id: "u", confidence: 3 }],
-  ["answerPractice", () => api.answerPractice("p", "u", "t"), "POST", "/api/practice/p/answer", { user_id: "u", text: "t" }],
   ["replyPractice", () => api.replyPractice("p", "u", "t"), "POST", "/api/practice/p/reply", { user_id: "u", text: "t", via: "text" }],
   ["revealPractice", () => api.revealPractice("p", "u"), "POST", "/api/practice/p/reveal", { user_id: "u" }],
   ["practiceVoice", () => api.practiceVoice("p", "u"), "POST", "/api/practice/p/voice", { user_id: "u" }],
@@ -132,12 +95,12 @@ describe("requests", () => {
     expect(server.calls).toHaveLength(1);
     expect(server.calls[0].body).toEqual(body);
     expect(server.calls[0].headers.Authorization).toBe("Bearer tok");
-    expect(server.calls[0].headers["Content-Type"]).toBe(path.match(/reference|C\/turns$|interviews\/i\/answer/) ? undefined : "application/json");
+    expect(server.calls[0].headers["Content-Type"]).toBe(path.match(/reference|C\/turns$/) ? undefined : "application/json");
   });
 
   it("covers every method", () => {
     const covered = new Set(calls.map(([name]) => name.split(" ")[0]));
-    const others = ["repair", "scanUpload", "speakSocratic"];
+    const others = ["repair", "scanUpload"];
     expect(Object.keys(api).filter((k) => !covered.has(k) && !others.includes(k))).toEqual([]);
   });
 
@@ -169,16 +132,6 @@ describe("requests", () => {
   it("copes with an error page that is not JSON", async () => {
     vi.stubGlobal("fetch", async () => new Response("<html>", { status: 502 }));
     await expect(api.health()).rejects.toThrow("Request failed (502)");
-  });
-
-  it("turns spoken replies into audio, or nothing", async () => {
-    const { made } = stubUrls();
-    backend({ "POST /api/socratic/speak": new Blob(["mp3"]) });
-    expect(await api.speakSocratic("u", "hi")).toBe(made[0]);
-    backend({ "POST /api/socratic/speak": reply(204) });
-    expect(await api.speakSocratic("u", "hi")).toBeNull();
-    backend({ "POST /api/socratic/speak": reply(500) });
-    expect(await api.speakSocratic("u", "hi")).toBeNull();
   });
 
   it("loads recordings with the sign-in token", async () => {

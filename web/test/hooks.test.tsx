@@ -4,9 +4,8 @@ import { setTokenGetter } from "../src/api";
 import { parseRoute, useRoute, go } from "../src/hooks/useRoute";
 import { useRecorder } from "../src/hooks/useRecorder";
 import { useSessionSocket } from "../src/hooks/useSessionSocket";
-import { useSpeech } from "../src/hooks/useSpeech";
 import { backend, flush, healthy, reply, stubUrls, tick } from "./helpers";
-import { FakeAudio, FakeRecognition, installMicrophone, installSpeech, FakeSocket } from "./fakes";
+import { installMicrophone, FakeSocket } from "./fakes";
 
 afterEach(() => vi.useRealTimers());
 
@@ -63,20 +62,18 @@ describe("routes", () => {
     ["", { name: "home" }], ["#/", { name: "home" }], ["#/nowhere", { name: "home" }], ["#/s", { name: "home" }],
     ["#/s/ab1", { name: "session", code: "AB1" }], ["#/arena", { name: "arena" }], ["#/arena/other", { name: "arena" }],
     ["#/arena/boss/x", { name: "arena", game: "boss", id: "x" }], ["#/arena/duel", { name: "arena", game: "duel", id: undefined }],
-    ["#/class", { name: "class" }], ["#/org", { name: "org" }], ["#/interview", { name: "interview" }],
-    ["#/insights", { name: "insights" }], ["#/confidence", { name: "confidence" }], ["#/quiz", { name: "quiz" }],
-    ["#/tutor/t1", { name: "tutor", id: "t1" }], ["#/socratic/l", { name: "socratic", lesson: "l" }],
-    ["#/coach/arena", { name: "coach", agent: "arena" }],
+    ["#/class", { name: "home" }], ["#/interview", { name: "home" }], ["#/coach/arena", { name: "home" }],
+    ["#/tutor", { name: "tutor", id: undefined }], ["#/tutor/t1", { name: "tutor", id: "t1" }],
   ])("reads %s", (hash, route) => expect(parseRoute(hash)).toEqual(route));
 
   it("follows the address bar", async () => {
     const { result, unmount } = renderHook(() => useRoute());
     expect(result.current).toEqual({ name: "home" });
     await act(async () => {
-      go("#/org");
+      go("#/arena");
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
-    expect(result.current).toEqual({ name: "org" });
+    expect(result.current).toEqual({ name: "arena" });
     unmount();
   });
 });
@@ -221,161 +218,3 @@ describe("recording", () => {
     expect(mic.stopped()).toBe(1);
   });
 });
-
-function speechHook(onHeard = vi.fn()) {
-  return renderHook(() => useSpeech("u1", onHeard));
-}
-
-describe("speech", () => {
-  it("does nothing audible in a browser without speech", async () => {
-    backend({ "POST /api/socratic/speak": reply(204) });
-    const { result, unmount } = speechHook();
-    expect([result.current.canListen, result.current.canSpeak]).toEqual([false, false]);
-    act(() => result.current.listen());
-    expect(result.current.listening).toBe(false);
-    await act(async () => expect(await result.current.speak("hi")).toBe(true));
-    act(() => result.current.stopSpeaking());
-    unmount();
-  });
-
-  it("hears an answer", () => {
-    installSpeech();
-    const heard = vi.fn();
-    const { result, unmount } = speechHook(heard);
-    act(() => result.current.listen());
-    const rec = FakeRecognition.all[0];
-    expect([rec.lang, rec.interimResults, rec.continuous, rec.started]).toEqual(["en-US", false, false, true]);
-    expect(result.current.listening).toBe(true);
-    act(() => rec.hear("heat", "flows"));
-    expect(heard).toHaveBeenCalledWith("heat flows");
-    act(() => rec.hear(" "));
-    expect(heard).toHaveBeenCalledTimes(1);
-    act(() => rec.onend!());
-    expect(result.current.listening).toBe(false);
-    act(() => result.current.listen());
-    act(() => FakeRecognition.all[1].onerror!());
-    expect(result.current.listening).toBe(false);
-    unmount();
-  });
-
-  it("keeps listening when an earlier attempt ends late", () => {
-    installSpeech();
-    vi.spyOn(navigator, "language", "get").mockReturnValue("");
-    const { result, unmount } = speechHook();
-    act(() => result.current.listen());
-    act(() => result.current.listen());
-    expect(FakeRecognition.all[0].stopped).toBe(true);
-    expect(FakeRecognition.all[1].lang).toBe("en-GB");
-    act(() => FakeRecognition.all[0].onend!());
-    expect(result.current.listening).toBe(true);
-    act(() => result.current.stopListening());
-    expect(result.current.listening).toBe(false);
-    unmount();
-  });
-
-  it("plays the cloud voice and cleans up when it ends", async () => {
-    installSpeech();
-    const urls = stubUrls();
-    backend({ "POST /api/socratic/speak": new Blob(["mp3"]) });
-    const { result } = speechHook();
-    let done!: Promise<boolean>;
-    await act(async () => {
-      done = result.current.speak("hi");
-    });
-    await flush();
-    expect([result.current.speaking, result.current.engine]).toEqual([true, "elevenlabs"]);
-    await act(async () => FakeAudio.all[0].onended!());
-    expect(await done).toBe(true);
-    expect(result.current.speaking).toBe(false);
-    expect(urls.revoked).toEqual(urls.made);
-  });
-
-  it("carries on if the browser blocks playback", async () => {
-    installSpeech({ blockPlayback: true });
-    stubUrls();
-    backend({ "POST /api/socratic/speak": new Blob(["mp3"]) });
-    const { result } = speechHook();
-    await act(async () => expect(await result.current.speak("hi")).toBe(true));
-    expect(result.current.speaking).toBe(false);
-  });
-
-  it("reports an interrupted reply as unfinished and releases it", async () => {
-    installSpeech();
-    const urls = stubUrls();
-    backend({ "POST /api/socratic/speak": new Blob(["mp3"]) });
-    const { result, unmount } = speechHook();
-    let first!: Promise<boolean>;
-    await act(async () => {
-      first = result.current.speak("one");
-    });
-    await flush();
-    await act(async () => result.current.stopSpeaking());
-    expect(await first).toBe(false);
-    expect(urls.revoked).toEqual(urls.made);
-    expect(result.current.speaking).toBe(false);
-
-    let second!: Promise<boolean>;
-    await act(async () => {
-      second = result.current.speak("two");
-    });
-    await flush();
-    unmount();
-    expect(await second).toBe(false);
-  });
-
-  it("stays silent if stopped before the cloud voice answers", async () => {
-    installSpeech();
-    const synth = window.speechSynthesis;
-    backend({ "POST /api/socratic/speak": reply(204) });
-    const { result } = speechHook();
-    await act(async () => {
-      const done = result.current.speak("hi");
-      result.current.stopSpeaking();
-      expect(await done).toBe(false);
-    });
-    expect((synth as unknown as { spoken: unknown[] }).spoken).toEqual([]);
-  });
-
-  it("never plays two replies at once", async () => {
-    installSpeech();
-    const urls = stubUrls();
-    backend({ "POST /api/socratic/speak": new Blob(["mp3"]) });
-    const { result } = speechHook();
-    let first!: Promise<boolean>;
-    let second!: Promise<boolean>;
-    await act(async () => {
-      first = result.current.speak("one");
-      second = result.current.speak("two");
-    });
-    await flush();
-    expect(FakeAudio.all).toHaveLength(1);
-    expect(await first).toBe(false);
-    await act(async () => FakeAudio.all[0].onerror!());
-    expect(await second).toBe(true);
-    expect(urls.revoked.sort()).toEqual(urls.made.sort());
-  });
-
-  it("falls back to the browser voice", async () => {
-    const synth = installSpeech();
-    vi.stubGlobal("fetch", async () => {
-      throw new Error("offline");
-    });
-    const { result, unmount } = speechHook();
-    let done!: Promise<boolean>;
-    await act(async () => {
-      done = result.current.speak("hi");
-    });
-    await flush();
-    expect([result.current.speaking, result.current.engine, synth.spoken[0].text]).toEqual([true, "browser", "hi"]);
-    await act(async () => synth.spoken[0].onend!());
-    expect(await done).toBe(true);
-    await act(async () => {
-      done = result.current.speak("again");
-    });
-    await flush();
-    await act(async () => result.current.stopSpeaking());
-    expect(await done).toBe(false);
-    unmount();
-  });
-});
-

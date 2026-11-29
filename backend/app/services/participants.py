@@ -8,7 +8,9 @@ STYLES = {
     "faithful": "paraphrase accurately in simpler words",
     "oversimplify": "oversimplify, dropping important conditions",
     "omit": "leave out one of the key ideas",
-    "jargon": "use excessive jargon but keep the meaning",
+    "jargon": "overcomplicate it: bury every idea in dense technical jargon, long nested clauses and "
+              "needless formality, so a listener has to work to extract it, but keep every idea and its "
+              "meaning intact",
     "wrong_assumption": "introduce exactly one plausible but incorrect assumption",
     "sceptic": "restate it as a sceptical question that still carries the idea",
 }
@@ -19,6 +21,7 @@ what you deliberately changed (empty if nothing)."""
 
 
 DOPPELGANGER_ORDER = ["oversimplify", "omit", "jargon", "wrong_assumption", "sceptic"]
+OPENING_STYLE = "jargon"  # the AI participant who always takes the first turn of a chain
 
 
 def _plant(previous: str, wrong_claims: list[str]) -> tuple[str, str]:

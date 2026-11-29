@@ -329,6 +329,34 @@ def omit_last(text: str) -> tuple[str, str]:
     return " ".join(words[:cut]) + ".", "The end of the explanation was left out."
 
 
+JARGON_SWAPS = {
+    "use": "leverage", "uses": "leverages", "used": "leveraged", "using": "leveraging",
+    "make": "engender", "makes": "engenders", "made": "engendered", "help": "facilitate", "helps": "facilitates",
+    "get": "acquire", "gets": "acquires", "need": "necessitate", "needs": "necessitates",
+    "show": "evince", "shows": "evinces", "start": "initiate", "starts": "initiates",
+    "change": "modulate", "changes": "modulates", "move": "translocate", "moves": "translocates",
+    "stop": "attenuate", "stops": "attenuates", "cause": "precipitate", "causes": "precipitates",
+    "keep": "maintain", "keeps": "maintains", "build": "instantiate", "builds": "instantiates",
+    "because": "by virtue of the fact that", "so": "consequently", "but": "notwithstanding which",
+    "about": "vis-à-vis", "also": "concomitantly", "then": "subsequently", "if": "contingent upon whether",
+    "more": "a non-trivially greater quantum of", "less": "a diminished quantum of", "big": "macro-scale",
+    "small": "micro-scale", "fast": "high-velocity", "slow": "low-velocity", "basically": "fundamentally",
+}
+JARGON_OPENERS = ("From a first-principles, systems-level perspective, it is axiomatic that",
+                  "Furthermore, within the operative paradigm, one must concede that",
+                  "Mutatis mutandis, it follows that")
+
+
 def add_jargon(text: str) -> tuple[str, str]:
-    return (f"Essentially, via a thermodynamically non-trivial process, {text[0].lower()}{text[1:]}",
-            "Unnecessary jargon was added (meaning unchanged).")
+    """Overcomplicate an explanation without changing what it says: plain verbs and connectives become
+    jargon and every sentence gets an academic preamble, so the listener has to dig the ideas out."""
+    def swap(match: re.Match) -> str:
+        word = match.group(0)
+        new = JARGON_SWAPS.get(word.lower())
+        return word if new is None else new[0].upper() + new[1:] if word[0].isupper() else new
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s] or [text]
+    out = []
+    for i, sentence in enumerate(sentences):
+        body = re.sub(r"[A-Za-z]+", swap, sentence).rstrip(".!? ")
+        out.append(f"{JARGON_OPENERS[min(i, len(JARGON_OPENERS) - 1)]} {body[:1].lower()}{body[1:]}, ceteris paribus.")
+    return " ".join(out), "Overcomplicated with needless jargon and padding (meaning unchanged)."

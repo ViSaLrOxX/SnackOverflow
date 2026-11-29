@@ -71,7 +71,7 @@ def test_outsiders_cannot_add_ai_turns(client, make_user):
     refused = add(outsider)
     assert refused.status_code == 403 and refused.json()["detail"] == OUTSIDE
     seen = ok(client.get(base, params={"user_id": outsider}))
-    assert seen["turns"] == [] and seen["is_member"] is False
+    assert len(seen["turns"]) == 1 and seen["is_member"] is False
     assert ok(client.get(base))["is_member"] is False
     ok(add(owner))
     ok(say(client, base, speaker))
@@ -175,7 +175,7 @@ def test_finishing_waits_for_the_turn_being_marked(client, make_user, together, 
         (0, "POST", f"{base}/turns", {"data": {"user_id": late, "text": RIGHT}}),
         (0.05, "POST", f"{base}/finish", {"json": {"user_id": owner}}))
     assert turn.status_code == 200 and finish.status_code == 200
-    assert len(finish.json()["turns"]) == 2
+    assert len(finish.json()["turns"]) == 3
 
 
 def test_repairs_arriving_together_complete_the_room_once(client, make_user, together, monkeypatch, db):

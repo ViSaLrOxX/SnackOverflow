@@ -47,22 +47,6 @@ class TutorNotes(_Strict):
     youtube_query: str
 
 
-class InterviewQuestion(_Strict):
-    question: str
-    focus: str = Field(description="What this question assesses")
-
-
-class InterviewFeedback(_Strict):
-    clarity: int = Field(description="1-5")
-    relevance: int = Field(description="1-5")
-    reasoning: int = Field(description="1-5")
-    technical_accuracy: int = Field(description="1-5")
-    strengths: list[str]
-    improvements: list[str]
-    targeted_exercise: str
-    follow_up_question: str
-
-
 class DetectiveCase(_Strict):
     planted_statement: str = Field(description="A plausible statement containing exactly one misconception")
     error_explanation: str = Field(description="What is wrong and the correct idea")
@@ -84,10 +68,6 @@ class GuideReply(_Strict):
     reply: str = Field(description="At most three sentences")
 
 
-class TeachingNote(_Strict):
-    advice: str = Field(description="One or two sentences of advice for the next lecture, never naming any student")
-
-
 class SocraticPlan(_Strict):
     question: str = Field(description="One open question that makes the learner reason about the idea, without stating the answer")
     key_points: list[str] = Field(description="1-3 short, correct, independently checkable ideas a full answer contains")
@@ -96,8 +76,3 @@ class SocraticPlan(_Strict):
 class SocraticTurn(_Strict):
     reply: str = Field(description="One or two short sentences ending in a single guiding question")
     covered: list[int] = Field(description="0-based indexes of the ideas the learner has now expressed correctly in their own words")
-
-
-class TeachingAdvice(_Strict):
-    recommendation: str = Field(description="One or two sentences saying what to do in the next lecture")
-    why: str = Field(description="One sentence naming the figures that support it")

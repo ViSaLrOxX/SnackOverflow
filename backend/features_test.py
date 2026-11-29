@@ -130,10 +130,4 @@ with TestClient(app) as c:
     expect(c.post(f"/api/sessions/{off}/facilitator", json={"user_id": guide}), 409)
     print("facilitator: set up once, gated by membership, consent and offline rooms")
 
-    iv = expect(c.post("/api/interviews", json={"user_id": cal, "mode": "viva", "topic": "t", "pressure": True}))
-    assert iv["pressure"]
-    assert not expect(c.patch(f"/api/interviews/{iv['id']}", json={"user_id": cal, "pressure": False}))["pressure"]
-    expect(c.patch(f"/api/interviews/{iv['id']}", json={"user_id": ben, "pressure": True}), 404)
-    print("interview: pressure mode can be switched off, only by its owner")
-
 print("OK")

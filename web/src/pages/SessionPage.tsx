@@ -579,7 +579,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
               <TutorPanel code={session.code} turnId={t.id} userId={me.id} topic={session.topic} offline={session.offline} />
             </div>
           ))}
-          <p className="muted small">Your gaps also feed your next <a href="#/arena">detective case</a> and <a href="#/interview">interview</a>.</p>
+          <p className="muted small">Your gaps also feed your next <a href="#/arena">detective case</a>.</p>
         </Card>
       )}
 

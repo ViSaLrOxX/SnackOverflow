@@ -42,13 +42,15 @@ def test_setting_up_a_room(client, make_user):
     assert client.put(f"{base}/course", json={"user_id": other, "course": "x"}).status_code == 403
     assert ok(client.put(f"{base}/course", json={"user_id": owner, "course": " "}))["course"] is None
     assert client.get(f"{base}/handoff").status_code == 404
-    assert ok(client.get(f"{base}/handoff", params={"user_id": other}))["from"] == "Lecturer"
+    opening = ok(client.get(f"{base}/handoff", params={"user_id": other}))
+    assert opening["from"] == "AI participant (jargon)" and opening["is_ai"] and opening["turn_index"] == 1
+    assert opening["transcript"] != RIGHT and "ceteris paribus" in opening["transcript"]
     assert client.post(f"{base}/finish", json={"user_id": owner}).status_code == 409
     seen = ok(client.get(base, params={"user_id": other}))
     assert seen["reference_text"] is None and seen["key_points"] == [] and seen["seats"] is None
     ok(turn(client, code, other, RIGHT))
     assert client.get(f"{base}/handoff", params={"user_id": other}).status_code == 409
-    assert ok(client.get(f"{base}/handoff", params={"user_id": owner}))["turn_index"] == 1
+    assert ok(client.get(f"{base}/handoff", params={"user_id": owner}))["turn_index"] == 2
     assert client.put(f"{base}/key-points", json={"user_id": owner, "key_points": HEAT}).status_code == 409
     assert client.post(f"{base}/reference", data={"user_id": owner, "text": RIGHT}).status_code == 409
     assert turn(client, code, other, RIGHT).status_code == 409
@@ -107,26 +109,27 @@ def test_named_seats(client, make_user, db):
     base = f"/api/sessions/{code}"
     sit = lambda user, name: client.post(f"{base}/seats", json={"user_id": user, "name": name})
     assert turn(client, code, a, RIGHT).status_code == 409
-    assert ok(sit(a, "Ana"))["seat"] == 0
-    assert ok(sit(a, "ana"))["seat"] == 0
-    assert ok(sit(owner, "Ana"))["seat"] == 0
+    assert ok(sit(a, "Ana"))["seat"] == 1  # seat 0 went to the AI participant who opens the chain
+    assert ok(sit(a, "ana"))["seat"] == 1
+    assert ok(sit(owner, "Ana"))["seat"] == 1
     assert sit(b, "ANA").status_code == 409
-    assert ok(sit(owner, "Priya"))["seat"] == 1
-    assert ok(sit(owner, "Lee"))["seat"] == 2
-    assert ok(sit(b, "Bo"))["seat"] == 3
+    assert ok(sit(owner, "Priya"))["seat"] == 2
+    assert ok(sit(owner, "Lee"))["seat"] == 3
+    assert ok(sit(b, "Bo"))["seat"] == 4
     assert sit(make_user("Late"), "Late").status_code == 409
     assert client.post(f"{base}/ai-turns", json={"user_id": owner}).status_code == 409
     assert turn(client, code, b, RIGHT).status_code == 403
     assert client.post(f"{base}/fill-ai", json={"user_id": owner}).status_code == 409
     ok(turn(client, code, a, RIGHT))
-    assert client.delete(f"{base}/seats/0", params={"user_id": a}).status_code == 404
+    assert client.delete(f"{base}/seats/0", params={"user_id": owner}).status_code == 404
+    assert client.delete(f"{base}/seats/1", params={"user_id": a}).status_code == 404
     assert client.delete(f"{base}/seats/-1", params={"user_id": a}).status_code == 404
     assert client.delete(f"{base}/seats/9", params={"user_id": a}).status_code == 404
-    assert client.delete(f"{base}/seats/3", params={"user_id": a}).status_code == 403
+    assert client.delete(f"{base}/seats/4", params={"user_id": a}).status_code == 403
     assert ok(turn(client, code, owner, RIGHT))["user_id"] is None
     assert ok(turn(client, code, owner, RIGHT))["user_id"] == owner
-    view = ok(client.delete(f"{base}/seats/3", params={"user_id": b}))
-    assert view["seats"][3] is None
+    view = ok(client.delete(f"{base}/seats/4", params={"user_id": b}))
+    assert view["seats"][4] is None
     filled = ok(client.post(f"{base}/fill-ai", json={"user_id": owner}))
     assert filled["filled"] == 1 and filled["session"]["status"] == "repair"
     assert sit(a, "Ana").status_code == 409
@@ -180,8 +183,8 @@ def test_after_the_chain(client, make_user, monkeypatch, setting, web, db):
     changed = ok(client.put(f"{base}/verdicts", json={**cell, "status": "partial", "reason": "heard it"}))
     ok(client.put(f"{base}/verdicts", json={**cell, "status": "retained", "reason": "again"}))
     reverted = ok(client.put(f"{base}/verdicts", json=cell))
-    assert changed["key_points"][0]["cells"][1]["overridden"]
-    assert not reverted["key_points"][0]["cells"][1]["overridden"]
+    assert changed["key_points"][0]["cells"][2]["overridden"]
+    assert not reverted["key_points"][0]["cells"][2]["overridden"]
 
     ask = lambda key: client.post(f"{base}/ask", json={"user_id": student, "key_point_id": key, "question": "Why?"})
     assert ask("zzz").status_code == 404
@@ -247,7 +250,7 @@ def test_websocket_updates(client, make_user):
     with client.websocket_connect(f"/ws/sessions/{code.lower()}") as ws:
         ws.send_text("ping")
         ok(turn(client, code, make_user("Ws"), RIGHT))
-        assert ws.receive_json()["data"]["turn_count"] == 1
+        assert ws.receive_json()["data"]["turn_count"] == 2
 
 
 def test_analysis_with_a_model(client, run, monkeypatch, setting, web):

@@ -10,9 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import datalog, socratic_agent
-from ..ai.llm import available_providers
 from ..config import settings
-from ..db import ConfidenceRecord, Practice, User, get_db, new_id
+from ..db import Practice, User, get_db, new_id
 from ..services import confidence as calibration, voice
 from ..services import guided as socratic
 from ..wc.judge import parse_key_point
@@ -23,16 +22,14 @@ from .sessions import load as load_session
 from .sessions import revealed
 
 router = APIRouter(prefix="/api", tags=["learning"])
-HIDDEN = {"partial": "only partly covered", "distorted": "changed in a way that alters the meaning"}
 
 
 class NewPractice(BaseModel):
     user_id: str
-    mode: Literal["check", "tutor"]
+    mode: Literal["tutor"]
     bank_id: str | None = None
     topic: str | None = Field(None, max_length=200)
     fact: str | None = Field(None, max_length=1000)
-    record_id: str | None = None
     session_code: str | None = None
     turn_id: str | None = None
     offline: bool = False
@@ -89,7 +86,7 @@ async def _load(db: AsyncSession, practice_id: str, user_id: str, mode: str | No
     if item.offline and datalog.from_agent():
         raise HTTPException(403, "This question comes from an offline-only room, so it isn't shared with the agents")
     if mode and item.mode != mode:
-        raise HTTPException(409, f"This is not a {'tutor conversation' if mode == 'tutor' else 'confidence check'}")
+        raise HTTPException(409, "This is not a tutor conversation")
     return item
 
 
@@ -107,19 +104,6 @@ def _banked(entry: dict) -> dict:
 
 
 async def _source(db: AsyncSession, user: User, body: NewPractice) -> dict:
-    if body.record_id:
-        record = await db.get(ConfidenceRecord, body.record_id)
-        if record is None or record.user_id != user.id:
-            raise HTTPException(404, "Result not found")
-        if record.offline and datalog.from_agent():
-            raise HTTPException(403, "This result comes from an offline-only room, so it isn't shared with the agents")
-        question, points = record.question, record.points
-        if not points:
-            _, points = await _planned(f"{record.topic}. Question: {record.question}", user, record.offline,
-                                       record.session_id)
-        return {"topic": record.topic, "question": question, "points": points, "bank_id": record.bank_id,
-                "offline": record.offline or body.offline, "session_id": record.session_id}
-
     if body.session_code:
         session = await load_session(db, body.session_code)
         turn = next((t for t in session.turns if t.id == body.turn_id), None)
@@ -163,12 +147,6 @@ async def _source(db: AsyncSession, user: User, body: NewPractice) -> dict:
     return {"topic": topic, "question": question, "points": points, "offline": body.offline}
 
 
-@router.get("/confidence")
-async def confidence_summary(user_id: str, db: AsyncSession = Depends(get_db)) -> dict:
-    user = await get_user(db, user_id)
-    return await calibration.summary(db, user.id, can_plan=bool(available_providers()))
-
-
 @router.get("/practice/questions")
 async def questions() -> list[dict]:
     return [{"id": q["id"], "topic": q["topic"], "question": q["question"]} for q in QUESTIONS]
@@ -178,7 +156,7 @@ async def questions() -> list[dict]:
 async def new_practice(body: NewPractice, db: AsyncSession = Depends(get_db)) -> dict:
     user = await get_user(db, body.user_id)
     source = await _source(db, user, body)
-    history = [{"role": "tutor", "text": source["question"]}] if body.mode == "tutor" else []
+    history = [{"role": "tutor", "text": source["question"]}]
     item = Practice(id=new_id(), user_id=user.id, mode=body.mode, status="active", history=history, state={},
                     **source)
     db.add(item)
@@ -198,32 +176,6 @@ async def rate(practice_id: str, body: Rating, db: AsyncSession = Depends(get_db
         if item.status != "active" or _attempts(item):
             raise HTTPException(409, "Confidence is recorded before the first answer")
         item.confidence = body.confidence
-        await db.commit()
-    return view(item)
-
-
-@router.post("/practice/{practice_id}/answer")
-async def answer_check(practice_id: str, body: Said, db: AsyncSession = Depends(get_db)) -> dict:
-    async with _lock(practice_id):
-        item = await _load(db, practice_id, body.user_id, mode="check")
-        if item.status != "active":
-            raise HTTPException(409, "Already answered")
-        if item.confidence is None:
-            raise HTTPException(409, "Say how confident you are before answering")
-        with datalog.scope(_scope(item), offline=item.offline):
-            statuses, marked_by = await socratic.mark(item.topic, item.question, item.points, body.text)
-        outcome = await calibration.record(
-            db, item.user_id, topic=item.topic, source="check", confidence=item.confidence,
-            accuracy=calibration.score(statuses), question=item.question, points=item.points, bank_id=item.bank_id,
-            marked_by=marked_by, ref_id=item.id, session_id=item.session_id, offline=item.offline,
-            statuses=statuses, answer=body.text)
-        item.history = [{"role": "student", "text": body.text, "via": body.via}]
-        item.state = {"covered": [i for i, s in enumerate(statuses) if s == "retained"]}
-        item.status = "answered"
-        item.result = {**outcome, "marked_by": marked_by, "rows": [
-            {"status": s, "point": p["text"] if s == "retained"
-             else f"Idea {i}: {HIDDEN.get(s, 'not covered yet')}"}
-            for i, (p, s) in enumerate(zip(item.points, statuses), 1)]}
         await db.commit()
     return view(item)
 

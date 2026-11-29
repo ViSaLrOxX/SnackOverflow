@@ -183,13 +183,6 @@ with TestClient(app) as c:
     assert v["you"]["improved"], v
     print("duels: ok")
 
-    iv = ok(c.post("/api/interviews", json={"user_id": out, "mode": "technical"}))
-    assert iv["turns"][0]["question"].startswith("Explain how a heat pump")
-    fb = ok(c.post(f"/api/interviews/{iv['id']}/answer", data={"user_id": out, "text": "um like it moves heat"}))
-    assert fb["feedback"]["clarity"] < 5 and any("filler" in x for x in fb["feedback"]["improvements"])
-    assert fb["next_question"] != iv["turns"][0]["question"]
-    print("interview rules: ok")
-
     def scan(name, body, who=guide):
         return ok(c.post("/api/scan", data={"user_id": who}, files={"file": (name, body)}))
     clean_text = ("Tides are caused mainly by the gravity of the moon pulling on the oceans of the earth. " * 2 +

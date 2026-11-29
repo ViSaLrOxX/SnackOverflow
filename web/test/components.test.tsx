@@ -9,7 +9,6 @@ import { MediaAudio } from "../src/components/Media";
 import { QuestionPicker } from "../src/components/QuestionPicker";
 import { ReadAloud } from "../src/components/ReadAloud";
 import { SeatsCard } from "../src/components/Seats";
-import { ModuleSharing, ShareWithModule } from "../src/components/ShareModule";
 import { SpokenInputForm } from "../src/components/SpokenInputForm";
 import { Card, ErrorNote, Spinner, useAction, XPToast } from "../src/components/ui";
 import { UploadScan } from "../src/components/UploadScan";
@@ -206,10 +205,10 @@ describe("confidence", () => {
     const view = render(<><Compare confidence={90} accuracy={40} /><CalibrationNote /></>);
     expect(body()).toBe("Confidence90%Accuracy40%");
     view.rerender(<CalibrationNote result={{ confidence: 90, accuracy: 40, gap: 50, calibration: "overconfident", revise: true }} />);
-    expect(body()).toContain("revision list");
+    expect(body()).toContain("with the tutor");
     view.rerender(<CalibrationNote result={{ confidence: 10, accuracy: 90, gap: -80, calibration: "underconfident", revise: false }} />);
     expect(body()).toContain("Underconfident");
-    expect(body()).not.toContain("revision list");
+    expect(body()).not.toContain("with the tutor");
   });
 });
 
@@ -518,75 +517,6 @@ describe("typing or recording an answer", () => {
     await click(/Start recording/);
     expect(body()).toContain("Microphone access was blocked");
     removeMicrophone();
-  });
-});
-
-const modules = {
-  min_students: 3,
-  teaching: [{ id: "m1", name: "Thermo", join_code: "ABCD1234", members: 2 }],
-  joined: [{ id: "j1", name: "Maths", lecturer: "Dr A", current: true }, { id: "j2", name: "Physics", lecturer: "Dr B", current: false }],
-};
-
-describe("sharing results with a module", () => {
-  it("joins, switches and leaves modules", async () => {
-    const server = backend({
-      "GET /api/modules": modules, "POST /api/modules/join": modules, "PUT /api/modules/current": modules,
-      "DELETE /api/modules/j1/membership": modules,
-    });
-    render(<ShareWithModule />);
-    expect(body()).toContain("Loading");
-    await flush();
-    await click(/Physics/, "radio");
-    expect(server.last("PUT", "current").body.module_id).toBe("j2");
-    await click(/Nowhere/, "radio");
-    expect(server.last("PUT", "current").body.module_id).toBeNull();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
-    await click("Leave Maths");
-    expect(server.sent("DELETE", "membership")).toHaveLength(0);
-    await click("Leave Maths");
-    expect(server.sent("DELETE", "membership")).toHaveLength(1);
-    expect(confirm).toHaveBeenCalledTimes(2);
-    expect(button("Join module").disabled).toBe(true);
-    await type(field(/Module code/), "ZZZZ");
-    await click(/From now on/, "checkbox");
-    await submit(button("Join module"));
-    expect(server.last("POST", "join").body).toEqual({ user_id: "u1", code: "ZZZZ", agree: true });
-    expect(field(/Module code/).value).toBe("");
-  });
-
-  it("shows only the form before joining, or the error", async () => {
-    backend({ "GET /api/modules": { ...modules, joined: [] } });
-    const view = render(<ShareWithModule />);
-    await flush();
-    expect(screen.queryByRole("radio")).toBeNull();
-    view.unmount();
-    backend({ "GET /api/modules": fail("Down", 500) });
-    render(<ShareWithModule />);
-    await flush();
-    expect(screen.getByRole("alert").textContent).toBe("Down");
-    expect(screen.queryByRole("status")).toBeNull();
-  });
-
-  it("gets and stops module codes", async () => {
-    const server = backend({ "GET /api/modules": modules, "POST /api/modules": modules, "DELETE /api/modules/m1": modules });
-    const changed = vi.fn();
-    render(<ModuleSharing names={["Thermo"]} onChanged={changed} />);
-    await flush();
-    await type(field("Module to collect results for"), "Thermo");
-    await submit(button("Get a module code"));
-    expect(server.last("POST", "modules").body).toEqual({ user_id: "u1", name: "Thermo" });
-    vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
-    await click("Stop collecting for Thermo");
-    await click("Stop collecting for Thermo");
-    expect(server.sent("DELETE", "/api/modules/m1")).toHaveLength(1);
-    expect(changed).toHaveBeenCalledTimes(2);
-  });
-
-  it("hides the list when nothing is collected", async () => {
-    backend({ "GET /api/modules": { ...modules, teaching: [] } });
-    render(<ModuleSharing names={[]} onChanged={() => {}} />);
-    await flush();
-    expect(screen.queryByRole("list")).toBeNull();
   });
 });
 

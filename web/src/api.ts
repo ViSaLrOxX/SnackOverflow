@@ -1,10 +1,8 @@
 import { config } from "./config";
 import type {
-  Advice, Insights, Modules, Organisation, OrgInsights, Boss, ConceptStatus, ConsentState, FacilitatorTrace, DailyCase, DailyVerdict, Dashboard, DataLogEntry, Duel, Lang, ScanResult,
-  AIStyle, ChainSession, DetectiveCase, DetectiveVerdict, Dna, Handoff, Health, Interview, InterviewFeedback,
-  InterviewMode, LeaderRow, Profile, PublicSession, RepairResult, ReplayItem, Role, SpokenInput, Turn,
-  TutorPack, User, CalibrationQuestion, CalibrationReport, CalibrationResult, CalibrationTopic, SocraticLesson, SocraticTalk, LecturerInsights,
-  Calibration, ConfidenceReport, Practice, PracticeQuestion,
+  Boss, ConceptStatus, ConsentState, FacilitatorTrace, DailyCase, DailyVerdict, Dashboard, DataLogEntry, Duel, Lang,
+  ScanResult, AIStyle, ChainSession, DetectiveCase, DetectiveVerdict, Dna, Handoff, Health, LeaderRow, Profile,
+  PublicSession, RepairResult, ReplayItem, Role, SpokenInput, Turn, TutorPack, User, Practice, PracticeQuestion,
 } from "./types";
 
 const API_URL = config.apiUrl;
@@ -14,7 +12,6 @@ export class ApiError extends Error {
     super(message);
   }
 }
-
 
 type TokenGetter = () => Promise<string | null>;
 let getToken: TokenGetter = async () => null;
@@ -164,43 +161,6 @@ export const api = {
   }) =>
     request<ChainSession>("/api/lecture", json("POST", body)),
   dashboard: (userId: string) => request<Dashboard>(`/api/dashboard?user_id=${encodeURIComponent(userId)}`),
-  insights: (userId: string, course: string, includeAi: boolean) =>
-    request<Insights>(`/api/insights?user_id=${encodeURIComponent(userId)}&course=${encodeURIComponent(course)}&include_ai=${includeAi}`),
-  insightsExample: () => request<Insights>("/api/insights/example"),
-  insightsAdvice: (userId: string, course: string, example: boolean, includeAi: boolean) =>
-    request<Advice>("/api/insights/advice", json("POST", { user_id: userId, course, example, include_ai: includeAi })),
-  modules: (userId: string) => request<Modules>(`/api/modules?user_id=${encodeURIComponent(userId)}`),
-  openModule: (userId: string, name: string) =>
-    request<Modules>("/api/modules", json("POST", { user_id: userId, name })),
-  closeModule: (id: string, userId: string) =>
-    request<Modules>(`/api/modules/${id}?user_id=${encodeURIComponent(userId)}`, { method: "DELETE" }),
-  joinModule: (userId: string, code: string) =>
-    request<Modules>("/api/modules/join", json("POST", { user_id: userId, code, agree: true })),
-  currentModule: (userId: string, moduleId: string | null) =>
-    request<Modules>("/api/modules/current", json("PUT", { user_id: userId, module_id: moduleId })),
-  leaveModule: (id: string, userId: string) =>
-    request<Modules>(`/api/modules/${id}/membership?user_id=${encodeURIComponent(userId)}`, { method: "DELETE" }),
-  organisation: (userId: string) => request<Organisation>(`/api/orgs?user_id=${encodeURIComponent(userId)}`),
-  createOrganisation: (userId: string, name: string) =>
-    request<Organisation>("/api/orgs", json("POST", { user_id: userId, name })),
-  joinOrganisation: (userId: string, code: string) =>
-    request<Organisation>("/api/orgs/join", json("POST", { user_id: userId, code })),
-  newInviteCode: (orgId: string, userId: string) =>
-    request<Organisation>(`/api/orgs/${orgId}/invite-code`, json("POST", { user_id: userId })),
-  setOrgRole: (orgId: string, memberId: string, userId: string, role: "admin" | "lecturer") =>
-    request<Organisation>(`/api/orgs/${orgId}/members/${memberId}`, json("PUT", { user_id: userId, role })),
-  removeOrgMember: (orgId: string, memberId: string, userId: string) =>
-    request<Organisation>(`/api/orgs/${orgId}/members/${memberId}?user_id=${encodeURIComponent(userId)}`, { method: "DELETE" }),
-  shareWithOrg: (orgId: string, moduleId: string, userId: string, shared: boolean) =>
-    request<Organisation>(`/api/orgs/${orgId}/modules/${moduleId}`, json("PUT", { user_id: userId, shared })),
-  orgInsights: (orgId: string, userId: string) =>
-    request<OrgInsights>(`/api/orgs/${orgId}/insights?user_id=${encodeURIComponent(userId)}`),
-  checkout: (orgId: string, userId: string) =>
-    request<{ url: string }>(`/api/orgs/${orgId}/billing/checkout`, json("POST", { user_id: userId })),
-  billingPortal: (orgId: string, userId: string) =>
-    request<{ url: string }>(`/api/orgs/${orgId}/billing/portal`, json("POST", { user_id: userId })),
-  setCourse: (code: string, userId: string, course: string) =>
-    request<ChainSession>(`/api/sessions/${code}/course`, json("PUT", { user_id: userId, course })),
   scanUpload: (userId: string, file: File, webConsent: boolean) => {
     const form = new FormData();
     form.append("user_id", userId);
@@ -234,45 +194,9 @@ export const api = {
   answerDetective: (id: string, userId: string, answer: string, confidence: number | null) =>
     request<DetectiveVerdict>(`/api/challenges/${id}/answer`, json("POST", { user_id: userId, answer, confidence })),
 
-  startInterview: (body: { user_id: string; mode: InterviewMode; topic?: string; target_gap?: string; pressure: boolean }) =>
-    request<Interview>("/api/interviews", json("POST", body)),
-  answerInterview: (id: string, userId: string, input: SpokenInput, confidence: number | null) =>
-    request<{ feedback: InterviewFeedback; next_question: string; calibration: Calibration | null }>(
-      `/api/interviews/${id}/answer`, {
-        method: "POST",
-        body: spokenForm(userId, input, confidence === null ? {} : { confidence: String(confidence) }),
-      }),
-  setInterviewPressure: (id: string, userId: string, pressure: boolean) =>
-    request<Interview>(`/api/interviews/${id}`, json("PATCH", { user_id: userId, pressure })),
-  endInterview: (id: string, userId: string) => request<Interview>(`/api/interviews/${id}/end`, json("POST", { user_id: userId })),
-  calibrationTopics: () => request<{ topics: string[]; example: CalibrationTopic[] }>("/api/calibration/topics"),
-  calibrationQuestions: (userId: string, topic: string) =>
-    request<{ questions: CalibrationQuestion[] }>(`/api/calibration/questions?user_id=${userId}&topic=${encodeURIComponent(topic)}`),
-  calibrationAnswer: (body: { user_id: string; question_id: string; choice: number; confidence: number }) =>
-    request<CalibrationResult>("/api/calibration/answer", json("POST", body)),
-  calibrationReport: (userId: string) => request<CalibrationReport>(`/api/calibration/report?user_id=${userId}`),
-  calibrationReset: (userId: string) => request<{ cleared: boolean }>(`/api/calibration/answers?user_id=${userId}`, { method: "DELETE" }),
-  socraticLessons: () => request<{ lessons: SocraticLesson[]; voice: boolean }>("/api/socratic/lessons"),
-  startSocratic: (userId: string, lesson: string) => request<SocraticTalk>("/api/socratic", json("POST", { user_id: userId, lesson })),
-  getSocratic: (id: string, userId: string) => request<SocraticTalk>(`/api/socratic/${id}?user_id=${encodeURIComponent(userId)}`),
-  lecturerInsights: (userId: string) => request<LecturerInsights>(`/api/lecturer/insights?user_id=${encodeURIComponent(userId)}`),
-  replySocratic: (id: string, userId: string, message: string) =>
-    request<SocraticTalk>(`/api/socratic/${id}/reply`, json("POST", { user_id: userId, message })),
-  async speakSocratic(userId: string, text: string): Promise<string | null> {
-    const res = await fetch(`${API_URL}/api/socratic/speak`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...(await authHeaders()) },
-      body: JSON.stringify({ user_id: userId, text }),
-    });
-    if (res.status === 204 || !res.ok) return null;
-    return URL.createObjectURL(await res.blob());
-  },
-
-  confidenceReport: (userId: string) =>
-    request<ConfidenceReport>(`/api/confidence?user_id=${encodeURIComponent(userId)}`),
   practiceQuestions: () => request<PracticeQuestion[]>("/api/practice/questions"),
   newPractice: (body: {
-    user_id: string; mode: "check" | "tutor"; bank_id?: string; topic?: string; fact?: string; record_id?: string;
+    user_id: string; mode: "tutor"; bank_id?: string; topic?: string; fact?: string;
     session_code?: string; turn_id?: string; offline?: boolean;
   }) => request<Practice>("/api/practice", json("POST", body)),
   practice: (id: string, userId: string) =>
@@ -280,8 +204,6 @@ export const api = {
   ratePractice: (id: string, userId: string, confidence: number) =>
     request<Practice>(`/api/practice/${encodeURIComponent(id)}/confidence`,
       json("PUT", { user_id: userId, confidence })),
-  answerPractice: (id: string, userId: string, text: string) =>
-    request<Practice>(`/api/practice/${encodeURIComponent(id)}/answer`, json("POST", { user_id: userId, text })),
   replyPractice: (id: string, userId: string, text: string, via: "text" | "voice" = "text") =>
     request<Practice>(`/api/practice/${encodeURIComponent(id)}/reply`, json("POST", { user_id: userId, text, via })),
   revealPractice: (id: string, userId: string) =>
