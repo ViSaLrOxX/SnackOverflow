@@ -126,7 +126,8 @@ def boss_view(doc: GameDoc, user_id: str | None) -> dict:
     left = [p for p in d["points"] if p["id"] not in d["cleared"]]
     return {"id": doc.id, "boss": d["boss"], "question": d["question"], "hp": d["hp"], "max_hp": 100, "won": d["won"],
             "players": [p["name"] for p in d["players"]], "joined": any(p["id"] == user_id for p in d["players"]),
-            "coop": len(d["players"]) > 1, "remaining": len(left), "turns": d["turns"]}
+            "coop": len(d["players"]) > 1, "remaining": len(left),
+            "turns": [{k: v for k, v in turn.items() if k != "player_id"} for turn in d["turns"]]}
 
 
 @router.post("/boss")
@@ -209,7 +210,7 @@ async def attack_boss(boss_id: str, body: Answer, db: AsyncSession = Depends(get
         d["hp"] = round(100 * (len(d["points"]) - len(d["cleared"])) / len(d["points"]))
         d["won"] = d["hp"] == 0
         d["turns"] = [*d["turns"], {
-            "player": user.name, "damage": before - d["hp"], "hit": [p["text"] for p in hit],
+            "player": user.name, "player_id": user.id, "damage": before - d["hp"], "hit": [p["text"] for p in hit],
             "wrong": sum(r.status == "distorted" for r in results),
             "hint": f"Still standing: {missing[0]['text'].split(' ')[0]} ... think about the key idea there." if missing else None,
             "follow_up": follow_up}]

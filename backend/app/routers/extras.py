@@ -17,11 +17,10 @@ from ..services import knowledge_dna, storage
 from ..wc import drift, uploadscan
 from ..wc.judge import parse_key_point
 from ..wc.sample import SAMPLE
-from .common import actor, get_user, screen_text
+from .common import TEXT_LIMIT, actor, get_user, screen_text
 from .sessions import add_turn, clean_course, session_view
 
 router = APIRouter(prefix="/api", tags=["extras"])
-TEXT_LIMIT = 30000
 
 
 class UserRef(BaseModel):

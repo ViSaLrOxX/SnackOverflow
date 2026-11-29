@@ -49,6 +49,9 @@ class SpokenInput:
     confidence: float | None = None
 
 
+TEXT_LIMIT = 30000
+
+
 def screen_text(text: str) -> None:
     notice = uploadscan.blocking_notice(text)
     if notice:
@@ -60,6 +63,8 @@ async def read_input(session_id: str, text: str | None, audio: UploadFile | None
                      min_chars: int = 1, screen: bool = False) -> SpokenInput:
     spoken = await _read(session_id, text, audio, consent)
     try:
+        if len(spoken.text) > TEXT_LIMIT:
+            raise HTTPException(413, f"Study text exceeds {TEXT_LIMIT:,} characters")
         if len(spoken.text) < min_chars:
             raise HTTPException(400, f"{'Say' if spoken.mode == 'audio' else 'Write'} at least {min_chars} characters")
         if screen:

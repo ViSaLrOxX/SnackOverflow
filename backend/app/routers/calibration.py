@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import CalibrationAnswer, get_db, new_id
 from ..services import calibration
+from ..services.confidence import sharing_with
 from ..wc import calibration_bank as bank
 from .common import get_user
 
@@ -49,7 +50,8 @@ async def answer(body: Answer, db: AsyncSession = Depends(get_db)) -> dict:
         raise HTTPException(422, "choice is out of range")
     correct = body.choice == question["answer"]
     db.add(CalibrationAnswer(id=new_id(), user_id=user.id, topic=question["topic"], question_id=question["id"],
-                             confidence=body.confidence, correct=correct))
+                             confidence=body.confidence, correct=correct,
+                             course_id=await sharing_with(db, user.id)))
     await db.commit()
     surprise = (body.confidence >= calibration.CONFIDENT and not correct)
     return {"correct": correct, "correct_choice": question["answer"], "explanation": question["explanation"],

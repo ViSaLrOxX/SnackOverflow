@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import datalog, facilitator
 from ..config import settings
-from ..ai.llm import structured
+from ..ai.llm import model_available, structured
 from ..ai.schemas import GuideReply
 from ..db import (
     ChainSession, ConceptChange, ConfidenceRecord, ConsentRecord, EgressLog, GameDoc, Interview, KeyPoint, Practice,
@@ -476,15 +476,19 @@ async def voiced_replay(code: str, body: UserRef, db: AsyncSession = Depends(get
             if doc is not None and doc.data["key"] == key:
                 items = doc.data["items"]
             else:
-                items = await narrate(session, rows)
-                stale = doc.data["items"] if doc is not None else []
+                earlier = doc.data["items"] if doc is not None else []
+                retry = doc is not None and doc.data.get("retry") == key
+                have = {i["text"]: i["audio_url"] for i in earlier if i["audio_url"]} if retry else {}
+                items, complete = await narrate(session, rows, have)
                 if doc is None:
                     doc = GameDoc(id=replay_id(session.id), kind="replay", data={})
                     db.add(doc)
-                doc.data = {"key": key, "session": session.id, "items": items}
+                doc.data = {"key": key if complete else None, "retry": None if complete else key,
+                            "session": session.id, "items": items}
                 await db.commit()
-                for item in stale:
-                    if item["audio_url"]:
+                kept = {i["audio_url"] for i in items}
+                for item in earlier:
+                    if item["audio_url"] and item["audio_url"] not in kept:
                         await asyncio.to_thread(storage.delete_file, item["audio_url"].removeprefix("/api/media/"))
     return {"items": items, "voiced": any(i["audio_url"] for i in items)}
 
@@ -493,23 +497,34 @@ def replay_id(session_id: str) -> str:
     return f"r{session_id}"[:16]
 
 
+def voice_expected() -> bool:
+    return settings.tts_enabled and datalog.cloud_allowed("elevenlabs")
+
+
+def writer_expected() -> bool:
+    return model_available("analysis")
+
+
 def replay_key(rows: list[dict]) -> str:
     basis = {"rows": [[r["key_point_id"], r["first_change"]] for r in rows],
-             "voice": settings.tts_enabled and datalog.cloud_allowed("elevenlabs"),
-             "writer": bool(settings.provider_key(settings.analysis_provider))
-             and datalog.cloud_allowed(settings.analysis_provider)}
+             "voice": voice_expected(), "writer": writer_expected()}
     return hashlib.sha256(json.dumps(basis, sort_keys=True, default=str).encode()).hexdigest()
 
 
-async def narrate(session: ChainSession, rows: list[dict]) -> list[dict]:
-    items = []
+async def narrate(session: ChainSession, rows: list[dict], have: dict[str, str]) -> tuple[list[dict], bool]:
+    """`have` maps a line to a recording of it that already exists."""
+    items, complete = [], True
     for row in rows:
-        line = await knowledge_dna.replay_line(session.topic, row["text"], row["first_change"])
-        audio = await voice.synthesize(line)
-        path = await asyncio.to_thread(storage.save_audio, session.id, audio, "replay.mp3") if audio else None
+        line, written = await knowledge_dna.narration_line(session.topic, row["text"], row["first_change"])
+        url = have.get(line)
+        if url is None:
+            audio = await voice.synthesize(line)
+            path = await asyncio.to_thread(storage.save_audio, session.id, audio, "replay.mp3") if audio else None
+            url = storage.media_url(path)
+        complete = complete and (written or not writer_expected()) and (url is not None or not voice_expected())
         items.append({"key_point_id": row["key_point_id"], "turn_index": row["first_change"]["turn_index"],
-                      "text": line, "audio_url": storage.media_url(path)})
-    return items
+                      "text": line, "audio_url": url})
+    return items, complete
 
 
 @router.post("/{code}/repairs")
