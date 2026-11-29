@@ -495,6 +495,11 @@ class Arena:
         text = str(b.get("text", "")).strip()[:4000]
         if not text:
             raise ValueError("write the reconstruction first")
+        name = str(b.get("name", "")).strip()
+        if doc.get("private"):
+            room = next((r for r in self.store.doc_list("room") if r["session"] == doc["id"]), None)
+            if room:
+                self.seat_of(room, name)
         if not doc.get("analysis"):
             raise ValueError("run the comparison first")
         ref = doc["steps"][0]["transcript"]
@@ -510,7 +515,6 @@ class Arena:
             wrong += j["status"] == "distorted"
         res = {"rows": rows, "recovered": recovered, "final_recording_kept": before, "total": len(rows), "wrong": wrong,
                "improved": recovered > before, "at": time.time(), "xp": 0}
-        name = str(b.get("name", "")).strip()
         if name and res["improved"] and wrong == 0:
             res["xp"] = self.award(name, "knowledge_repair", "reverse-%s" % doc["id"])
         doc.setdefault("reverse", []).append(res)
@@ -913,7 +917,7 @@ def route(arena, method, parts, body, query):
         if r == ["xp-table"] and method == "GET":
             return 200, {"xp": XP, "daily_cap_per_activity": DEFAULT_CAP, "once_per_day": sorted(DAILY_CAP)}
         if r == ["profile"] and method == "POST":
-            with a.lock:
+            with a.plock:
                 p = a.profile(body.get("name", ""))
                 if "opt_in" in body:
                     p["opt_in"] = bool(body["opt_in"])
