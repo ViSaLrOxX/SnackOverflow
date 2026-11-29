@@ -49,8 +49,12 @@ describe("sign-in page", () => {
   it("offers secure sign-in when it is set up", async () => {
     world.identity = { provider: "auth0", error: "Rejected" };
     render(<SignInPage />);
-    await click(/sign in or join/i);
-    expect(world.login).toHaveBeenCalled();
+    await click("Sign in");
+    expect(world.login).toHaveBeenLastCalledWith();
+    await click("Join as a student");
+    expect(world.login).toHaveBeenLastCalledWith("student");
+    await click("Join as a lecturer");
+    expect(world.login).toHaveBeenLastCalledWith("educator");
     expect(body()).toContain("Rejected");
   });
 });

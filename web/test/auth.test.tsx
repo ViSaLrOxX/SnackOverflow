@@ -243,3 +243,104 @@ describe("start-up", () => {
     root.remove();
   });
 });
+
+describe("choosing a role at sign-in", () => {
+  const KEY = "whisper:join-role";
+  const health = { ...healthy, server_sign_in: true };
+  const profile = { isLoading: false, user: { name: "Ana" }, error: undefined, logout: vi.fn() };
+
+  beforeEach(() => sessionStorage.clear());
+
+  const useTenant = () => {
+    vi.stubEnv("VITE_AUTH0_DOMAIN", "tenant.test");
+    vi.stubEnv("VITE_AUTH0_CLIENT_ID", "client");
+    vi.stubEnv("VITE_AUTH0_AUDIENCE", "aud");
+  };
+  const state = (isAuthenticated: boolean) => ({
+    ...profile, isAuthenticated, getAccessTokenSilently: vi.fn(async () => "t"), loginWithRedirect: vi.fn(),
+  });
+
+  it.each(["student", "educator"] as const)("carries %s through the Auth0 redirect, once", async (role) => {
+    useTenant();
+    auth0.state = state(false);
+    const before = await mount();
+    before.me().login(role);
+    expect(sessionStorage.getItem(KEY)).toBe(role);
+    before.view.unmount();
+
+    auth0.state = state(true);
+    const server = backend({ "POST /api/me": student });
+    await mount();
+    expect(server.last("POST", "/api/me").body).toEqual({ name: "Ana", role });
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("drops an abandoned choice when the person just signs in", async () => {
+    useTenant();
+    auth0.state = state(false);
+    const { me } = await mount();
+    me().login("educator");
+    me().login();
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("does not repeat a refused role", async () => {
+    useTenant();
+    sessionStorage.setItem(KEY, "educator");
+    auth0.state = state(true);
+    backend({ "POST /api/me": fail("Lecturer accounts are limited to approved email addresses", 403) });
+    const { text } = await mount();
+    expect(text()).toContain("limited to approved email addresses");
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("keeps the choice for a retry after a passing server problem", async () => {
+    useTenant();
+    sessionStorage.setItem(KEY, "educator");
+    auth0.state = state(true);
+    backend({ "POST /api/me": fail("Database down", 503) });
+    await mount();
+    expect(sessionStorage.getItem(KEY)).toBe("educator");
+  });
+
+  it("ignores anything else in storage", async () => {
+    useTenant();
+    sessionStorage.setItem(KEY, "admin");
+    auth0.state = state(true);
+    const server = backend({ "POST /api/me": student });
+    await mount();
+    expect(server.last("POST", "/api/me").body).toEqual({ name: "Ana" });
+  });
+
+  it("carries the role through sign-in handled by the backend", async () => {
+    const server = backend({ "GET /api/health": health, "GET /auth/me": reply(401), "POST /api/me": student });
+    const first = await mount();
+    vi.spyOn(window, "window", "get").mockReturnValue({ location: { hash: "", set href(_: string) {} } } as never);
+    first.me().login("educator");
+    vi.restoreAllMocks();
+    first.view.unmount();
+    expect(sessionStorage.getItem(KEY)).toBe("educator");
+
+    expect(server.sent("POST", "/api/me")).toEqual([]);
+    const again = backend({ "GET /api/health": health, "GET /auth/me": { name: "Ana" }, "POST /api/me": student });
+    await mount();
+    expect(again.last("POST", "/api/me").body).toEqual({ name: "Ana", role: "educator" });
+  });
+
+  it("still signs in when the browser blocks session storage", async () => {
+    useTenant();
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    auth0.state = state(true);
+    const server = backend({ "POST /api/me": student });
+    const { text, me } = await mount();
+    expect(text()).toBe("auth0 ready Ana Reid");
+    expect(server.last("POST", "/api/me").body).toEqual({ name: "Ana" });
+    me().login();
+    expect(auth0.state.loginWithRedirect).toHaveBeenCalled();
+  });
+});
