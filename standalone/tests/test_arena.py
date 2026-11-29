@@ -99,7 +99,7 @@ class Doppelganger(ArenaBase):
         self.assertTrue(r["room"]["done"])
         labels = [s["ai"] for s in r["room"]["seats"]]
         self.assertEqual(labels[0:2], [None, None])
-        self.assertTrue(all(l == "AI participant (Doppelganger)" for l in labels[2:]))
+        self.assertTrue(all(label == "AI participant (Doppelganger)" for label in labels[2:]))
         _, rev = self.call("GET", "/api/rooms/%s/reveal" % code)
         self.assertEqual([a["step"] for a in rev["ai_participants"]], [2, 3, 4])
         self.assertTrue(all(a["planted"] for a in rev["ai_participants"]))

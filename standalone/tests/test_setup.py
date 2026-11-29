@@ -3,7 +3,7 @@ import tempfile
 import unittest
 
 from tests.test_api import Base
-from whisperchain import cloud, dotenv
+from whisperchain import dotenv
 
 
 class DotEnv(unittest.TestCase):
@@ -93,7 +93,8 @@ class LiveCheckGate(Base):
         self.assertEqual(st, 403)
 
     def test_refused_with_a_wrong_token(self):
-        import urllib.request, urllib.error
+        import urllib.request
+        import urllib.error
         req = urllib.request.Request(self.base + "/api/live-check", data=b"{}", method="POST", headers={"X-Whisper-Token": "nope", "Content-Type": "application/json"})
         with self.assertRaises(urllib.error.HTTPError) as cm:
             urllib.request.urlopen(req)

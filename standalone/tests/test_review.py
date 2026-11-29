@@ -24,6 +24,7 @@ class Review(Base):
     def room(self):
         code, r = self.call("POST", "/api/rooms", {"host": "Dr Rao", "title": "Heat", "key_points": KP, "students": 3, "visibility": "private"})
         self.assertEqual(code, 201)
+        self.host_key = r["host_key"]
         return r["code"]
 
     def test_session_list_hides_room_chains(self):
@@ -66,7 +67,9 @@ class Review(Base):
         self.call("POST", "/api/rooms/%s/doppelganger" % code, {"name": "Dr Rao", "fill_all": True})
         sid = self.srv.app.arena.room(code)["session"]
         self.assertEqual(self.call("DELETE", "/api/sessions/%s?host=Someone" % sid)[0], 403)
-        self.assertEqual(self.call("DELETE", "/api/sessions/%s?host=Dr%%20Rao" % sid)[0], 200)
+        self.assertEqual(self.call("DELETE", "/api/sessions/%s?host=Dr%%20Rao" % sid)[0], 403)
+        self.assertEqual(self.raw("DELETE", "/api/sessions/%s" % sid,
+                                  headers={"X-Whisper-Token": self.srv.app.live_token, "X-Host-Key": self.host_key}), 200)
 
     def test_a_finished_room_chain_can_be_read_but_not_rewritten(self):
         code = self.room()

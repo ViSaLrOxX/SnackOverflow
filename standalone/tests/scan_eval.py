@@ -48,24 +48,24 @@ def main():
     lib, pos, neg, hard_pos, hard_neg, overlap = build()
     rp = run(pos, lib)
     rn = run(neg, lib)
-    fn = [l for l, f in rp if not f]
-    fp = [l for l, f in rn if f]
+    fn = [label for label, f in rp if not f]
+    fp = [label for label, f in rn if f]
     print("Easy set, local scan only (no web search)")
     print("  flag cases: %d, missed: %d (false negative rate %.0f%%)" % (len(rp), len(fn), 100.0 * len(fn) / len(rp)))
     print("  clean cases: %d, wrongly flagged: %d (false positive rate %.0f%%)" % (len(rn), len(fp), 100.0 * len(fp) / len(rn)))
-    for l in fn:
-        print("  missed:", l)
-    for l in fp:
-        print("  wrongly flagged:", l)
+    for label in fn:
+        print("  missed:", label)
+    for label in fp:
+        print("  wrongly flagged:", label)
     hp = run([(a, b, c) for a, b, c in hard_pos], lib)
     hn = run([(a, b, c) for a, b, c in hard_neg], lib)
     noted = sum(bool(uploadscan.scan(fname, data, lib)["notices"]) for _, fname, data, _ in overlap)
     print("  light rewording of an earlier upload: %d, shown as an overlap notice: %d (not flagged)" % (len(overlap), noted))
     print("Hard cases")
-    for l, f in hp:
-        print("  should flag, %s: %s" % ("flagged" if f else "MISSED", l))
-    for l, f in hn:
-        print("  should not flag, %s: %s" % ("WRONGLY FLAGGED" if f else "clean", l))
+    for label, f in hp:
+        print("  should flag, %s: %s" % ("flagged" if f else "MISSED", label))
+    for label, f in hn:
+        print("  should not flag, %s: %s" % ("WRONGLY FLAGGED" if f else "clean", label))
 
 
 if __name__ == "__main__":

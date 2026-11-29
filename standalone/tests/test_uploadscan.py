@@ -3,7 +3,7 @@ import os
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 
 from tests.scanfixtures import CC, NOTICES, TOPICS, b64, docx, minimal_png, paraphrase_light, pdf, pptx
 from tests.test_api import Base
@@ -368,6 +368,7 @@ class SafeFetch(unittest.TestCase):
                 uploadscan.safe_get("http://127.0.0.1:%d/page" % srv.server_address[1])
         finally:
             srv.shutdown()
+            srv.server_close()
             if old is None:
                 os.environ.pop("WHISPER_WIKI_API", None)
             else:
