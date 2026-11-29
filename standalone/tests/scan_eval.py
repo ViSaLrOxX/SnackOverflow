@@ -15,7 +15,6 @@ def build():
         pos.append(("text with notice: " + name, "a.txt", (t + " " + n).encode(), "marker"))
         pos.append(("pptx metadata: " + name, "a.pptx", pptx([t], {"rights": "All rights reserved " + name}), "metadata"))
     for i, (name, t) in enumerate(TOPICS[:5]):
-        pos.append(("light rewording of a known upload: " + name, "a.txt", paraphrase_light(t).encode(), "library"))
         pos.append(("pdf copyright info: " + name, "a.pdf", pdf(t, "/Copyright (2020 Wiley)"), "metadata"))
     pos.append(("png copyright text chunk", "a.png", minimal_png(text=b"Copyright\x00(c) 2020 Getty Images all rights reserved"), "metadata"))
     for i, (name, t) in enumerate(TOPICS[5:]):
@@ -31,7 +30,9 @@ def build():
         ("copied text, no notice, not in library, no web search", "a.txt", ("The process starts when a request arrives at the front desk. The clerk checks the form for missing signatures and sends it to the second office. The second office stamps the form and files a copy before sending the original to the archive. Delays usually happen at the second office when stamps run out of ink.").encode()),
         ("heavily paraphrased known upload", "a.txt", ("Seas rise on the side facing the satellite because of its gravity. On the opposite side another rise appears because the globe is dragged away from its own water. When the globe rotates, shorelines cross both rises, giving most locations a pair of high waters daily.").encode()),
     ]
-    return lib, pos, neg, hard_pos, hard_neg
+    overlap = [("light rewording of a known upload: " + n, "a.txt", paraphrase_light(t).encode(), "notice")
+               for n, t in TOPICS[:5]]
+    return lib, pos, neg, hard_pos, hard_neg, overlap
 
 
 def run(items, lib):
@@ -44,7 +45,7 @@ def run(items, lib):
 
 
 def main():
-    lib, pos, neg, hard_pos, hard_neg = build()
+    lib, pos, neg, hard_pos, hard_neg, overlap = build()
     rp = run(pos, lib)
     rn = run(neg, lib)
     fn = [l for l, f in rp if not f]
@@ -58,6 +59,8 @@ def main():
         print("  wrongly flagged:", l)
     hp = run([(a, b, c) for a, b, c in hard_pos], lib)
     hn = run([(a, b, c) for a, b, c in hard_neg], lib)
+    noted = sum(bool(uploadscan.scan(fname, data, lib)["notices"]) for _, fname, data, _ in overlap)
+    print("  light rewording of an earlier upload: %d, shown as an overlap notice: %d (not flagged)" % (len(overlap), noted))
     print("Hard cases")
     for l, f in hp:
         print("  should flag, %s: %s" % ("flagged" if f else "MISSED", l))

@@ -91,7 +91,8 @@ class Units(unittest.TestCase):
     def test_near_duplicate_against_library(self):
         lib = [uploadscan.fingerprint("earlier.txt", TOPICS[6][1])]
         r = uploadscan.scan("b.txt", paraphrase_light(TOPICS[6][1]).encode(), lib)
-        self.assertTrue(any(f["type"] == "near_duplicate" for f in r["flags"]))
+        self.assertTrue(any(f["type"] == "near_duplicate" for f in r["notices"]))
+        self.assertFalse(r["flagged"])
         r = uploadscan.scan("c.txt", TOPICS[7][1].encode(), lib)
         self.assertFalse(r["flagged"])
 
@@ -156,9 +157,20 @@ class Api(Base):
         self.assertEqual(st, 200)
         self.assertFalse(d["flagged"])
         self.assertIn("vaccine", d["text"])
+        self.assertFalse(d["truncated"])
+        st, d = self.post("n.txt", TOPICS[1][1].encode())
+        self.assertEqual((d["status"], d["notices"]), ("passed", []))
         st, d = self.post("copy.txt", paraphrase_light(TOPICS[1][1]).encode())
-        self.assertTrue(d["flagged"])
-        self.assertNotIn("text", d)
+        self.assertFalse(d["flagged"])
+        self.assertEqual(d["notices"][0]["type"], "near_duplicate")
+        st, d = self.post("long.txt", b"tide " * 7000)
+        self.assertEqual((len(d["text"]), d["truncated"]), (30000, True))
+
+    def test_lecture_notes_with_a_copyright_notice_are_refused(self):
+        notes = (TOPICS[0][1] + " ") * 2
+        st, d = self.call("POST", "/api/lecture", {"notes": notes + NOTICES[0]})
+        self.assertEqual(st, 400)
+        self.assertIn("copyright notice", d["error"])
 
     def test_flagged_upload_does_not_return_text(self):
         st, d = self.post("n.txt", (TOPICS[0][1] + NOTICES[2]).encode())
