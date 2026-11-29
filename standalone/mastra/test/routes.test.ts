@@ -84,6 +84,7 @@ test("API calls are passed through with their query, body and content type", asy
   const base = await agentsPage(t, fake.url);
   const get = await fetch(base + "/api/things?x=1");
   assert.equal(get.headers.get("content-type"), "application/json");
+  assert.equal(get.headers.get("x-content-type-options"), "nosniff");
   const post = await fetch(base + "/api/things", { method: "POST", body: '{"a":1}' });
   assert.equal(post.status, 201);
   assert.deepEqual(fake.seen.map((s) => [s.method, s.url, s.body, s.type]),
