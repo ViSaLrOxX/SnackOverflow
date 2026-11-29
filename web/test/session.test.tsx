@@ -285,7 +285,21 @@ describe("taking a turn", () => {
     await update(room({ mode: "seats", is_owner: false, seats: [{ name: "Ana", mine: true }] }));
     expect(body()).toContain("Pass the screen to Ana.");
     await update(room({ mode: "seats", is_owner: false, seats: null }));
-    expect(body()).toContain("This seat is empty.");
+    expect(body()).toContain("This seat is empty. Give it a name below.");
+    expect(body()).not.toContain("Add an AI student");
+    await update(room({ mode: "seats", is_owner: false, is_member: true, seats: [null] }));
+    expect(body()).toContain("Give it a name below, or fill it with an AI participant.");
+    expect(body()).toContain("Add an AI student");
+  });
+
+  it("offers a solo room's turns only to whoever opened it", async () => {
+    const { update } = await open(room({ mode: "individual", is_owner: false }));
+    expect(body()).toContain("This is a solo study room, so only the person who opened it takes turns.");
+    expect(screen.queryByRole("button", { name: "Hear the previous whisper" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add AI turn" })).toBeNull();
+    await update(room({ mode: "individual" }));
+    expect(button("Hear the previous whisper")).toBeTruthy();
+    expect(button("Add AI turn")).toBeTruthy();
   });
 
   it("lets the guide watch every turn", async () => {
@@ -363,6 +377,9 @@ describe("after the chain", () => {
     expect(body()).not.toContain("changed on purpose");
     expect(body()).toContain("Repair (done, but you can keep practising)");
     expect(body()).toContain("Repaired");
+    expect(body()).toContain("Only the lecturer and the people in this chain can submit a repair.");
+    expect(screen.queryByRole("button", { name: /Check our repair/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Play the replay" })).toBeNull();
   });
 
   it("shows why the analysis is missing", async () => {

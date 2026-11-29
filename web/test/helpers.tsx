@@ -120,6 +120,8 @@ export const room = (over: Partial<ChainSession> = {}): ChainSession => ({
   max_turns: 3, owner_id: "u1", is_owner: true, offline: false, reference_text: "Heat moves.",
   reference_audio_url: null, key_points: [{ id: "k1", text: "Heat moves", approved: true, wrong: [] }], turns: [],
   repairs: [], ...over,
+  is_member: over.is_member ?? ((over.is_owner ?? true) || !!over.turns?.some((t) => t.user_id === "u1")
+    || !!over.seats?.some((s) => s?.mine)),
 });
 
 export const turn = (index: number, over: Partial<Turn> = {}): Turn => ({

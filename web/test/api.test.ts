@@ -55,7 +55,7 @@ const calls: [string, () => Promise<unknown>, string, string, object?][] = [
     "PUT", "/api/sessions/C/verdicts", { user_id: "u", turn_id: "t", key_point_id: "k", status: null, reason: "r" }],
   ["askGuide", () => api.askGuide("C", "u", "k", "q"), "POST", "/api/sessions/C/ask", { user_id: "u", key_point_id: "k", question: "q" }],
   ["report", () => api.report("C", "u"), "GET", "/api/sessions/C/report?user_id=u"],
-  ["sessionConsent", () => api.sessionConsent("C"), "GET", "/api/sessions/C/consent"],
+  ["sessionConsent", () => api.sessionConsent("C", "u"), "GET", "/api/sessions/C/consent?user_id=u"],
   ["giveSessionConsent", () => api.giveSessionConsent("C", "u", ["n"], ["p"]), "PUT", "/api/sessions/C/consent", { user_id: "u", names: ["n"], providers: ["p"] }],
   ["withdrawSessionConsent", () => api.withdrawSessionConsent("C", "u"), "DELETE", "/api/sessions/C/consent?user_id=u"],
   ["dataLog", () => api.dataLog("C", "u"), "GET", "/api/sessions/C/data-log?user_id=u"],
