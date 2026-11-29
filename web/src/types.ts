@@ -111,6 +111,7 @@ export interface ChainSession {
   owner_id: string;
   is_owner: boolean;
   is_member: boolean;
+  revealed: boolean;
   offline: boolean;
   reference_text: string | null;
   reference_audio_url: string | null;
@@ -386,7 +387,11 @@ export interface ScanResult {
   flags: { type: string; detail: string }[];
   stages: { stage: string; done: boolean; note?: string; nsfw_note?: string }[];
   message: string;
+  status: "passed" | "flagged" | "partial" | "unchecked";
+  unchecked_images: number;
+  notices: { type: string; detail: string }[];
   text?: string;
+  truncated?: boolean;
 }
 
 export type LeaderRow =

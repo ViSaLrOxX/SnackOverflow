@@ -81,6 +81,8 @@ export async function fetchMediaBlobUrl(url: string): Promise<string> {
   return URL.createObjectURL(await res.blob());
 }
 
+export const socketToken = () => getToken();
+
 export const socketUrl = (code: string) =>
   `${(API_URL || window.location.origin).replace(/^http/, "ws")}/ws/sessions/${code}`;
 
@@ -105,7 +107,8 @@ export const api = {
     request<ChainSession>(`/api/sessions/${code}/reference`, { method: "POST", body: spokenForm(userId, input) }),
   approveKeyPoints: (code: string, userId: string, keyPoints: string[]) =>
     request<ChainSession>(`/api/sessions/${code}/key-points`, json("PUT", { user_id: userId, key_points: keyPoints })),
-  handoff: (code: string) => request<Handoff>(`/api/sessions/${code}/handoff`),
+  handoff: (code: string, userId: string) =>
+    request<Handoff>(`/api/sessions/${code}/handoff?user_id=${encodeURIComponent(userId)}`),
   submitTurn: (code: string, userId: string, input: SpokenInput, lang: Lang = "en") =>
     request<Turn>(`/api/sessions/${code}/turns`, { method: "POST", body: spokenForm(userId, input, { lang }) }),
   aiTurn: (code: string, userId: string, style: AIStyle) =>
