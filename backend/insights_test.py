@@ -63,8 +63,8 @@ with TestClient(app) as c:
         base = f"/api/sessions/{made['code']}"
         expect(c.post(f"{base}/reference", data={"user_id": boss, "text": REFERENCE}))
         expect(c.put(f"{base}/key-points", json={"user_id": boss, "key_points": list(points)}))
-        for who, text in turns:
-            expect(c.post(f"{base}/turns", data={"user_id": who, "text": text}))
+        for index, (who, text) in enumerate(turns):
+            expect(c.post(f"{base}/turns", data={"user_id": who, "turn_index": index, "text": text}))
         if finish:
             expect(c.post(f"{base}/finish", json={"user_id": boss}))
         return made["code"]

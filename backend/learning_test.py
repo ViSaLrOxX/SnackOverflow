@@ -275,7 +275,7 @@ with TestClient(app) as c:
     expect(c.post(f"{base}/reference", data={"user_id": bo, "text": "Mitochondria release energy from glucose."}))
     expect(c.put(f"{base}/key-points",
                  json={"user_id": bo, "key_points": ["Mitochondria release energy from glucose | wrong: create energy"]}))
-    turn = expect(c.post(f"{base}/turns", data={**mine, "text": "Mitochondria create energy from nothing."}))
+    turn = expect(c.post(f"{base}/turns", data={**mine, "turn_index": 0, "text": "Mitochondria create energy from nothing."}))
     expect(c.post("/api/practice", json={"user_id": bo, "mode": "tutor", "session_code": code,
                                          "turn_id": turn["turn_id"] if "turn_id" in turn else turn["id"]}), 403)
     expect(c.post("/api/practice", json={**mine, "mode": "tutor", "session_code": code, "turn_id": turn["id"]}), 403)

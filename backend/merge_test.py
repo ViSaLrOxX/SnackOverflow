@@ -108,12 +108,12 @@ with TestClient(app) as c:
     assert ok(c.get(f"/api/sessions/{s}"))["key_points"] == []
     code(c.post("/api/boss", json={"user_id": amy, "session_code": s}), 403)
     fr = ok(c.post(f"/api/sessions/{s}/turns", data={
-        "user_id": amy, "lang": "fr", "text": "Une pompe deplace la chaleur existante"}))
+        "user_id": amy, "turn_index": 0, "lang": "fr", "text": "Une pompe deplace la chaleur existante"}))
     assert fr["translation"] and "Needs review" in fr["transcription_concerns"] and "heat" in fr["translation"]
     assert ok(c.get(f"/api/sessions/{s}", params={"user_id": amy}))["key_points"] == []
     seen = ok(c.get(f"/api/sessions/{s}", params={"user_id": guide}))["key_points"][0]
     assert seen["wrong"] == ["creates heat"] and "|" not in seen["text"]
-    ok(c.post(f"/api/sessions/{s}/turns", data={"user_id": ben, "text": "A heat pump creates heat."}))
+    ok(c.post(f"/api/sessions/{s}/turns", data={"turn_index": 1, "user_id": ben, "text": "A heat pump creates heat."}))
     d = ok(c.get(f"/api/sessions/{s}/dna", params={"user_id": amy}))
     assert d["key_points"][0]["cells"][1]["status"] == "distorted"
     repair = ok(c.post(f"/api/sessions/{s}/repairs", data={

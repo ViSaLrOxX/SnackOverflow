@@ -88,7 +88,7 @@ with TestClient(app) as c:
     handoffs = []
     for uid, text in [(a, "Müller and Schrödinger worked on heat."), (b, "El calor fluye del objeto caliente al frío."),
                       (d, "El zxyqw blorp nada aqui para todos.")]:
-        c.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": text})
+        c.post(f"/api/sessions/{code}/turns", data={"turn_index": len(handoffs), "user_id": uid, "text": text})
         handoffs.append(c.get(f"/api/sessions/{code}/handoff", params={"user_id": lecturer}).json())
     check("English turn is passed on as it was", handoffs[0]["translated_from"] is None
           and handoffs[0]["transcript"] == "Müller and Schrödinger worked on heat.")
@@ -108,20 +108,20 @@ with TestClient(app) as c:
     c.put(f"/api/sessions/{wide}/key-points", json={"user_id": lecturer, "key_points": ["Heat flows from hot to cold"]})
     codes = {}
     for i, (lang, text) in enumerate(samples.items()):
-        r = c.post(f"/api/sessions/{wide}/turns", data={"user_id": [a, b][i % 2], "text": text, "lang": lang})
+        r = c.post(f"/api/sessions/{wide}/turns", data={"turn_index": i, "user_id": [a, b][i % 2], "text": text, "lang": lang})
         codes[lang] = (r.status_code, r.json().get("lang"))
     check("the turn endpoint accepts and records every supported language", all(v == (200, k) for k, v in codes.items()))
     check("an unsupported language code is refused",
-          c.post(f"/api/sessions/{code}/turns", data={"user_id": d, "text": "hello", "lang": "xx"}).status_code == 422)
+          c.post(f"/api/sessions/{code}/turns", data={"turn_index": 3, "user_id": d, "text": "hello", "lang": "xx"}).status_code == 422)
 
     mixed = c.post("/api/sessions", json={"owner_id": lecturer, "topic": "Heat", "max_turns": 8}).json()["code"]
     c.post(f"/api/sessions/{mixed}/reference", data={"user_id": lecturer, "text": "Heat flows from hot objects to cold objects."})
     c.put(f"/api/sessions/{mixed}/key-points", json={"user_id": lecturer, "key_points": ["Heat flows from hot to cold"]})
     wrong_picker = c.post(f"/api/sessions/{mixed}/turns", data={
-        "user_id": a, "text": "Die Wärme fließt vom Getränk ins Eis.", "lang": "es"}).json()
+        "user_id": a, "turn_index": 0, "text": "Die Wärme fließt vom Getränk ins Eis.", "lang": "es"}).json()
     check("a picker on the wrong language is corrected by detection", wrong_picker["lang"] == "de")
     english_picker = c.post(f"/api/sessions/{mixed}/turns", data={
-        "user_id": b, "text": "Heat flows from the hot drink into the cold ice.", "lang": "fr"}).json()
+        "user_id": b, "turn_index": 1, "text": "Heat flows from the hot drink into the cold ice.", "lang": "fr"}).json()
     check("English text under a foreign picker stays English with the source kept",
           english_picker["lang"] == "en" and english_picker.get("translation") is None
           and "English" in (english_picker.get("transcription_concerns") or ""))
