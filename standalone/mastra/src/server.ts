@@ -150,6 +150,23 @@ async function readJson(req: http.IncomingMessage): Promise<any> {
 
 const BAD_JSON = { error: "the request body must be a JSON object" };
 
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+
+/** The same rule as the Python app: a browser may only call this server from this server's own page. With sign-in
+ * off the address must also be a local one, so another site cannot reach it by pointing its own name here. */
+export function sameOrigin(headers: http.IncomingHttpHeaders, auth: AuthConfig | null): boolean {
+  const host = (headers.host || "").toLowerCase();
+  if (!auth && !LOCAL_HOST.test(host)) return false;
+  const origin = headers.origin;
+  if (origin === undefined) return true;
+  try {
+    const from = new URL(origin).host;
+    return from === host || (!!auth && from === new URL(auth.baseUrl).host);
+  } catch {
+    return false;
+  }
+}
+
 export function makeServer(api: string, runner: Runner, arenaRunner: ArenaRunner = defaultArenaRunner, auth: AuthConfig | null = null) {
   return http.createServer(async (req, res) => {
     const send = (status: number, body: unknown, type = "application/json") => {
@@ -157,6 +174,7 @@ export function makeServer(api: string, runner: Runner, arenaRunner: ArenaRunner
       res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body));
     };
     try {
+      if (!sameOrigin(req.headers, auth)) return send(403, { error: "this request did not come from this page" });
       const url = new URL(req.url!, "http://x");
       if (auth) {
         const redirect = (location: string, cookies: string[] = []) => {
