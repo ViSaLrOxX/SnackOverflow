@@ -241,6 +241,7 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
   const last = session.turns.at(-1);
   const blocked = session.mode === "group" && last?.user_id === me.id;
   const waiting = seated && !(seat && (seat.mine || session.is_owner));
+  const solo = session.mode === "individual" && !session.is_owner;
   const [guideView, setGuideView] = useState(false);
 
   useEffect(() => {
@@ -252,9 +253,13 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
   return (
     <>
       <Card title={`Turn ${session.turns.length + 1} of ${session.max_turns}`}>
-        {waiting ? (
+        {solo ? (
+          <p className="muted">This is a solo study room, so only the person who opened it takes turns.</p>
+        ) : waiting ? (
           <p className="muted">
-            {seat ? `Waiting for ${seat.name} to take this turn.` : "This seat is empty. Give it a name below, or fill it with an AI participant."}
+            {seat ? `Waiting for ${seat.name} to take this turn.`
+              : session.is_member ? "This seat is empty. Give it a name below, or fill it with an AI participant."
+                : "This seat is empty. Give it a name below."}
           </p>
         ) : blocked ? (
           <p className="muted">You took the last turn. Wait for someone else to go next, or fill the slot with an AI participant below.</p>
@@ -317,31 +322,33 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
 
       {myTurns.map((t) => <MyTurn key={t.id} turn={t} session={session} />)}
 
-      <Card title="Add an AI student">
-        <p className="muted small">Clearly labelled AI players keep the chain moving. Any deliberate change they make is revealed after the chain ends.</p>
-        <div className="row wrap">
-          <select value={aiStyle} onChange={(e) => setAiStyle(e.target.value as AIStyle)} aria-label="AI style">
-            {AI_STYLES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select>
-          <button className="btn" disabled={aiAction.busy}
-            onClick={() => aiAction.run(async () => {
-              await api.aiTurn(session.code, me.id, aiStyle);
-              onChange();
-            })}>
-            {aiAction.busy ? "AI is taking its turn…" : "Add AI turn"}
-          </button>
-        </div>
-        {session.is_owner && (
-          <button className="btn ghost fill-ai" disabled={aiAction.busy}
-            onClick={() => aiAction.run(async () => {
-              await api.fillAi(session.code, me.id);
-              onChange();
-            })}>
-            Fill every {seated ? "empty seat" : "remaining turn"} with AI participants
-          </button>
-        )}
-        <ErrorNote error={aiAction.error} />
-      </Card>
+      {session.is_member && (
+        <Card title="Add an AI student">
+          <p className="muted small">Clearly labelled AI players keep the chain moving. Any deliberate change they make is revealed after the chain ends.</p>
+          <div className="row wrap">
+            <select value={aiStyle} onChange={(e) => setAiStyle(e.target.value as AIStyle)} aria-label="AI style">
+              {AI_STYLES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </select>
+            <button className="btn" disabled={aiAction.busy}
+              onClick={() => aiAction.run(async () => {
+                await api.aiTurn(session.code, me.id, aiStyle);
+                onChange();
+              })}>
+              {aiAction.busy ? "AI is taking its turn…" : "Add AI turn"}
+            </button>
+          </div>
+          {session.is_owner && (
+            <button className="btn ghost fill-ai" disabled={aiAction.busy}
+              onClick={() => aiAction.run(async () => {
+                await api.fillAi(session.code, me.id);
+                onChange();
+              })}>
+              Fill every {seated ? "empty seat" : "remaining turn"} with AI participants
+            </button>
+          )}
+          <ErrorNote error={aiAction.error} />
+        </Card>
+      )}
 
       {session.is_owner && seated && session.turns.length > 0 && (
         <button className="link small" onClick={() => setGuideView((v) => !v)}>
@@ -420,8 +427,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
     void loadDna(async () => setDna(await api.dna(session.code, me.id)));
   }, [session.code, me.id, session.repairs.length, loadDna]);
 
-  const member = session.is_owner || session.turns.some((t) => t.user_id === me.id);
-  const facilitator = !!health?.facilitator && !session.offline && member;
+  const facilitator = !!health?.facilitator && !session.offline && session.is_member;
   const planted = session.turns.filter((t) => t.is_ai && t.planted_change);
   const myTurns = session.turns.filter((t) => t.user_id === me.id);
   const finalTurn = session.turns.at(-1);
@@ -471,67 +477,75 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
         </Card>
       )}
 
-      <Card title="Voiced replay">
-        {!replay ? (
-          <>
-            <p className="muted">Hear where each idea changed, with a question to think about.</p>
-            <button className="btn primary" disabled={replayAction.busy}
-              onClick={() => replayAction.run(async () => setReplay(await api.replay(session.code, me.id)))}>
-              {replayAction.busy ? <Spinner label="Narrating" /> : "Play the replay"}
-            </button>
-          </>
-        ) : replay.items.length === 0 ? (
-          <p>Every key point came through intact. Nothing to replay.</p>
-        ) : (
-          <ol className="replay">
-            {replay.items.map((r) => (
-              <li key={r.key_point_id}>
-                <p>{r.text}</p>
-                <MediaAudio src={r.audio_url} label="Narration" />
-                {!r.audio_url && <ReadAloud text={r.text} />}
-              </li>
-            ))}
-          </ol>
-        )}
-        {replay && !replay.voiced && <p className="muted small">Cloud narration isn't available, so use your browser's voice with "Read aloud".</p>}
-        <ErrorNote error={replayAction.error} />
-      </Card>
+      {session.is_member && (
+        <Card title="Voiced replay">
+          {!replay ? (
+            <>
+              <p className="muted">Hear where each idea changed, with a question to think about.</p>
+              <button className="btn primary" disabled={replayAction.busy}
+                onClick={() => replayAction.run(async () => setReplay(await api.replay(session.code, me.id)))}>
+                {replayAction.busy ? <Spinner label="Narrating" /> : "Play the replay"}
+              </button>
+            </>
+          ) : replay.items.length === 0 ? (
+            <p>Every key point came through intact. Nothing to replay.</p>
+          ) : (
+            <ol className="replay">
+              {replay.items.map((r) => (
+                <li key={r.key_point_id}>
+                  <p>{r.text}</p>
+                  <MediaAudio src={r.audio_url} label="Narration" />
+                  {!r.audio_url && <ReadAloud text={r.text} />}
+                </li>
+              ))}
+            </ol>
+          )}
+          {replay && !replay.voiced && <p className="muted small">Cloud narration isn't available, so use your browser's voice with "Read aloud".</p>}
+          <ErrorNote error={replayAction.error} />
+        </Card>
+      )}
 
       <Card title={session.status === "complete" ? "Repair (done, but you can keep practising)" : "Find the way back: repair the explanation"}>
-        <div className="seg">
-          <button className={kind === "group_repair" ? "on" : ""} onClick={() => setKind("group_repair")}>Group repair</button>
-          <button className={kind === "reverse_whisper" ? "on" : ""} onClick={() => setKind("reverse_whisper")}>Reverse whisper</button>
-        </div>
-        <p className="muted">
-          {kind === "group_repair"
-            ? "Together, write the corrected explanation. Every key point must come back for the repair to succeed."
-            : "Rebuild the lecturer's original from the final turn alone, then compare."}
-        </p>
-        {kind === "reverse_whisper" && finalTurn?.transcript && <p className="quote" dir="auto">Final turn: “{finalTurn.transcript}”</p>}
-        <SpokenInputForm
-          submitLabel="Check our repair"
-          placeholder="The corrected explanation…"
-          minChars={10}
-          busy={repairAction.busy}
-          voiceAvailable={health?.speech_to_text ?? true}
-          onSubmit={(input) => repairAction.run(async () => {
-            const r = await api.repair(session.code, me.id, kind, input);
-            setLastRepair(r);
-            onChange();
-            return r;
-          })}
-        />
-        <ErrorNote error={repairAction.error} />
-        {lastRepair && (
-          <div className={`note ${lastRepair.success ? "note-ok" : ""}`}>
-            <strong>{lastRepair.success ? "Back on track. " : `Score ${Math.round(lastRepair.score * 100)}%. Close, keep going.`}</strong>
-            <p>{lastRepair.summary}</p>
-            {lastRepair.kind === "reverse_whisper" && (
-              <p>Your rebuild recovered {lastRepair.recovered} key point(s); the final turn had kept {lastRepair.final_recording_kept}.</p>
+        {session.is_member ? (
+          <>
+            <div className="seg">
+              <button className={kind === "group_repair" ? "on" : ""} onClick={() => setKind("group_repair")}>Group repair</button>
+              <button className={kind === "reverse_whisper" ? "on" : ""} onClick={() => setKind("reverse_whisper")}>Reverse whisper</button>
+            </div>
+            <p className="muted">
+              {kind === "group_repair"
+                ? "Together, write the corrected explanation. Every key point must come back for the repair to succeed."
+                : "Rebuild the lecturer's original from the final turn alone, then compare."}
+            </p>
+            {kind === "reverse_whisper" && finalTurn?.transcript && <p className="quote" dir="auto">Final turn: “{finalTurn.transcript}”</p>}
+            <SpokenInputForm
+              submitLabel="Check our repair"
+              placeholder="The corrected explanation…"
+              minChars={10}
+              busy={repairAction.busy}
+              voiceAvailable={health?.speech_to_text ?? true}
+              onSubmit={(input) => repairAction.run(async () => {
+                const r = await api.repair(session.code, me.id, kind, input);
+                setLastRepair(r);
+                onChange();
+                return r;
+              })}
+            />
+            <ErrorNote error={repairAction.error} />
+            {lastRepair && (
+              <div className={`note ${lastRepair.success ? "note-ok" : ""}`}>
+                <strong>{lastRepair.success ? "Back on track. " : `Score ${Math.round(lastRepair.score * 100)}%. Close, keep going.`}</strong>
+                <p>{lastRepair.summary}</p>
+                {lastRepair.kind === "reverse_whisper" && (
+                  <p>Your rebuild recovered {lastRepair.recovered} key point(s); the final turn had kept {lastRepair.final_recording_kept}.</p>
+                )}
+                <ChangeList changes={lastRepair.results} session={session} />
+                <XPToast awards={lastRepair.xp_awarded.filter((a) => !a.user_id || a.user_id === me.id)} />
+              </div>
             )}
-            <ChangeList changes={lastRepair.results} session={session} />
-            <XPToast awards={lastRepair.xp_awarded.filter((a) => !a.user_id || a.user_id === me.id)} />
-          </div>
+          </>
+        ) : (
+          <p className="muted">Only the lecturer and the people in this chain can submit a repair.</p>
         )}
         {session.repairs.length > 0 && (
           <details>
@@ -561,7 +575,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
         </Card>
       )}
 
-      {(session.is_owner || myTurns.length > 0) && (
+      {session.is_member && (
         <>
           {dna?.key_points.some((k) => k.cells.some((c) => c.status === "distorted" || c.status === "omitted")) && (
             <Card title="Fight what got lost">
