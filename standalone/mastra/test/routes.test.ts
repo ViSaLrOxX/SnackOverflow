@@ -85,10 +85,25 @@ test("API calls are passed through with their query, body and content type", asy
   const get = await fetch(base + "/api/things?x=1");
   assert.equal(get.headers.get("content-type"), "application/json");
   assert.equal(get.headers.get("x-content-type-options"), "nosniff");
-  const post = await fetch(base + "/api/things", { method: "POST", body: '{"a":1}' });
+  const post = await fetch(base + "/api/things", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"a":1}' });
   assert.equal(post.status, 201);
   assert.deepEqual(fake.seen.map((s) => [s.method, s.url, s.body, s.type]),
     [["GET", "/api/things?x=1", "", ""], ["POST", "/api/things", '{"a":1}', "application/json"]]);
+});
+
+test("recordings keep their own type and headers on the way through, and the voice header comes back", async (t) => {
+  let got: Record<string, unknown> = {};
+  const fake = http.createServer((req, res) => {
+    got = { type: req.headers["content-type"], duration: req.headers["x-duration"] };
+    req.resume();
+    req.on("end", () => res.writeHead(200, { "Content-Type": "audio/mpeg", "X-Voice": "elevenlabs" }).end("a"));
+  });
+  await new Promise<void>((done) => fake.listen(0, "127.0.0.1", done));
+  t.after(() => fake.close());
+  const base = await agentsPage(t, `http://127.0.0.1:${(fake.address() as AddressInfo).port}`);
+  const r = await fetch(base + "/api/sessions/s/steps/0/audio", { method: "PUT", headers: { "Content-Type": "audio/webm", "X-Duration": "3" }, body: "sound" });
+  assert.deepEqual(got, { type: "audio/webm", duration: "3" });
+  assert.equal(r.headers.get("x-voice"), "elevenlabs");
 });
 
 test("an unreachable API is reported as an error", async (t) => {
