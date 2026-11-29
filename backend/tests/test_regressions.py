@@ -12,7 +12,7 @@ from app import main
 from app.ai import llm, schemas
 from app.config import settings
 from app.db import CalibrationAnswer, GameDoc, new_id
-from app.nesting import MAX_DEPTH, RefuseDeepJson, depth
+from app.nesting import MAX_BYTES, MAX_DEPTH, RefuseDeepJson, depth
 from app.routers import sessions
 from app.services import insight, knowledge_dna, single_instance, voice
 from app.wc import calibration_bank as bank
@@ -390,6 +390,11 @@ def test_the_guard_refuses_deep_json_without_reading_further():
     assert sent[0]["status"] == 422 and b"nested too deeply" in sent[1]["body"]
 
 
+def test_the_guard_refuses_a_json_body_over_the_size_limit_while_it_arrives():
+    sent, _ = asgi({"type": "http", "headers": JSON}, request(b" " * MAX_BYTES, True), request(b"x", True))
+    assert sent[0]["status"] == 413 and b"too large" in sent[1]["body"]
+
+
 def test_the_guard_ignores_other_traffic():
     deep = request(b"[" * 100 + b"]" * 100)
     assert asgi({"type": "http", "headers": [(b"content-type", b"text/plain")]}, deep)[0][0]["status"] == 204
@@ -402,3 +407,68 @@ def test_an_interview_gap_is_limited(client, make_user):
     body = {"user_id": make_user("Ivy"), "mode": "viva", "topic": "Heat", "target_gap": "x" * 1001}
     reply = client.post("/api/interviews", json=body)
     assert reply.status_code == 422 and reply.json()["detail"][0]["loc"] == ["body", "target_gap"]
+
+
+def test_a_stale_handoff_cannot_fill_the_next_slot(client, make_user):
+    owner, code, base = room(client, make_user, max_turns=3)
+    ann, bo = make_user("Ann"), make_user("Bo")
+    assert ok(client.get(f"{base}/handoff", params={"user_id": ann}))["turn_index"] == 0
+    assert ok(client.get(f"{base}/handoff", params={"user_id": bo}))["turn_index"] == 0
+    first = client.post(f"{base}/turns", data={"user_id": ann, "text": RIGHT, "turn_index": "0"})
+    assert first.status_code == 200
+    stale = client.post(f"{base}/turns", data={"user_id": bo, "text": RIGHT, "turn_index": "0"})
+    assert stale.status_code == 409 and "already took that turn" in stale.json()["detail"]
+    assert len(view(client, base, owner)["turns"]) == 1
+    fresh = client.post(f"{base}/turns", data={"user_id": bo, "text": RIGHT, "turn_index": "1"})
+    assert fresh.status_code == 200
+
+
+def test_an_offline_scan_never_offers_the_web_search(client, make_user, monkeypatch):
+    uid = make_user("Scan")
+    seen = []
+
+    def scan(name, data, library, allowed, log, reason):
+        seen.append((allowed, reason))
+        return {"flagged": False, "text": "ok"}
+
+    monkeypatch.setattr(uploadscan, "scan", scan)
+    send = lambda **form: client.post("/api/scan", data={"user_id": uid, "web_consent": "true", **form},
+                                      files={"file": ("a.txt", b"some words here")})
+    ok(send())
+    ok(send(offline="true"))
+    assert seen[0][0] is True
+    assert seen[1] == (False, "This is an offline room, so the source search was skipped.")
+
+
+def test_interview_recordings_are_not_kept(client, make_user):
+    uid = make_user("Ivy")
+    iv = ok(client.post("/api/interviews", json={"user_id": uid, "mode": "behavioural", "topic": "Teams"}))
+    assert iv["offline"] is False
+    reply = client.post(f"/api/interviews/{iv['id']}/answer",
+                        data={"user_id": uid, "text": "I led a small team.", "consent": "true"},
+                        files={"audio": ("a.webm", b"sound")})
+    assert reply.status_code == 200
+    assert stored(f"interview-{iv['id']}") == []
+
+
+def test_interview_recordings_are_purged_after_any_failure_and_on_end(client, make_user, monkeypatch):
+    uid = make_user("Ivy")
+    iv = ok(client.post("/api/interviews", json={"user_id": uid, "mode": "behavioural", "topic": "Teams"}))
+    folder = f"interview-{iv['id']}"
+
+    async def boom(data, filename):
+        raise RuntimeError("decoder exploded")
+
+    monkeypatch.setattr(voice, "transcribe", boom)
+    with pytest.raises(RuntimeError):
+        client.post(f"/api/interviews/{iv['id']}/answer",
+                    data={"user_id": uid, "text": "I led a small team.", "consent": "true"},
+                    files={"audio": ("a.webm", b"sound")})
+    assert stored(folder) == []
+
+    from app.services import storage
+
+    storage.save_audio(folder, b"left behind", "x.webm")
+    assert stored(folder)
+    ok(client.post(f"/api/interviews/{iv['id']}/end", json={"user_id": uid}))
+    assert stored(folder) == []

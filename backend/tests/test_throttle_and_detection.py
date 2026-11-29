@@ -33,7 +33,8 @@ def test_limiter_expires_old_failures_and_prunes():
         big.hits[str(n)].append(time.monotonic() - 1)
     big.record("trigger")
     assert len(big.hits) < 10002
-    big.clear("trigger")
+    big.refund("trigger")
+    big.refund("trigger")
     big.reset()
     assert not big.hits
 
