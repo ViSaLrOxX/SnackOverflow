@@ -101,8 +101,10 @@ with TestClient(app) as c:
     print("AI participant:", ai["transcript"], "| planted:", ai["planted_change"], "|", ai["changes"][0]["status"])
 
     wav = {"audio": ("a.wav", b"RIFF0000WAVE", "audio/wav")}
-    assert c.post(f"/api/sessions/{solo}/turns", data={"user_id": s2}, files=wav).status_code == 400
-    r = c.post(f"/api/sessions/{solo}/turns", data={"user_id": s2, "consent": "true"}, files=wav)
+    r = c.post(f"/api/sessions/{solo}/turns", data={"user_id": s2, "text": "Me too"})
+    assert r.status_code == 403, "only the owner takes turns in a solo room"
+    assert c.post(f"/api/sessions/{solo}/turns", data={"user_id": s1}, files=wav).status_code == 400
+    r = c.post(f"/api/sessions/{solo}/turns", data={"user_id": s1, "consent": "true"}, files=wav)
     assert r.status_code == 503, r.text
     assert ok(c.delete(f"/api/sessions/{solo}", params={"user_id": s1}))["deleted"] == solo
     assert c.get(f"/api/sessions/{solo}").status_code == 404
