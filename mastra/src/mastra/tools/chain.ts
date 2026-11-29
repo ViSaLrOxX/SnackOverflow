@@ -87,7 +87,8 @@ export const addAIParticipant = createTool({
   id: "add-ai-participant",
   description:
     "Fill the next chain slot with a clearly labelled AI participant. Styles: faithful, oversimplify, omit, " +
-    "jargon, wrong_assumption, sceptic. Any deliberate change is hidden until the chain ends.",
+    "jargon, wrong_assumption, sceptic. Any deliberate change is hidden until the chain ends. Only the lecturer " +
+    "and people already in the chain can do this.",
   inputSchema: z.object({ code, userId, style: z.enum(AI_STYLES).default("wrong_assumption") }),
   execute: async ({ code, userId, style }, ctx) =>
     asUser(ctx, userId, (api, uid) =>
@@ -126,7 +127,8 @@ export const submitRepair = createTool({
   id: "submit-repair",
   description:
     "Check the group's reconstructed explanation against the key points. kind=group_repair (fix it together) or " +
-    "reverse_whisper (rebuild the original from the final turn). Submit their words unedited.",
+    "reverse_whisper (rebuild the original from the final turn). Submit their words unedited. Only the lecturer " +
+    "and people in the chain can submit.",
   inputSchema: z.object({
     code,
     userId,
