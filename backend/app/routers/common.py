@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from typing import Annotated
 
 import httpx
 from fastapi import HTTPException, UploadFile
+from pydantic import StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +14,7 @@ from .. import datalog
 from ..auth import current_claims
 from ..db import User
 from ..services import storage, voice
+from ..services.knowledge_dna import KEY_POINT_LIMIT
 from ..wc import uploadscan
 
 
@@ -50,6 +53,8 @@ class SpokenInput:
 
 
 TEXT_LIMIT = 30000
+# Marking by the offline rules slows down sharply when a long key point meets a long answer.
+KeyPointLine = Annotated[str, StringConstraints(max_length=KEY_POINT_LIMIT)]
 
 
 def screen_text(text: str) -> None:

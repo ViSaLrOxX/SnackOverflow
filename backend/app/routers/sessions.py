@@ -27,7 +27,7 @@ from ..wc.language import Language, resolve_language
 from ..services.realtime import hub
 from ..services.tutor import tutor_pack
 from ..socketauth import signed_in
-from .common import actor, get_user, read_input
+from .common import KeyPointLine, actor, get_user, read_input
 
 router = APIRouter(prefix="/api/sessions", tags=["whisper-chain"])
 
@@ -53,7 +53,7 @@ def clean_course(value: str | None) -> str | None:
 
 class ApproveKeyPoints(BaseModel):
     user_id: str
-    key_points: list[str] = Field(min_length=1, max_length=8)
+    key_points: list[KeyPointLine] = Field(min_length=1, max_length=8)
 
 
 class AITurnRequest(BaseModel):
@@ -483,6 +483,7 @@ async def voiced_replay(code: str, body: UserRef, db: AsyncSession = Depends(get
                 if doc is None:
                     doc = GameDoc(id=replay_id(session.id), kind="replay", data={})
                     db.add(doc)
+                # An incomplete narration is not reused: the next request retries whatever is missing.
                 doc.data = {"key": key if complete else None, "retry": None if complete else key,
                             "session": session.id, "items": items}
                 await db.commit()

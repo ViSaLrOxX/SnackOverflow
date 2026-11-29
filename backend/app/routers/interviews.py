@@ -22,7 +22,7 @@ class StartInterview(BaseModel):
     user_id: str
     mode: Literal["technical", "behavioural", "graduate", "viva"] = "technical"
     topic: str | None = Field(None, max_length=200)
-    target_gap: str | None = None
+    target_gap: str | None = Field(None, max_length=1000)
     pressure: bool = False
 
 

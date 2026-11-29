@@ -19,7 +19,7 @@ from ..services.realtime import named_lock
 from ..wc.content import BOSS_ENTROPY, DETECTIVE
 from ..wc.interview_rules import clarity
 from ..wc.judge import parse_key_point
-from .common import actor, get_user
+from .common import KeyPointLine, actor, get_user
 from .sessions import load as load_session
 from .sessions import require_member
 
@@ -233,7 +233,7 @@ async def attack_boss(boss_id: str, body: Answer, db: AsyncSession = Depends(get
 class NewDuel(BaseModel):
     user_id: str
     topic: str = Field(min_length=1, max_length=120)
-    key_points: list[str] = Field(min_length=1, max_length=5)
+    key_points: list[KeyPointLine] = Field(min_length=1, max_length=5)
     offline: bool = False
 
 

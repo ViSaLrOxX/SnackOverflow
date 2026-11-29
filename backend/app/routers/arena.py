@@ -15,15 +15,20 @@ from .games import _lock
 router = APIRouter(prefix="/api", tags=["arena"])
 
 
+# Marking by the offline rules slows down with the square of the length, so both texts are kept short.
+FACT_LIMIT = 1000
+ANSWER_LIMIT = 4000
+
+
 class NewDetective(BaseModel):
     user_id: str
     topic: str | None = Field(None, max_length=200)
-    fact: str | None = None
+    fact: str | None = Field(None, max_length=FACT_LIMIT)
 
 
 class DetectiveAnswer(BaseModel):
     user_id: str
-    answer: str
+    answer: str = Field(max_length=ANSWER_LIMIT)
     confidence: int | None = Field(None, ge=0, le=100, strict=True)
 
 
