@@ -12,7 +12,8 @@ AGENT = {"x-whisper-client": "agent"}
 
 
 def turn(client, code, user, text, **data):
-    return client.post(f"/api/sessions/{code}/turns", data={"user_id": user, "text": text, **data})
+    state = ok(client.get(f"/api/sessions/{code}", params={"user_id": user}))
+    return client.post(f"/api/sessions/{code}/turns", data={"user_id": user, "turn_index": len(state["turns"]), "text": text, **data})
 
 
 def room(client, make_user, **extra):
@@ -72,8 +73,7 @@ def test_audio_turns(client, make_user, setting, web):
     student = make_user("Speaker")
     url = f"/api/sessions/{code}/turns"
     def send(name="a.webm", **data):
-        return client.post(url, data={"user_id": student, **data},
-                                                         files={"audio": (name, b"sound")})
+        return client.post(url, data={"user_id": student, "turn_index": 0, **data}, files={"audio": (name, b"sound")})
     assert send().status_code == 400
     assert send("a.exe", consent="true").status_code == 400
     assert send(consent="true").status_code == 503
@@ -88,7 +88,7 @@ def test_audio_turns(client, make_user, setting, web):
     assert client.get(spoken["audio_url"]).content == b"sound"
     setting(elevenlabs_api_key="")
     other = make_user("Typed")
-    typed = ok(client.post(url, data={"user_id": other, "text": WRONG, "consent": "true"},
+    typed = ok(client.post(url, data={"user_id": other, "turn_index": 1, "text": WRONG, "consent": "true"},
                            files={"audio": ("b.webm", b"x")}))
     assert typed["transcript"] == WRONG and typed["audio_url"]
     ok(client.delete(f"/api/sessions/{code}", params={"user_id": owner}))

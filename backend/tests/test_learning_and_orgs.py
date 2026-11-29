@@ -110,7 +110,7 @@ def test_practice_sources(client, make_user, db, setting, monkeypatch):
 
     owner = make_user("Lee", "educator")
     code = chain(client, owner)
-    turn = ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": WRONG}))
+    turn = ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": 0, "user_id": uid, "text": WRONG}))
     assert new(session_code=code, turn_id="nope").status_code == 404
     assert client.post("/api/practice", json={"user_id": other, "mode": "tutor", "session_code": code,
                                               "turn_id": turn["id"]}).status_code == 403
@@ -239,7 +239,7 @@ def test_example_and_offline_advice(client, make_user):
     assert made["by"] == "rules" and "No AI provider" in made["note"]
     code = chain(client, teacher, offline=True, max_turns=8)
     for n in range(6):
-        ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": make_user(f"o{n}"), "text": RIGHT}))
+        ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": n, "user_id": make_user(f"o{n}"), "text": RIGHT}))
     ok(client.post(f"/api/sessions/{code}/finish", json={"user_id": teacher}))
     local = ok(client.post("/api/insights/advice", json={"user_id": teacher}))
     assert local["by"] == "rules" and "Offline rooms are never sent" in local["note"]
@@ -310,7 +310,7 @@ def test_organisation_rules(client, make_user, monkeypatch, setting, web, db):
     ok(share(admin, next(m["id"] for m in second if m["name"] == "Chemistry"), True))
     for n in range(3):
         code = chain(client, admin, course="Physics", max_turns=1)
-        ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": make_user(f"s{n}"), "text": WRONG}))
+        ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": 0, "user_id": make_user(f"s{n}"), "text": WRONG}))
     totals = ok(client.get(f"{base}/insights", params={"user_id": other}))["totals"]
     assert totals["modules"] == 1 and totals["students"] == 3
 
@@ -409,8 +409,8 @@ def test_lecturer_dashboard(client, make_user, db, monkeypatch, run):
     assert empty["live"]["recommendation"] is None and empty["live"]["students"] == 0
     code = chain(client, teacher, max_turns=6)
     for i, uid in enumerate(students[:3]):
-        ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": WRONG if i != 1 else RIGHT}))
-    ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": teacher, "text": RIGHT}))
+        ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": i, "user_id": uid, "text": WRONG if i != 1 else RIGHT}))
+    ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": 3, "user_id": teacher, "text": RIGHT}))
     ok(client.post(f"/api/sessions/{code}/ai-turns", json={"user_id": teacher}))
     ok(client.post(f"/api/sessions/{code}/finish", json={"user_id": teacher}))
     ok(client.post(f"/api/sessions/{code}/repairs", data={"user_id": students[0], "text": WRONG}))
@@ -425,7 +425,7 @@ def test_lecturer_dashboard(client, make_user, db, monkeypatch, run):
 
     db(orphan)
     offline = chain(client, teacher, offline=True)
-    ok(client.post(f"/api/sessions/{offline}/turns", data={"user_id": students[3], "text": WRONG}))
+    ok(client.post(f"/api/sessions/{offline}/turns", data={"turn_index": 0, "user_id": students[3], "text": WRONG}))
     chain(client, teacher)
     duel = ok(client.post("/api/duels", json={"user_id": teacher, "topic": "Stacks",
                                               "key_points": ["A stack is last in first out"]}))
@@ -475,7 +475,7 @@ def test_lecturer_dashboard(client, make_user, db, monkeypatch, run):
 def test_tutor_privacy_and_offline_guide_answer(client, make_user):
     owner, speaker, outsider = make_user("Own", "educator"), make_user("Spk"), make_user("Out")
     code = chain(client, owner)
-    turn = ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": speaker, "text": WRONG}))
+    turn = ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": 0, "user_id": speaker, "text": WRONG}))
     url = f"/api/sessions/{code}/turns/{turn['id']}/tutor"
     assert client.post(url, json={"user_id": outsider}).status_code == 403
     assert client.post(url, json={"user_id": speaker}).status_code == 403

@@ -56,7 +56,7 @@ def test_recording_is_removed_when_the_work_fails(client, make_user, setting, we
         code = chain(client, owner)
     base = f"/api/sessions/{code}"
     if step == "repairs":
-        ok(client.post(f"{base}/turns", data={"user_id": owner, "text": RIGHT}))
+        ok(client.post(f"{base}/turns", data={"user_id": owner, "text": RIGHT, "turn_index": "0"}))
         ok(client.post(f"{base}/finish", json={"user_id": owner}))
 
     async def broken(*args, **kwargs):
@@ -66,7 +66,7 @@ def test_recording_is_removed_when_the_work_fails(client, make_user, setting, we
     monkeypatch.setattr(knowledge_dna, name, broken)
     session_id = ok(client.get(base, params={"user_id": owner}))["id"]
     with pytest.raises(RuntimeError, match="analysis broke"):
-        speak(client, f"{base}/{step}", owner)
+        speak(client, f"{base}/{step}", owner, turn_index="0")
     assert recordings(session_id) == []
 
 
@@ -209,7 +209,7 @@ def test_voice_tutor_link_waits_for_the_chain_to_finish(client, make_user, setti
     web.on("get-signed-url", body={"signed_url": "wss://x"})
     owner, student = make_user("Lee", "educator"), make_user("Stu")
     code = chain(client, owner, mode="group", visibility="public")
-    ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": student, "text": RIGHT}))
+    ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": student, "text": RIGHT, "turn_index": "0"}))
 
     def link(user):
         return client.get("/api/tutor/signed-url", params={"code": code, "user_id": user})
@@ -225,7 +225,6 @@ def test_long_answers_are_read_in_stretches():
     pad = "pad " * 100
     assert guided.says([r"used up"], pad + "the current is used up " + pad)
     assert not guided.says([r"used up"], pad + "the current is not used up " + pad)
-    # the match starts the second stretch, so the denial in front of it is read from the first one
     words = ["pad"] * 28 + ["not", "ever", "used", "up"] + ["pad"] * 60
     assert not guided.says([r"used up"], " ".join(words))
     assert guided.says([r"^yes"], "yes " + pad)
@@ -265,7 +264,6 @@ def test_sample_recordings_are_removed_when_the_sample_fails(client, make_user, 
     with pytest.raises(RuntimeError, match="it broke"):
         client.post("/api/sample", json={"user_id": owner})
     left = stored_files() - before
-    # a failed first turn keeps the lecture recording, which the saved room still points at
     assert len(left) == (0 if fails == "saving" else 1)
 
 
@@ -273,7 +271,7 @@ def test_narration_audio_is_removed_when_the_replay_fails(client, make_user, mon
     owner = make_user("Lee", "educator")
     code = chain(client, owner)
     base = f"/api/sessions/{code}"
-    ok(client.post(f"{base}/turns", data={"user_id": owner, "text": "Bananas are yellow."}))
+    ok(client.post(f"{base}/turns", data={"user_id": owner, "text": "Bananas are yellow.", "turn_index": "0"}))
     ok(client.post(f"{base}/finish", json={"user_id": owner}))
     before = stored_files()
     spoken = []
@@ -294,7 +292,7 @@ def test_deleting_a_room_deletes_practice_built_on_its_ideas(client, make_user, 
     owner = make_user("Lee", "educator")
     code = chain(client, owner)
     base = f"/api/sessions/{code}"
-    ok(client.post(f"{base}/turns", data={"user_id": owner, "text": "Bananas are yellow."}))
+    ok(client.post(f"{base}/turns", data={"user_id": owner, "text": "Bananas are yellow.", "turn_index": "0"}))
     ok(client.post(f"{base}/finish", json={"user_id": owner}))
     room = ok(client.get(base, params={"user_id": owner}))["id"]
     idea = "A heat pump moves heat"

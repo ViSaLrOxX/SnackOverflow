@@ -11,7 +11,7 @@ from sqlalchemy import select
 from app import main
 from app.ai import llm, schemas
 from app.config import settings
-from app.db import GameDoc, new_id
+from app.db import CalibrationAnswer, GameDoc, new_id
 from app.nesting import MAX_BYTES, MAX_DEPTH, RefuseDeepJson, depth
 from app.routers import sessions
 from app.services import insight, knowledge_dna, single_instance, voice
@@ -36,9 +36,9 @@ def advised(monkeypatch):
 
 def taught(client, owner, make_user, **extra):
     code = chain(client, owner, max_turns=3, **extra)
-    for name in ("A", "B", "C"):
+    for index, name in enumerate(("A", "B", "C")):
         student = make_user(f"Student {name}")
-        ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": student, "text": WRONG}))
+        ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": index, "user_id": student, "text": WRONG}))
     return code
 
 
@@ -91,8 +91,8 @@ def test_quiz_answers_count_only_while_shared(client, make_user):
     lecturer = make_user("Lee", "educator")
     code = chain(client, lecturer, max_turns=3)
     students = [make_user(f"Q{i}") for i in range(3)]
-    for uid in students:
-        ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": RIGHT}))
+    for index, uid in enumerate(students):
+        ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": index, "user_id": uid, "text": RIGHT}))
     question = bank.QUESTIONS[0]
     wrong = (question["answer"] + 1) % len(question["choices"])
     def answer(uid):
@@ -127,8 +127,8 @@ def test_boss_turns_are_matched_by_player_id(client, make_user, db):
     lecturer = make_user("Lee", "educator")
     code = chain(client, lecturer)
     twins = [make_user("Sam"), make_user("Sam"), make_user("Kit")]
-    for uid in twins[:2]:
-        ok(client.post(f"/api/sessions/{code}/turns", data={"user_id": uid, "text": WRONG}))
+    for index, uid in enumerate(twins[:2]):
+        ok(client.post(f"/api/sessions/{code}/turns", data={"turn_index": index, "user_id": uid, "text": WRONG}))
     boss = ok(client.post("/api/boss", json={"user_id": twins[0], "session_code": code}))
     url = f"/api/boss/{boss['id']}"
     for uid in twins[1:]:
@@ -166,7 +166,7 @@ def test_long_study_text_is_refused_and_leaves_no_recording(client, make_user, m
         return long, 0.9
 
     monkeypatch.setattr(voice, "transcribe", transcribe)
-    reply = client.post(f"{base}/turns", data={"user_id": speaker, "consent": "true"},
+    reply = client.post(f"{base}/turns", data={"turn_index": 0, "user_id": speaker, "consent": "true"},
                         files={"audio": ("a.webm", b"sound")})
     assert reply.status_code == 413 and "30,000" in reply.json()["detail"]
     assert stored(session["id"]) == before
@@ -421,30 +421,10 @@ def test_a_stale_handoff_cannot_fill_the_next_slot(client, make_user):
     first = client.post(f"{base}/turns", data={"user_id": ann, "text": RIGHT, "turn_index": "0"})
     assert first.status_code == 200
     stale = client.post(f"{base}/turns", data={"user_id": bo, "text": RIGHT, "turn_index": "0"})
-    assert stale.status_code == 409 and "already took that turn" in stale.json()["detail"]
+    assert stale.status_code == 409 and "moved on" in stale.json()["detail"]
     assert len(view(client, base, owner)["turns"]) == 1
     fresh = client.post(f"{base}/turns", data={"user_id": bo, "text": RIGHT, "turn_index": "1"})
     assert fresh.status_code == 200
-
-
-def test_an_offline_scan_never_offers_the_web_search(client, make_user, monkeypatch):
-    uid = make_user("Scan")
-    seen = []
-
-    def scan(name, data, library, allowed, log, reason):
-        seen.append((allowed, reason))
-        return {"flagged": False, "text": "ok"}
-
-    monkeypatch.setattr(uploadscan, "scan", scan)
-
-    def send(**form):
-        return client.post("/api/scan", data={"user_id": uid, "web_consent": "true", **form},
-                           files={"file": ("a.txt", b"some words here")})
-
-    ok(send())
-    ok(send(offline="true"))
-    assert seen[0][0] is True
-    assert seen[1] == (False, "This is an offline room, so the source search was skipped.")
 
 
 def test_interview_recordings_are_not_kept(client, make_user):

@@ -35,11 +35,13 @@ def room(client, make_user, **extra):
 
 
 def say(client, base, user, text=RIGHT):
-    return client.post(f"{base}/turns", data={"user_id": user, "text": text})
+    state = ok(client.get(base, params={"user_id": user}))
+    return client.post(f"{base}/turns", data={"user_id": user, "turn_index": len(state["turns"]), "text": text})
 
 
 def speak(client, base, user, name="a.webm", text=RIGHT):
-    return client.post(f"{base}/turns", data={"user_id": user, "text": text, "consent": "true"},
+    state = ok(client.get(base, params={"user_id": user}))
+    return client.post(f"{base}/turns", data={"user_id": user, "turn_index": len(state["turns"]), "text": text, "consent": "true"},
                        files={"audio": (name, b"sound")})
 
 
@@ -270,11 +272,11 @@ def test_recordings_need_a_right_to_the_room(client, auth0, db):
     assert hear(ref, own) == 200 and hear(ref, out_head) == 403
     ok(client.put(f"{base}/key-points", json={"user_id": owner, "key_points": HEAT}, headers=own))
     assert hear(ref, ann_head) == 200
-    first = ok(client.post(f"{base}/turns", data={"user_id": ann, "text": RIGHT, "consent": "true"},
+    first = ok(client.post(f"{base}/turns", data={"user_id": ann, "turn_index": 0, "text": RIGHT, "consent": "true"},
                            files={"audio": ("a.webm", b"sound")}, headers=ann_head))["audio_url"]
     assert hear(first, ann_head) == 200 and hear(first, bo_head) == 200
     assert hear(ref, bo_head) == 403
-    second = ok(client.post(f"{base}/turns", data={"user_id": bo, "text": RIGHT}, headers=bo_head))
+    second = ok(client.post(f"{base}/turns", data={"user_id": bo, "turn_index": 1, "text": RIGHT}, headers=bo_head))
     assert second["audio_url"] is None
     assert hear(first, out_head) == 403
     ok(client.post(f"{base}/finish", json={"user_id": owner}, headers=own))
@@ -421,7 +423,7 @@ def test_with_consent_rules_nothing_is_sent_unless_it_can_be_logged(client, make
     assert reply.status_code == 503 and "nothing was sent" in reply.json()["detail"]
     spoken = ok(speak(client, base, make_user("Ann")))
     assert spoken["transcript"] == RIGHT
-    mute = client.post(f"{base}/turns", data={"user_id": make_user("Bo"), "consent": "true"},
+    mute = client.post(f"{base}/turns", data={"user_id": make_user("Bo"), "turn_index": 1, "consent": "true"},
                        files={"audio": ("a.webm", b"sound")})
     assert mute.status_code == 503 and len(stored(session["id"])) == 1
     assert web.calls == []

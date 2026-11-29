@@ -26,7 +26,8 @@ def open_room(client, owner, **extra):
 
 
 def say(client, base, user, text=RIGHT):
-    return client.post(f"{base}/turns", data={"user_id": user, "text": text})
+    state = ok(client.get(base, params={"user_id": user}))
+    return client.post(f"{base}/turns", data={"user_id": user, "turn_index": len(state["turns"]), "text": text})
 
 
 def earned(db, user):
@@ -176,7 +177,7 @@ def test_finishing_waits_for_the_turn_being_marked(client, make_user, together, 
     ok(say(client, base, speaker))
     slowed(monkeypatch, knowledge_dna, "analyse_text")
     turn, finish = together(
-        (0, "POST", f"{base}/turns", {"data": {"user_id": late, "text": RIGHT}}),
+        (0, "POST", f"{base}/turns", {"data": {"user_id": late, "turn_index": 1, "text": RIGHT}}),
         (0.05, "POST", f"{base}/finish", {"json": {"user_id": owner}}))
     assert turn.status_code == 200 and finish.status_code == 200
     assert len(finish.json()["turns"]) == 2
