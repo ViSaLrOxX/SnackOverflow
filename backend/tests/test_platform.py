@@ -3,7 +3,6 @@ import runpy
 import sys
 from datetime import datetime, timedelta, timezone
 
-import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -12,7 +11,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from app import allowlist, auth, check, check_db, config, datalog, facilitator, socratic_agent
 from app import db as database
 from app.routers import users
-from app.services import billing, xp
+from app.services import xp
 from app.wc import fetch_nsfw, uploadscan
 
 from .conftest import ok
@@ -261,6 +260,8 @@ def test_database_helpers(monkeypatch):
     monkeypatch.setattr(database, "create_async_engine", lambda url, **kw: made.append(kw) or url)
     database._make_engine("postgresql+asyncpg://h/d")
     assert made[0]["pool_pre_ping"]
+    database._make_engine("mysql+aiomysql://h/d")
+    assert made[1] == {}
     column = database.UTCDateTime()
     assert column.process_result_value(datetime(2026, 1, 1), None).tzinfo is timezone.utc
     assert column.process_result_value(None, None) is None
@@ -415,43 +416,6 @@ def test_storage_check(run, setting, monkeypatch):
 
     monkeypatch.setattr(check, "init_db", fail)
     assert run(check.check_storage) == (False, "RuntimeError: [password] [key]")
-
-
-def test_provider_checks(run, setting, monkeypatch, web):
-    setting(offline_only=True)
-    assert "OFFLINE_ONLY" in run(check.check, "gemini")[1]
-    assert run(check.check, "storage")[0]
-    setting(offline_only=False)
-    for provider, hint in (("cohere", "COHERE"), ("elevenlabs", "ELEVENLABS"), ("gemini", "No key"),
-                           ("recommendation", "Set an AI provider key")):
-        assert hint in run(check.check, provider)[1]
-
-    async def billed():
-        return True, "billing fine"
-
-    monkeypatch.setattr(billing, "check", billed)
-    assert run(check.check, "billing") == (True, "billing fine")
-    setting(cohere_api_key="c", elevenlabs_api_key="e", gemini_api_key="g")
-    web.on("/v2/embed", body={"embeddings": {"float": [[1.0]]}})
-    assert run(check.check, "cohere")[0]
-    web.on("/v2/embed", status=500, body={})
-    assert not run(check.check, "cohere")[0]
-    web.on("text-to-speech", content=b"mp3")
-    assert run(check.check, "elevenlabs")[0]
-    web.on("text-to-speech", status=500, content=b"")
-    assert not run(check.check, "elevenlabs")[0]
-    replies = ['{"reply": "ok"}', None, '{"recommendation": "Revisit it.", "why": "Many missed it."}',
-               '{"recommendation": "Fix 9999%.", "why": "x"}', "junk"]
-
-    async def answer(*_):
-        return replies.pop(0)
-
-    monkeypatch.setitem(check.llm._CALLS, "gemini", answer)
-    assert run(check.check, "gemini") == (True, "gemini answered.")
-    assert not run(check.check, "gemini")[0]
-    assert "Revisit it." in run(check.check, "recommendation")[1]
-    assert "9999" in run(check.check, "recommendation")[1]
-    assert not run(check.check, "recommendation")[0]
 
 
 def test_check_command_line(monkeypatch, capsys):

@@ -18,6 +18,7 @@ from .conftest import ok
 
 HEAT = ["A heat pump moves heat | wrong: creates heat", "It uses electricity"]
 RIGHT = "A heat pump moves heat. It uses electricity."
+AGAIN = "Using electricity, the pump moves heat around."
 UNRELATED = "My cat enjoys sleeping on the windowsill."
 NOTICE = "Copyright 2024 Pearson. All rights reserved. Heat pumps move heat."
 OUTSIDERS = "Only the lecturer and the people in this chain can do this"
@@ -90,7 +91,7 @@ def test_comparisons_and_key_points_wait_for_the_end(client, make_user):
     tutor_url = f"{base}/turns/{mine['id']}/tutor"
     assert client.post(tutor_url, json={"user_id": ann}).json()["detail"] == "The tutor opens when the chain finishes"
     assert client.post(f"{base}/replay", json={"user_id": ann}).status_code == 403
-    last = ok(say(client, base, bo))
+    last = ok(say(client, base, bo, AGAIN))
     assert last["changes"] and view(client, base, ann)["turns"][1]["changes"]
     ok(client.post(tutor_url, json={"user_id": ann}))
 
@@ -224,7 +225,7 @@ def test_a_group_board_needs_two_people(client, make_user, db):
     ranked = lambda: [r for r in ok(client.get("/api/leaderboard", params={"scope": "group"}))
                       if r["session_code"] == code]
     assert ranked() == []
-    ok(say(client, base, make_user("Bo")))
+    ok(say(client, base, make_user("Bo"), AGAIN))
     assert [r["members"] for r in ranked()] == [2]
 
 
@@ -267,7 +268,7 @@ def test_recordings_need_a_right_to_the_room(client, auth0, db):
                            files={"audio": ("a.webm", b"sound")}, headers=ann_head))["audio_url"]
     assert hear(first, ann_head) == 200 and hear(first, bo_head) == 200
     assert hear(ref, bo_head) == 403
-    second = ok(client.post(f"{base}/turns", data={"user_id": bo, "text": RIGHT}, headers=bo_head))
+    second = ok(client.post(f"{base}/turns", data={"user_id": bo, "text": AGAIN}, headers=bo_head))
     assert second["audio_url"] is None
     assert hear(first, out_head) == 403
     ok(client.post(f"{base}/finish", json={"user_id": owner}, headers=own))
@@ -442,7 +443,7 @@ def test_repair_xp_is_reserved_in_a_fixed_order(client, make_user, monkeypatch):
     owner, code, base = room(client, make_user, max_turns=2)
     ann, bo = make_user("Ann"), make_user("Bo")
     ok(say(client, base, ann))
-    ok(say(client, base, bo))
+    ok(say(client, base, bo, AGAIN))
     held = []
     real = xp.reserve
 
