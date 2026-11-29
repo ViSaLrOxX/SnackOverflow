@@ -126,12 +126,13 @@ export function InterviewPage() {
     <>
       {timer.seconds && <Countdown key={`timer-${answered}-${timer.seconds}`} seconds={timer.seconds} />}
       <SpokenInputForm
-        key={`answer-${answered}-${maxSeconds}`}
+        key={`answer-${answered}`}
+        consentNote="I consent to this recording being transcribed. Only the words are kept: the recording is deleted straight away."
         submitLabel="Submit answer"
         placeholder="Your answer…"
         maxSeconds={maxSeconds}
         busy={answer.busy}
-        voiceAvailable={health?.speech_to_text ?? true}
+        voiceAvailable={(health?.speech_to_text ?? true) && !interview.offline}
         onSubmit={(input) => answer.run(async () => {
           const r = await api.answerInterview(interview.id, me.id, input, confidence);
           setFeedback(r.feedback);

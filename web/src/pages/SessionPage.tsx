@@ -187,14 +187,14 @@ function Setup({ session, onChange }: { session: ChainSession; onChange: (s: Cha
             <p>“{session.reference_text}”</p>
           </div>
         )}
-        <UploadScan onText={(text) => setFill({ text })} />
+        <UploadScan onText={(text) => setFill({ text })} offline={session.offline} />
         <SpokenInputForm
           fill={fill}
           submitLabel={hasReference ? "Replace explanation" : "Save explanation"}
           placeholder="e.g. A heat pump transfers heat from a colder region to a warmer region using external work…"
           minChars={10}
           busy={busy}
-          voiceAvailable={health?.speech_to_text ?? true}
+          voiceAvailable={(health?.speech_to_text ?? true) && !session.offline}
           onSubmit={(input) => run(async () => {
             const updated = await api.setReference(session.code, user!.id, input);
             onChange(updated);
@@ -315,9 +315,9 @@ function ActiveChain({ session, onChange }: { session: ChainSession; onChange: (
               submitLabel="Pass it on "
               placeholder="Explain it in your own words…"
               busy={turnAction.busy}
-              voiceAvailable={health?.speech_to_text ?? true}
+              voiceAvailable={(health?.speech_to_text ?? true) && !session.offline}
               onSubmit={(input) => turnAction.run(async () => {
-                const t = await api.submitTurn(session.code, me.id, input, lang);
+                const t = await api.submitTurn(session.code, me.id, input, lang, handoff.turn_index);
                 onChange();
                 return t;
               })}
@@ -433,7 +433,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
   const loadDna = dnaAction.run;
   useEffect(() => {
     void loadDna(async () => setDna(await api.dna(session.code, me.id)));
-  }, [session.code, me.id, session.repairs.length, loadDna]);
+  }, [session, me.id, loadDna]);
 
   const facilitator = !!health?.facilitator && !session.offline && session.is_member;
   const planted = session.turns.filter((t) => t.is_ai && t.planted_change);
@@ -531,7 +531,7 @@ function Results({ session, onChange }: { session: ChainSession; onChange: () =>
               placeholder="The corrected explanation…"
               minChars={10}
               busy={repairAction.busy}
-              voiceAvailable={health?.speech_to_text ?? true}
+              voiceAvailable={(health?.speech_to_text ?? true) && !session.offline}
               onSubmit={(input) => repairAction.run(async () => {
                 const r = await api.repair(session.code, me.id, kind, input);
                 setLastRepair(r);

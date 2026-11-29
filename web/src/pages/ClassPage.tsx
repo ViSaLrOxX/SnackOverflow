@@ -110,7 +110,7 @@ function LectureToChain() {
           <textarea rows={6} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={12000}
             placeholder="Paste a few full sentences from your lecture…" />
         </label>
-        <UploadScan onText={setNotes} limit={12000} />
+        <UploadScan onText={setNotes} limit={12000} offline={offline} />
         <div className="row wrap">
           <label>AI students
             <input type="number" min={2} max={5} value={students} onChange={(e) => setStudents(Number(e.target.value))} />

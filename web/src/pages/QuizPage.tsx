@@ -44,6 +44,7 @@ export function QuizPage() {
   const [report, setReport] = useState<CalibrationReport | null>(null);
   const [topic, setTopic] = useState<string | null>(null);
   const [queue, setQueue] = useState<CalibrationQuestion[]>([]);
+  const [total, setTotal] = useState(0);
   const [confidence, setConfidence] = useState(50);
   const [result, setResult] = useState<CalibrationResult | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
@@ -65,6 +66,7 @@ export function QuizPage() {
     const { questions } = await api.calibrationQuestions(me.id, name);
     setTopic(name);
     setQueue(questions);
+    setTotal(questions.length);
     setResult(null);
     setPicked(null);
     setConfidence(50);
@@ -99,7 +101,7 @@ export function QuizPage() {
       </header>
 
       {topic && current ? (
-        <Card title={`${topic}: question ${5 - queue.length + 1} of 5`}>
+        <Card title={`${topic}: question ${total - queue.length + 1} of ${total}`}>
           <p className="question">{current.question}</p>
           <label className="conf-slider">
             How confident are you that you can answer this? <strong>{confidence}%</strong>
