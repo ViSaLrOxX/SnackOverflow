@@ -348,9 +348,8 @@ Also built:
 
 The last four are in the main app (`backend/` and `web/`) only, not in `standalone/` or the Mastra chat agents.
 
-Not done yet: membership checks on `/api/media` (it does require sign-in when Auth0 is on), retention
-limits, and restricting Mastra memory threads to their owner (thread ids are random, but any signed-in user
-who knew one could read it).
+Not done yet: retention limits, and restricting Mastra memory threads to their owner (thread ids are random, but
+any signed-in user who knew one could read it).
 
 ## Confidence quiz
 
@@ -478,6 +477,11 @@ only ever act as, and see what is visible to, the person chatting with it.
 | `backend/.env` | `AUTH0_DOMAIN`, `AUTH0_AUDIENCE` |
 | `mastra/.env` | `AUTH0_DOMAIN`, `AUTH0_AUDIENCE` |
 
+With sign-in on, the live-update websocket needs it too (the web app sends the token as its first message, or the
+browser sends the sign-in cookie), and a recording is served only to someone who may hear it: the people entitled to the
+room's results, the speaker for their own turn, the next speaker for the handoff, and the owner of an interview.
+Anyone signed in can choose to be a lecturer unless `AUTH0_LECTURER_EMAILS` lists who may.
+
 Restart all three. Without these values everything runs in dev mode: the web app shows a "dev sign-in" that
 creates an unprotected local account, and the backend trusts the `user_id` it is sent. Never deploy that.
 
@@ -543,22 +547,36 @@ overrule it. Translations without an AI key use a small glossary and are always 
 
 ## Upload check
 
-**Class** and the lecturer setup can load `.pptx`, `.docx`, `.pdf`, text and image files (up to 25 MB). A file
-is flagged, and its text withheld, when it carries copyright notices or metadata, closely matches an earlier
-clean upload by the same person, or (with web search ticked) matches a page found online.
+**Class** and the lecturer setup can load `.pptx`, `.docx`, `.pdf`, text and image files (up to 25 MB). This is
+copyright-risk and image screening, not a verdict. Each file ends in one of four states:
 
-Images are only checked for not-safe-for-work content if you install the optional local model
-(Falconsai ViT, Apache 2.0, int8 ONNX, about 87 MB):
+| State | Meaning | Text |
+|---|---|---|
+| `passed` | nothing flagged and every picture found was checked | loaded into the box |
+| `flagged` | copyright notices or rights metadata, a match with a page found online (web search ticked), or a picture the model scored as not safe for work | withheld |
+| `partial` | nothing flagged, but one or more pictures could not be checked (unreadable, an unsupported format, or over the limits) | loaded only if you press **Load the text anyway** |
+| `unchecked` | nothing flagged, but no picture was checked, usually because the model is not installed | the same |
+
+Overlap with an earlier upload by the same person under another file name is shown as a notice and no longer flags the
+file. Only the first 30,000 characters are returned (12,000 on **Class**), and the screen says when text was cut.
+Pictures inside Word, PowerPoint and PDF files are looked at, up to 200 per file and 10 seconds of PDF extraction.
+
+Text that is typed or transcribed (the lecturer's explanation, turns, repairs and lecture notes) is refused when it
+carries a "copyright ... year" or "all rights reserved" notice without an open licence. That also refuses honest text
+that quotes such a line. There is no classifier for unsuitable **text**, and recordings are screened only through their
+transcript.
+
+Pictures are only checked if you install the optional local model (Falconsai ViT, Apache 2.0, int8 ONNX, about 87 MB):
 
 ```bash
-pip install onnxruntime numpy pillow
+pip install onnxruntime numpy
 python -m app.wc.fetch_nsfw
 ```
 
-Its limits: on a small set of author-written cases the local checks flagged all 31 that should be flagged and
-passed all 16 clean ones, but on harder cases they missed copied text with no notice and a heavily paraphrased
-upload, and wrongly flagged a lecture about copyright law and notes quoting a licence line. A pass is not
-legal clearance.
+Its limits: on a small set of author-written cases the local checks flagged all 26 that should be flagged, passed all
+16 clean ones and noted all 5 light rewordings of an earlier upload, but on harder cases they missed copied text with
+no notice and a heavily paraphrased upload, and wrongly flagged a lecture about copyright law and notes quoting a
+licence line. The picture model has not been tried on explicit images. A pass is not legal clearance.
 
 ## Main flow (API)
 
@@ -568,12 +586,12 @@ legal clearance.
 | Lecturer creates a room | `POST /api/sessions {owner_id, topic, mode, visibility, max_turns}` → `code` |
 | Lecturer records the reference | `POST /api/sessions/{code}/reference` (form: `user_id`, `audio` + `consent=true`, or `text`) → suggested key points |
 | Lecturer approves the key points | `PUT /api/sessions/{code}/key-points {user_id, key_points}` → chain opens |
-| Next player listens | `GET /api/sessions/{code}/handoff` → previous recording only |
+| Next player listens | `GET /api/sessions/{code}/handoff?user_id=` → previous recording only, for whoever may speak next |
 | Player records a paraphrase | `POST /api/sessions/{code}/turns` (form: `user_id`, `audio` + `consent`, or `text`) |
 | Fill a slot with AI | `POST /api/sessions/{code}/ai-turns {user_id, style}` |
 | Chain ends (at `max_turns`, or the owner calls `/finish`) | status → `repair` |
 | Knowledge DNA | `GET /api/sessions/{code}/dna?user_id=` |
-| Voiced replay | `POST /api/sessions/{code}/replay {user_id}` → text + `audio_url` |
+| Voiced replay | `POST /api/sessions/{code}/replay {user_id}` → text + `audio_url`, narrated once and reused until a finding changes |
 | Repair | `POST /api/sessions/{code}/repairs` (form: `user_id`, `kind=group_repair|reverse_whisper`, text/audio) |
 | Tutor for a turn | `POST /api/sessions/{code}/turns/{turn_id}/tutor {user_id}` |
 | Live updates | `WS /ws/sessions/{code}`: `session_updated` events, then re-fetch with your `user_id` |
@@ -611,8 +629,10 @@ legal clearance.
 | Leaderboards | `GET /api/leaderboard?scope=individual|group&days=7` (individual is opt-in: `PATCH /api/users/{id} {leaderboard_opt_in: true}`) |
 | Delete a room and its recordings | `DELETE /api/sessions/{code}?user_id=` |
 
-While a chain is running, other players' transcripts, recordings and the DNA stay hidden. You see only your
-own turn and the handoff. The owner sees everything, and everyone does once repair starts.
+While a chain is running, other players' transcripts and recordings, the key points, the DNA and the replay stay
+hidden. You see your own words and the handoff, but not how your turn compared, and the tutor waits too, so nobody
+learns the original early. The owner sees everything. Once repair starts, the people in the room see the results; in an
+open (public) room anyone with the code does.
 
 ### Who can do what in a room
 
@@ -620,11 +640,13 @@ You are **in** a room if you opened it, have taken a turn in it, or hold a seat 
 
 | Action | Who |
 |---|---|
-| Open and read a room, hear the handoff | anyone with the code |
+| Open a room and see its name, status and who has spoken | anyone with the code |
+| Read the results of a finished room | people in the room; anyone with the code if the room is open (public) |
 | Take a turn or a seat in a group or named-seat room | anyone with the code, which is how you join |
+| Hear the handoff | whoever may take the next turn: not the last speaker in a group room, only the named person in a seat room |
 | Take a turn in a solo room | the person who opened it |
 | Add an AI turn, repair, replay, verdicts, ask about a finding, report, facilitator, boss from the chain | people in the room |
-| Tutor for a turn | the speaker, or anyone in the room once the chain has finished |
+| Tutor for a turn | once the chain has finished: the speaker, or anyone in the room |
 | Reference, key points, module, fill with AI, finish, consent, data log, delete | the person who opened it |
 
 The names recorded with a room's cloud consent are returned only to the person who opened it. Deleting a room also
@@ -635,7 +657,7 @@ the group leaderboard.
 
 | Activity | XP | Counted per day |
 |---|---|---|
-| Whisper Chain turn | 30 | up to 5 |
+| Whisper Chain turn that touches at least one key point | 30 | up to 5 |
 | Successful knowledge repair | 50 | up to 5 |
 | Group challenge completed (two or more people), or co-op boss defeated | 100 | up to 5 |
 | Daily challenge or detective solved | 20 | once |
@@ -643,6 +665,9 @@ the group leaderboard.
 | Mock interview completed | 50 | up to 5 |
 | Better than last time (interview or duel) | 40 | up to 5 |
 | Every 7-day streak | 150 | once |
+
+The group leaderboard lists open rooms where at least two people earned XP. Streak days are counted in UTC. On
+Postgres a per-person lock keeps awards that arrive at the same moment inside these limits.
 
 Badges mark the first time you earn each kind of XP. A group repair counts as a group challenge when the people who
 spoke in the chain and the person repairing it add up to at least two. Named speakers sharing one screen count
@@ -668,7 +693,7 @@ Help them find the difference themselves, one short question at a time. Never sh
 ## Tests
 
 `./test.sh` from the top folder runs everything and fails if any part drops below 100% coverage. At the last run the
-backend had 133 pytest tests plus the 18 scripts, the web app 388 tests, `mastra/` 57, the standalone Python 465
+backend had 163 pytest tests plus the 18 scripts, the web app 392 tests, `mastra/` 57, the standalone Python 470
 (8 of them skipped without `psycopg`), its TypeScript 72 and its page scripts 104. The scripts have been run on Linux
 only. On Windows, try them from Git Bash with the virtual environment active.
 
@@ -765,7 +790,9 @@ Copy `backend/.env.example` to `backend/.env`, `web/.env.example` to `web/.env.l
 | `YOUTUBE_API_KEY` | backend | YouTube Data API v3 for tutor videos, with search links as the fallback |
 | `AUTH0_DOMAIN`, `AUTH0_AUDIENCE` | backend and mastra | Your tenant, for example `whisper-chain.us.auth0.com`, and the Auth0 API identifier. When both are set, every `/api` route except `/api/health` needs a valid Auth0 access token. Mastra reads the same values, requires a token for every call and forwards it to the backend so the agents act as the signed-in user |
 | `WHISPER_OFFLINE_ONLY` | backend | Set to `1` (`OFFLINE_ONLY` also works) to block every cloud call, whatever consent says |
-| `REQUIRE_CLOUD_CONSENT` | backend | Set to `1` so that no provider is called for a session or user until consent for it is recorded |
+| `REQUIRE_CLOUD_CONSENT` | backend | Set to `1` so that no provider is called for a session or user until consent for it is recorded, and nothing is sent if the data log cannot be written |
+| `AUTH0_ALLOWED_EMAILS` | backend and mastra | Optional. Only these verified addresses can sign in |
+| `AUTH0_LECTURER_EMAILS` | backend | Optional. When set, only these verified addresses can become lecturer accounts. Accounts that are already lecturers stay so |
 | `VITE_API_URL` | web | Leave empty in development, because Vite proxies `/api` to localhost:8000 |
 | `VITE_MASTRA_URL` | web | The Mastra server, default `http://localhost:4111` |
 | `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID` | web | An Auth0 Single Page Application. Leave empty to run with local dev sign-in |
@@ -789,6 +816,9 @@ With `REQUIRE_CLOUD_CONSENT=1`, the backend refuses to send anything to a provid
 | Stripe | the price id, organisation id and customer id, only when an admin opens checkout or billing. It is logged but is not covered by the AI consent box |
 
 `WHISPER_OFFLINE_ONLY=1` blocks all of it. Offline rooms are blocked the same way for that room. `/api/health` reports both switches.
+
+Without `REQUIRE_CLOUD_CONSENT`, a log entry that cannot be written is only reported in the server output. With it, the
+cloud call is not made: the feature falls back to its offline behaviour where it has one, and otherwise answers 503.
 
 The consent record is kept in memory as well as the database, so run the backend as a single process (the Dockerfile does).
 
@@ -843,17 +873,29 @@ has been used.**
 speech recognition, browser voice and ElevenLabs SDK are replaced with fakes, so layout, styling and real devices are
 not tested by them.
 
-**Access rules.** `tests/test_participation.py` covers who can add AI turns, repair, replay, open a tutor and speak
+**Access, limits and screening.** `tests/test_audit.py` covers private results, the handoff, hidden comparisons,
+recording access, websocket sign-in, the lecturer list, copyright notices in typed text, recording limits and cleanup,
+replay reuse, XP rules, the data log and slow listeners, with Auth0 replaced by a fake token check. The XP lock was also
+tried once by hand on Postgres 16: 12 awards sent at once gave 5 (the daily limit) and 12 for the same turn gave 1;
+with the lock removed all 12 were granted each time.
+
+`tests/test_participation.py` covers who can add AI turns, repair, replay, open a tutor and speak
 in a solo room, the group reward, offline rooms in lists, consent removal, and requests arriving at the same moment
 (turn and finish, repairs, interview answers, detective and daily answers). The same-moment tests ran on SQLite.
 
 **Known limits left as they are.**
-- A room code is the invitation: anyone who has it can read the room and join a running group chain, which puts them in
-  the room.
+- A room code is the invitation: anyone who has it can join a running group chain, which puts them in the room and
+  gives them its results when it finishes. There is no invite list or way to lock a room.
+- One person can claim several named seats, so one laptop can be passed round.
+- Without Auth0 the server believes the `user_id` it is sent and serves recordings to anyone who has the address. Dev
+  mode is for your own machine only.
+- The `X-Whisper-Client: agent` header that keeps offline rooms from the chat agents is sent by the app's own tools. It
+  is not a security boundary against a client that leaves it off.
+- Locks, the consent cache and live updates are per process, so run one backend process.
 - Results show the lecturer's original explanation, so someone in the room can paste it as their repair.
 - A player who joins a co-op boss battle and never answers still gets the reward.
 - Calls that can cost money (tutor, ask, replay, lesson speech, interview marking) have no rate limit.
-- The live-update websocket needs no sign-in. It sends only a room's status and turn count.
+- Any signed-in user with a room code can listen for its live updates, which carry only the status and turn count.
 - Calibration questions can be answered again after the answer has been shown.
 - The duel's "better than last time" XP can be earned by reusing a topic with easier key points.
 
@@ -905,8 +947,10 @@ This build merges two independent implementations of the same two features. The 
 - Organisation endpoints are for lecturer accounts only, and so are opening and closing a module. Students get 403 on creating or joining an organisation, reading organisation insights and billing, but can still join a module with its code to share their results.
 - Wrong organisation and module codes are throttled in memory: 5 per user and 20 per address in 10 minutes, then 429 with Retry-After. Each attempt is counted before the code is looked up, so guesses sent all at once are limited too. The counters reset on restart and are per server process.
 - The per-address limit uses the address the backend sees. Behind a reverse proxy everyone shares the proxy's address unless uvicorn is told to trust it: set `FORWARDED_ALLOW_IPS` to the proxy's IP. In development the Vite proxy makes every browser look like the same address.
-- A person chooses student or lecturer when signing up, with Auth0 as well as in dev mode. The lecturer-only checks separate the two roles but do not prove anyone is a lecturer.
-- Adding an AI turn, repairing, replaying a chain and opening someone else's tutor need the caller to be in the room, and only the person who opened a solo room can speak in it. See "Who can do what in a room".
+- A person chooses student or lecturer when signing up. With Auth0, `AUTH0_LECTURER_EMAILS` limits who can choose lecturer; without it, and in dev mode, the lecturer-only checks separate the two roles but do not prove anyone is a lecturer.
+- Reading a private room's results, adding an AI turn, repairing, replaying a chain and opening a tutor need the caller to be in the room, and only the person who may speak next gets the handoff. See "Who can do what in a room".
+- A rejected turn or explanation leaves no recording behind, a replaced explanation's recording is deleted, and a room's files are removed only after the room is deleted from the database.
+- A live-update listener that stops reading is dropped after 3 seconds, so it does not hold up the others.
 - Turns, repairs, finishing, deleting and setting up a room are handled one at a time per room, and so are the answers to one interview or detective case. The locks live in the server process.
 - Stripe events: a different subscription cannot replace a live one (it is accepted only once the current one has ended), older events by event time are ignored, and ids over 64 characters are refused instead of cut short.
 
