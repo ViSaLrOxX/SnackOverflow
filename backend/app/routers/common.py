@@ -53,7 +53,6 @@ class SpokenInput:
 
 
 TEXT_LIMIT = 30000
-# Marking by the offline rules slows down sharply when a long key point meets a long answer.
 KeyPointLine = Annotated[str, StringConstraints(max_length=KEY_POINT_LIMIT)]
 
 

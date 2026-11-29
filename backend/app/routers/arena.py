@@ -15,7 +15,6 @@ from .games import _lock
 router = APIRouter(prefix="/api", tags=["arena"])
 
 
-# Marking by the offline rules slows down with the square of the length, so both texts are kept short.
 FACT_LIMIT = 1000
 ANSWER_LIMIT = 4000
 

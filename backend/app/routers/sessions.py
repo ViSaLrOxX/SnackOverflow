@@ -483,7 +483,6 @@ async def voiced_replay(code: str, body: UserRef, db: AsyncSession = Depends(get
                 if doc is None:
                     doc = GameDoc(id=replay_id(session.id), kind="replay", data={})
                     db.add(doc)
-                # An incomplete narration is not reused: the next request retries whatever is missing.
                 doc.data = {"key": key if complete else None, "retry": None if complete else key,
                             "session": session.id, "items": items}
                 await db.commit()
