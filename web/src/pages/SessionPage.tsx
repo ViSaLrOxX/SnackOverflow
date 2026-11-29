@@ -210,7 +210,7 @@ function Setup({ session, onChange }: { session: ChainSession; onChange: (s: Cha
           <ol className="kp-edit">
             {points.map((p, i) => (
               <li key={i}>
-                <input value={p} onChange={(e) => setPoints(points.map((x, j) => (j === i ? e.target.value : x)))} />
+                <input value={p} maxLength={500} onChange={(e) => setPoints(points.map((x, j) => (j === i ? e.target.value : x)))} />
                 <button className="link" onClick={() => setPoints(points.filter((_, j) => j !== i))} aria-label="Remove">Remove</button>
               </li>
             ))}

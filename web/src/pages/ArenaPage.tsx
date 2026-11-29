@@ -60,7 +60,7 @@ function Detective() {
           <p className="muted">Leave these empty to get a case on your latest gap, or choose your own.</p>
           <div className="row wrap">
             <label>Topic (optional)<input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Series circuits" /></label>
-            <label className="grow">Correct fact (optional)<input value={fact} onChange={(e) => setFact(e.target.value)} placeholder="Current is the same through every resistor in series" /></label>
+            <label className="grow">Correct fact (optional)<input value={fact} maxLength={1000} onChange={(e) => setFact(e.target.value)} placeholder="Current is the same through every resistor in series" /></label>
           </div>
           <button className="btn primary" onClick={newCase} disabled={open.busy}>{open.busy ? <Spinner label="Planting a wrong sign" /> : "Open a case"}</button>
         </div>
@@ -73,7 +73,7 @@ function Detective() {
             <ConfidenceGate key={kase.id}>
               {(confidence) => (
                 <form className="form" onSubmit={(e) => submit(e, confidence)}>
-                  <textarea rows={4} value={answer} onChange={(e) => setAnswer(e.target.value)}
+                  <textarea rows={4} maxLength={4000} value={answer} onChange={(e) => setAnswer(e.target.value)}
                     placeholder="What's wrong, why, and what's actually true?" />
                   <button className="btn primary" disabled={solve.busy || answer.trim().length < 5}>{solve.busy ? "Checking…" : "Submit my explanation"}</button>
                 </form>
