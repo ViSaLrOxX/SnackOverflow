@@ -11,6 +11,7 @@ export interface Identity {
   status: "loading" | "signed-out" | "ready" | "error";
   user: User | null;
   error: string | null;
+  /** Pass a role only when the person picks one; signing in without it keeps their current role. */
   login: (role?: Role) => void;
   logout: () => void;
   devSignIn: (name: string, role: Role) => Promise<void>;
@@ -27,6 +28,7 @@ export function useIdentity(): Identity {
 
 const JOIN_ROLE_KEY = "whisper:join-role";
 
+/** The chosen role has to survive the redirect to the sign-in page and back. */
 function rememberRole(role?: Role) {
   try {
     if (role) sessionStorage.setItem(JOIN_ROLE_KEY, role);
@@ -50,6 +52,7 @@ async function linkAccount(name: string | undefined): Promise<User> {
     rememberRole();
     return user;
   } catch (e) {
+    // A refused role must not be sent again on the next attempt.
     if (e instanceof ApiError && e.status === 403) rememberRole();
     throw e;
   }
